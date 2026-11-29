@@ -21,9 +21,9 @@ services:
       - continuous-compliance
 
   postgres:
-    image: postgres:18.7
+    image: postgres:19.0
     volumes:
-      - postgres:/var/lib/postgresql/data
+      - postgres:/var/lib/postgresql
     ports:
       - "5432:5432"
     environment:
