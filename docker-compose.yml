@@ -23,7 +23,7 @@ services:
   postgres:
     image: postgres:19.0
     volumes:
-      - postgres:/var/lib/postgresql/data
+      - postgres:/var/lib/postgresql
     ports:
       - "5432:5432"
     environment:
