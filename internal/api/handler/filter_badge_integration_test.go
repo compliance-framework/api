@@ -462,6 +462,42 @@ func (s *FilterBadgeIntegrationSuite) TestPublishFailsClosed() {
 	s.Equal(http.StatusOK, rec.Code, rec.Body.String())
 }
 
+// A PUT that omits one association type is checked against the persisted links of the
+// other, while an explicit empty list still switches the type.
+func (s *FilterBadgeIntegrationSuite) TestUpdateAssociationGuards() {
+	s.Require().NoError(s.DB.Create(&relational.Catalog{
+		Metadata: relational.Metadata{Title: "Catalog"},
+		Controls: []relational.Control{{ID: "AC-1", Title: "Access Control 1"}},
+	}).Error)
+	componentID := uuid.New()
+	s.Require().NoError(s.DB.Create(&relational.SystemComponent{
+		UUIDModel: relational.UUIDModel{ID: &componentID}, Type: "service", Title: "Component",
+	}).Error)
+	put := func(f relational.Filter, extra map[string]any) *httptest.ResponseRecorder {
+		return s.do(s.builtin, http.MethodPut, "/api/filters/"+f.ID.String(), s.admin, filterBody("f", "aws", extra))
+	}
+	withControl := func() relational.Filter {
+		rec := s.do(s.builtin, http.MethodPost, "/api/filters", s.admin, filterBody("f", "aws", map[string]any{"controls": []string{"AC-1"}}))
+		s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+		return s.decode(rec)
+	}
+
+	f := withControl()
+	rec := put(f, map[string]any{"components": []string{componentID.String()}})
+	s.Equal(http.StatusBadRequest, rec.Code, rec.Body.String())
+	s.Contains(rec.Body.String(), "associated Controls")
+	rec = put(f, map[string]any{"components": []string{componentID.String()}, "controls": []string{}})
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+
+	// f now links a component.
+	rec = put(f, map[string]any{"controls": []string{"AC-1"}})
+	s.Equal(http.StatusBadRequest, rec.Code, rec.Body.String())
+	s.Contains(rec.Body.String(), "associated Components")
+	rec = put(f, map[string]any{"controls": []string{"AC-1"}, "components": []string{}})
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+	s.Len(s.stored(*f.ID).Controls, 1)
+}
+
 // An update authorized while the badge was disabled must not commit over a concurrent
 // publication: the row lock makes it re-decide against the published state.
 func (s *FilterBadgeIntegrationSuite) TestConcurrentUpdateAndEnable() {

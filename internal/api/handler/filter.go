@@ -422,20 +422,39 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 		// invalid, as the expected update would be to ignore the controls
 		// and update the components, resulting in a filter with both.
 
+		// The locked row has no associations loaded, so check the persisted links.
+		linked := func(name string) (bool, error) {
+			association := tx.Model(&filter).Association(name)
+			n := association.Count()
+			return n > 0, association.Error
+		}
+
 		// The request contains one or more Controls, with a nil slice for Components
-		if (req.Controls != nil && len(*req.Controls) > 0) && (req.Components == nil) && len(filter.Components) > 0 {
-			return badRequest(fmt.Errorf(
-				"cannot link Controls to a Filter with associated Components." +
-					"To remove existing Component associations, send an empty list for the Components field",
-			))
+		if req.Controls != nil && len(*req.Controls) > 0 && req.Components == nil {
+			hasComponents, err := linked("Components")
+			if err != nil {
+				return err
+			}
+			if hasComponents {
+				return badRequest(fmt.Errorf(
+					"cannot link Controls to a Filter with associated Components." +
+						"To remove existing Component associations, send an empty list for the Components field",
+				))
+			}
 		}
 
 		// The request contains a nil slice for Controls, with one or more Components
-		if (req.Controls == nil) && (req.Components != nil && len(*req.Components) > 0) && len(filter.Controls) > 0 {
-			return badRequest(fmt.Errorf(
-				"cannot link Components to a Filter with associated Controls." +
-					"To remove existing Control associations, send an empty list for the Controls field",
-			))
+		if req.Controls == nil && req.Components != nil && len(*req.Components) > 0 {
+			hasControls, err := linked("Controls")
+			if err != nil {
+				return err
+			}
+			if hasControls {
+				return badRequest(fmt.Errorf(
+					"cannot link Components to a Filter with associated Controls." +
+						"To remove existing Control associations, send an empty list for the Controls field",
+				))
+			}
 		}
 
 		var controls []relational.Control
