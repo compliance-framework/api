@@ -921,12 +921,14 @@ func (s *FilterBadgeIntegrationSuite) TestRenderFailureIsGeneric500() {
 	s.JSONEq(`{"errors":{"body":"internal server error"}}`, rec.Body.String())
 }
 
-func (s *FilterBadgeIntegrationSuite) importRequest(token string, dashboards []map[string]any) *http.Request {
+func (s *FilterBadgeIntegrationSuite) importRequest(token string, files ...[]map[string]any) *http.Request {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("files", "dashboards.json")
-	s.Require().NoError(err)
-	s.Require().NoError(json.NewEncoder(part).Encode(dashboards))
+	for _, dashboards := range files {
+		part, err := w.CreateFormFile("files", "dashboards.json")
+		s.Require().NoError(err)
+		s.Require().NoError(json.NewEncoder(part).Encode(dashboards))
+	}
 	s.Require().NoError(w.Close())
 	req := httptest.NewRequest(http.MethodPost, "/api/filters/import", &buf)
 	req.Header.Set(echo.HeaderContentType, w.FormDataContentType())
@@ -982,6 +984,30 @@ func (s *FilterBadgeIntegrationSuite) TestImportKeepsBadges() {
 	kept = s.stored(*f.ID)
 	s.Equal(providerFilter("gcp"), kept.Filter.Data())
 	s.Equal(f.Badge, kept.Badge)
+}
+
+// A PDP evaluation error during import is a server error with no internal detail.
+func (s *FilterBadgeIntegrationSuite) TestImportHidesPublishCheckErrors() {
+	key := authz.ResourceFilter + ":" + authz.ActionPublish
+	failing := s.newServer(middleware.NewPEP(badgeStubPDP{fail: map[string]bool{key: true}}, authz.FailOpen, s.logger), false)
+	f := s.create("f", "aws", published("guarded"))
+	change := []map[string]any{{"id": f.ID, "name": "f", "filter": providerFilter("gcp")}}
+
+	rec := httptest.NewRecorder()
+	failing.E().ServeHTTP(rec, s.importRequest(s.admin, change))
+	s.Equal(http.StatusInternalServerError, rec.Code, rec.Body.String())
+	s.JSONEq(`{"errors":{"body":"internal server error"}}`, rec.Body.String())
+
+	rec = httptest.NewRecorder()
+	failing.E().ServeHTTP(rec, s.importRequest(s.admin, change, []map[string]any{{"name": "other", "filter": providerFilter("x")}}))
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+	s.NotContains(rec.Body.String(), "exploded")
+	s.NotContains(rec.Body.String(), "filter:publish check")
+	out := s.decodeImport(rec)
+	s.Require().Len(out.Results, 2)
+	s.False(out.Results[0].Success)
+	s.Equal("Failed to import filter 'f': internal server error", out.Results[0].Message)
+	s.Equal(providerFilter("aws"), s.stored(*f.ID).Filter.Data())
 }
 
 func (s *FilterBadgeIntegrationSuite) TestConcurrentImportAndCreate() {

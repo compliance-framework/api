@@ -23,6 +23,8 @@ type FilterImportFileResult struct {
 	Success  bool   `json:"success"`
 	Message  string `json:"message"`
 	Count    int    `json:"count,omitempty"`
+	// internal marks a server-side failure; its detail is logged, not returned.
+	internal bool
 }
 
 type FilterImportResponse struct {
@@ -74,6 +76,7 @@ func (h *FilterHandler) ImportFilters(ctx *echo.Context) error {
 		Results:    make([]FilterImportFileResult, 0, len(files)),
 	}
 
+	internalFailure := false
 	for _, fileHeader := range files {
 		result := h.processFilterFile(ctx, fileHeader)
 		response.Results = append(response.Results, result)
@@ -82,11 +85,15 @@ func (h *FilterHandler) ImportFilters(ctx *echo.Context) error {
 			response.TotalDashboards += result.Count
 		} else {
 			response.FailedCount++
+			internalFailure = internalFailure || result.internal
 		}
 	}
 
 	statusCode := http.StatusOK
 	if response.SuccessfulCount == 0 {
+		if internalFailure {
+			return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+		}
 		statusCode = http.StatusBadRequest
 	}
 
@@ -149,7 +156,11 @@ func (h *FilterHandler) processFilterFile(ctx *echo.Context, fileHeader *multipa
 				result.Message = fmt.Sprintf("Failed to import filter '%s': %v", in.Name, err)
 				return result
 			}
-			result.Message = fmt.Sprintf("Failed to create filter '%s': %v", in.Name, err)
+			// DB and PDP evaluation errors are server-side: keep their detail out of
+			// the response, as filterWriteError does.
+			h.sugar.Errorw("Failed to import filter", "file", fileHeader.Filename, "filter", in.Name, "error", err)
+			result.Message = fmt.Sprintf("Failed to import filter '%s': internal server error", in.Name)
+			result.internal = true
 			return result
 		}
 
@@ -166,7 +177,9 @@ func (h *FilterHandler) processFilterFile(ctx *echo.Context, fileHeader *multipa
 			}
 			if len(controls) > 0 {
 				if err := h.db.Model(&rec).Association("Controls").Replace(controls); err != nil {
-					result.Message = fmt.Sprintf("Failed linking controls for filter '%s': %v", in.Name, err)
+					h.sugar.Errorw("Failed linking controls for imported filter", "file", fileHeader.Filename, "filter", in.Name, "error", err)
+					result.Message = fmt.Sprintf("Failed linking controls for filter '%s': internal server error", in.Name)
+					result.internal = true
 					return result
 				}
 			}
