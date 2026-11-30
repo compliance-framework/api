@@ -238,7 +238,8 @@ aggregation. Query parameters are ignored, so README cache-busters such as
 - Database/aggregation/rendering failures: log internally and return a generic
   `500` using the API error helper. Never render a green badge or pretend that
   a failure means no evidence.
-- Error responses use standard API JSON errors, not SVG, and are not cached.
+- Error responses use standard API JSON errors, not SVG, with the default
+  headers: the badge cache headers are set only on a successful render.
 
 ## Aggregation and rendering
 
@@ -288,7 +289,8 @@ Set cache policy in the API, not in an external badge service:
 - Public SVG: `Cache-Control: public, no-cache, max-age=0, must-revalidate`.
   This permits storage but requires origin revalidation before reuse; do not
   add `stale-while-revalidate` or `stale-if-error`.
-- All error responses: `Cache-Control: no-store`.
+- Error responses: no badge cache headers. `Cache-Control`, the CSP and
+  `nosniff` are set where the SVG is rendered, on success only.
 
 V1 need not implement ETags. If conditional responses are added, check the
 current publication mapping before considering `304`, and compute validators

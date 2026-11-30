@@ -28,7 +28,6 @@ const (
 	badgeContentSecurity     = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 	badgePreviewCacheControl = "private, no-store"
 	badgePublicCacheControl  = "public, no-cache, max-age=0, must-revalidate"
-	badgeErrorCacheControl   = "no-store"
 	badgeFileSuffix          = ".svg"
 )
 
@@ -215,38 +214,9 @@ func (h *FilterHandler) RegisterBadgePreview(group *echo.Group, filterGuard, evi
 }
 
 // RegisterPublicBadges registers the anonymous published-badge route on a group that must
-// carry no authentication: publication is the access gate. Every other path in the group
-// gets the same 404 as an unknown slug.
+// carry no authentication: publication is the access gate.
 func (h *FilterHandler) RegisterPublicBadges(group *echo.Group) {
-	group.Use(badgeErrorNoStore)
 	group.GET("/:file", h.PublicBadge)
-	notFound := func(ctx *echo.Context) error {
-		return ctx.JSON(http.StatusNotFound, api.NotFound())
-	}
-	group.RouteNotFound("", notFound)
-	group.RouteNotFound("/*", notFound)
-}
-
-// badgeErrorNoStore marks a response uncacheable until a badge handler replaces the
-// header on success, so error responses, including those from middleware that runs
-// before the handler, are never cached.
-func badgeErrorNoStore(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(ctx *echo.Context) error {
-		ctx.Response().Header().Set("Cache-Control", badgeErrorCacheControl)
-		return next(ctx)
-	}
-}
-
-// filterBadgeErrorNoStore is badgeErrorNoStore for the badge routes of a group that also
-// serves cacheable JSON.
-func filterBadgeErrorNoStore(next echo.HandlerFunc) echo.HandlerFunc {
-	noStore := badgeErrorNoStore(next)
-	return func(ctx *echo.Context) error {
-		if strings.HasSuffix(ctx.Request().URL.Path, "/badge.svg") {
-			return noStore(ctx)
-		}
-		return next(ctx)
-	}
 }
 
 // BadgePreview godoc

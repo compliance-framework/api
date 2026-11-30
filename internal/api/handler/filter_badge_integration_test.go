@@ -180,11 +180,11 @@ func (s *FilterBadgeIntegrationSuite) assertPublic(srv *api.Server, slug, state 
 	s.assertBadge(s.public(srv, slug+".svg"), "compliance", state, "public, no-cache, max-age=0, must-revalidate")
 }
 
-// assertPublicNotFound checks the single generic, uncacheable public 404.
+// assertPublicNotFound checks the single generic public 404, with no cache headers.
 func (s *FilterBadgeIntegrationSuite) assertPublicNotFound(file string) {
 	rec := s.public(s.builtin, file)
 	s.Equal(http.StatusNotFound, rec.Code, file)
-	s.Equal("no-store", rec.Header().Get("Cache-Control"), file)
+	s.Empty(rec.Header().Get("Cache-Control"), file)
 	s.JSONEq(`{"errors":{"body":"resource not found"}}`, rec.Body.String(), file)
 }
 
@@ -736,7 +736,7 @@ func (s *FilterBadgeIntegrationSuite) TestPreview() {
 
 	rec := s.do(s.builtin, http.MethodGet, path, "", nil)
 	s.Equal(http.StatusUnauthorized, rec.Code)
-	s.Equal("no-store", rec.Header().Get("Cache-Control"))
+	s.Empty(rec.Header().Get("Cache-Control"))
 
 	s.assertBadge(s.do(s.builtin, http.MethodGet, path, s.admin, nil), "compliance", "no evidence", "private, no-store")
 	s.assertBadge(s.do(s.cedar, http.MethodGet, path, s.cedarContributor, nil), "compliance", "no evidence", "private, no-store")
@@ -745,7 +745,7 @@ func (s *FilterBadgeIntegrationSuite) TestPreview() {
 		srv := s.newServer(middleware.NewPEP(badgeStubPDP{deny: map[string]bool{denied: true}}, authz.FailClosed, s.logger), false)
 		rec = s.do(srv, http.MethodGet, path, s.admin, nil)
 		s.Equal(http.StatusForbidden, rec.Code, denied)
-		s.Equal("no-store", rec.Header().Get("Cache-Control"), denied)
+		s.Empty(rec.Header().Get("Cache-Control"), denied)
 	}
 
 	for p, want := range map[string]int{
@@ -757,7 +757,7 @@ func (s *FilterBadgeIntegrationSuite) TestPreview() {
 		rec = s.do(s.builtin, http.MethodGet, p, s.admin, nil)
 		s.Equal(want, rec.Code, p)
 		if want != http.StatusOK {
-			s.Equal("no-store", rec.Header().Get("Cache-Control"), p)
+			s.Empty(rec.Header().Get("Cache-Control"), p)
 		}
 	}
 
@@ -787,10 +787,14 @@ func (s *FilterBadgeIntegrationSuite) TestPublicRouting() {
 		"Payments-Service.svg",
 		"unknown.svg",
 		".svg",
-		"payments-service.svg/extra",
-		"",
 	} {
 		s.assertPublicNotFound(file)
+	}
+	// Paths outside the route get the router's default 404.
+	for _, file := range []string{"payments-service.svg/extra", ""} {
+		rec := s.public(s.builtin, file)
+		s.Equal(http.StatusNotFound, rec.Code, file)
+		s.Empty(rec.Header().Get("Cache-Control"), file)
 	}
 	// Query parameters are ignored: cache-busters render, and none override the badge.
 	s.assertBadge(s.public(s.builtin, "payments-service.svg?v=2"), "compliance", "no evidence", badgePublicCacheControl)
@@ -917,7 +921,7 @@ func (s *FilterBadgeIntegrationSuite) TestRenderFailureIsGeneric500() {
 
 	rec := s.public(s.builtin, "broken.svg")
 	s.Equal(http.StatusInternalServerError, rec.Code)
-	s.Equal("no-store", rec.Header().Get("Cache-Control"))
+	s.Empty(rec.Header().Get("Cache-Control"))
 	s.JSONEq(`{"errors":{"body":"internal server error"}}`, rec.Body.String())
 }
 

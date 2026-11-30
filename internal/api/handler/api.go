@@ -88,8 +88,6 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 
 	filterHandler := NewFilterHandler(logger, db).WithPDP(pdp).WithEvidenceService(services.EvidenceService)
 	filterGroup := server.API().Group("/filters")
-	// Before authentication, so a badge request's 401 is uncacheable too.
-	filterGroup.Use(filterBadgeErrorNoStore)
 	filterGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
 	filterHandler.Register(filterGroup, pep.For(authz.ResourceFilter))
 	// The preview discloses evidence-derived state, so it also needs evidence read.
