@@ -602,6 +602,38 @@ func (s *FilterBadgeIntegrationSuite) TestScopeEditUpdatesFollowingBadge() {
 	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
 }
 
+// The UI's link/unlink-control flow PUTs the stored effective filter back without
+// followSspScope; that keeps the base, so contributors need no filter:publish.
+func (s *FilterBadgeIntegrationSuite) TestLinkControlToPublishedFollowingFilter() {
+	s.Require().NoError(s.DB.Create(&relational.Catalog{
+		Metadata: relational.Metadata{Title: "Catalog"},
+		Controls: []relational.Control{{ID: "AC-1", Title: "Access Control 1"}},
+	}).Error)
+	sspID := uuid.New()
+	s.Require().NoError(s.DB.Create(&relational.SystemSecurityPlan{UUIDModel: relational.UUIDModel{ID: &sspID}}).Error)
+	_, err := sspscope.NewService(s.DB).AddEntry(sspID, []relational.ScopeLabel{{Key: "repo", Value: "a"}}, nil)
+	s.Require().NoError(err)
+
+	rec := s.do(s.builtin, http.MethodPost, "/api/filters", s.admin, filterBody("f", "aws", map[string]any{
+		"sspId": sspID, "followSspScope": true, "badge": published("linked"),
+	}))
+	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+	f := s.decode(rec)
+	path := "/api/filters/" + f.ID.String()
+
+	for _, controls := range [][]string{{"AC-1"}, {}} {
+		rec = s.do(s.cedar, http.MethodPut, path, s.cedarContributor, map[string]any{
+			"name": f.Name, "filter": f.Filter.Data(), "controls": controls, "sspId": sspID,
+		})
+		s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+		kept := s.stored(*f.ID)
+		s.Len(kept.Controls, len(controls))
+		s.Require().NotNil(kept.ScopeBase)
+		s.Equal(providerFilter("aws"), kept.ScopeBase.Data())
+		s.Equal(f.Filter.Data(), kept.Filter.Data())
+	}
+}
+
 func (s *FilterBadgeIntegrationSuite) TestPreview() {
 	f := s.create("secret-name", "aws", nil)
 	path := "/api/filters/" + f.ID.String() + "/badge.svg"

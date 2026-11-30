@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -393,8 +394,20 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 		if req.FollowSSPScope != nil {
 			follow = *req.FollowSSPScope
 		}
+		base := req.Filter
+		if following && req.FollowSSPScope == nil {
+			// Clients that only edit associations echo back the stored effective
+			// filter; that is not a new base, so keep following the stored one.
+			echoed, err := sameFilter(req.Filter, filter.Filter.Data())
+			if err != nil {
+				return err
+			}
+			if echoed {
+				base = filter.ScopeBase.Data()
+			}
+		}
 		if !following || follow {
-			filter.Filter = datatypes.NewJSONType(req.Filter)
+			filter.Filter = datatypes.NewJSONType(base)
 		}
 		filter.ScopeBase = nil
 
@@ -458,7 +471,7 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 		filter.Badge = badgeSettings
 
 		if follow {
-			if err := followSSPScope(tx, &filter, req.Filter); err != nil {
+			if err := followSSPScope(tx, &filter, base); err != nil {
 				return err
 			}
 		}
@@ -960,6 +973,19 @@ func (h *FilterHandler) DetachResponsibility(ctx *echo.Context) error {
 	}
 
 	return ctx.NoContent(http.StatusNoContent)
+}
+
+// sameFilter reports whether a and b serialise to the same expression.
+func sameFilter(a, b labelfilter.Filter) (bool, error) {
+	ra, err := json.Marshal(a)
+	if err != nil {
+		return false, err
+	}
+	rb, err := json.Marshal(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(ra, rb), nil
 }
 
 // errFollowNeedsSSP is returned when a filter without an SSP is asked to follow a scope.
