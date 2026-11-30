@@ -31039,7 +31039,7 @@
         },
         "/public/badges/{file}": {
             "get": {
-                "description": "Renders the SVG badge published under a slug. Anonymous: no token is needed.\nOnly the badge label and aggregate state (passing, failing, unknown or no\nevidence) are disclosed. Unknown, invalid and unpublished slugs all return the\nsame 404. Query parameters are ignored, so cache-busters such as ?v=2 work.",
+                "description": "Renders the SVG badge published under a slug. Anonymous: no token is needed.\nOnly the badge label and aggregate state (passing, failing, unknown or no\nevidence) are disclosed. Unknown, invalid and unpublished slugs all return the\nsame 404. Query parameters are ignored, so cache-busters such as ?v=2 work.\nThe state is cached per filter for up to 30 seconds, so new evidence may take\nthat long to show; revocation and label changes apply at once.",
                 "produces": [
                     "image/svg+xml",
                     "application/json"

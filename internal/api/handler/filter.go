@@ -31,12 +31,14 @@ type FilterHandler struct {
 	sugar           *zap.SugaredLogger
 	pdp             authz.PDP
 	evidenceService *evidencesvc.EvidenceService
+	badgeStates     *badgeStateCache
 }
 
 func NewFilterHandler(sugar *zap.SugaredLogger, db *gorm.DB) *FilterHandler {
 	return &FilterHandler{
-		sugar: sugar,
-		db:    db,
+		sugar:       sugar,
+		db:          db,
+		badgeStates: newBadgeStateCache(badgeStateTTL, badgeStateMaxEntries),
 	}
 }
 
@@ -514,6 +516,7 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 	if err != nil {
 		return h.filterWriteError(ctx, err)
 	}
+	h.badgeStates.invalidate(id)
 
 	return ctx.JSON(http.StatusOK, GenericDataResponse[relational.Filter]{Data: filter})
 }
@@ -584,6 +587,7 @@ func (h *FilterHandler) Delete(ctx *echo.Context) error {
 	if err := h.db.Delete(&filter).Error; err != nil {
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
+	h.badgeStates.invalidate(id)
 
 	return ctx.NoContent(http.StatusNoContent)
 }

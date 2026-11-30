@@ -34079,6 +34079,8 @@ paths:
         Only the badge label and aggregate state (passing, failing, unknown or no
         evidence) are disclosed. Unknown, invalid and unpublished slugs all return the
         same 404. Query parameters are ignored, so cache-busters such as ?v=2 work.
+        The state is cached per filter for up to 30 seconds, so new evidence may take
+        that long to show; revocation and label changes apply at once.
       parameters:
       - description: Badge slug followed by .svg, e.g. payments-service.svg
         in: path

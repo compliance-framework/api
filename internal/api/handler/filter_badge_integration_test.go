@@ -877,6 +877,35 @@ func (s *FilterBadgeIntegrationSuite) TestRenderQueryCount() {
 
 	s.assertPublic(s.builtin, "counted", "failing")
 	s.Equal(2, queries)
+
+	// A cached state leaves only the slug lookup.
+	queries = 0
+	s.assertPublic(s.builtin, "counted", "failing")
+	s.Equal(1, queries)
+}
+
+// The public route caches only the aggregate state: the slug lookup, and so revocation
+// and the label, stay live, and a filter update drops the cached state.
+func (s *FilterBadgeIntegrationSuite) TestPublicStateCached() {
+	s.evidence(uuid.New(), "aws", "satisfied", time.Hour)
+	f := s.create("f", "aws", published("cached"))
+	path := "/api/filters/" + f.ID.String()
+	s.assertPublic(s.builtin, "cached", "passing")
+
+	// New evidence is not seen until the entry expires or the filter changes.
+	s.evidence(uuid.New(), "aws", "not-satisfied", time.Minute)
+	s.assertPublic(s.builtin, "cached", "passing")
+	s.assertBadge(s.do(s.builtin, http.MethodGet, path+"/badge.svg", s.admin, nil), "compliance", "failing", badgePreviewCacheControl)
+
+	rec := s.do(s.builtin, http.MethodPut, path, s.admin, filterBody("f", "aws", map[string]any{
+		"badge": map[string]any{"enabled": true, "slug": "cached", "label": "renamed"},
+	}))
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+	s.assertBadge(s.public(s.builtin, "cached.svg"), "renamed", "failing", badgePublicCacheControl)
+
+	rec = s.do(s.builtin, http.MethodPut, path, s.admin, filterBody("f", "aws", map[string]any{"badge": map[string]any{"enabled": false}}))
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+	s.assertPublicNotFound("cached.svg")
 }
 
 func (s *FilterBadgeIntegrationSuite) TestRenderFailureIsGeneric500() {

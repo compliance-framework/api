@@ -297,9 +297,17 @@ revocation.
 
 Origin requests begun after a revocation transaction commits must observe it.
 Already in-flight responses and external caches are outside that guarantee.
-Do not add an in-process publication/result cache: independent caches across API
-replicas could continue serving a revoked mapping after commit. Each origin
-request must check the current mapping.
+Each origin request checks the current slug mapping through the indexed lookup,
+so disabling, renaming, or deleting a badge revokes it at once on every replica,
+and the label is rendered from the current row.
+
+The public route caches only the aggregate state, per filter ID, in process for
+30 seconds (bounded to 1024 filters; concurrent misses for a filter share one
+query). An entry is used only for the effective predicate it was computed for,
+so a predicate change from any path, including a scope edit, recomputes it; a
+filter update or deletion drops the entry on the replica that served it. New
+evidence may therefore take up to the TTL to change a public badge. The
+authenticated preview is not cached.
 GitHub's image proxy may cache independently; document that no cache header can
 guarantee immediate removal from an already-rendered GitHub README.
 
@@ -319,10 +327,10 @@ expose only this path through their ingress without exposing authenticated
 API data. Publishing a badge does not configure DNS, TLS, firewall, or ingress.
 
 No CORS change is needed for an ordinary Markdown/image embed. The API currently
-has no HTTP rate limiting. Operators must rate-limit `/api/public/badges/` at
-the ingress before exposing it: each render performs an aggregate query, and
-the revalidation policy can send every proxy hit back to the origin. Do not
-assume an existing API limiter or add an in-process result cache as a substitute.
+has no HTTP rate limiting. The state cache bounds the aggregate queries a public
+slug can cause, but each request still performs the slug lookup and the
+revalidation policy can send every proxy hit back to the origin, so operators
+should still rate-limit `/api/public/badges/` at the ingress before exposing it.
 
 ## Implementation and verification checklist
 

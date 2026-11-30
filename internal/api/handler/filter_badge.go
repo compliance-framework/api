@@ -282,7 +282,12 @@ func (h *FilterHandler) BadgePreview(ctx *echo.Context) error {
 		h.sugar.Errorw("Failed to load filter for badge preview", "filterID", id, "error", err)
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 	}
-	return h.renderBadge(ctx, &filter, badgePreviewCacheControl)
+	state, err := h.badgeState(&filter)
+	if err != nil {
+		h.sugar.Errorw("Failed to aggregate badge evidence", "filterID", filter.ID, "error", err)
+		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+	}
+	return h.renderBadge(ctx, &filter, state, badgePreviewCacheControl)
 }
 
 // PublicBadge godoc
@@ -292,6 +297,8 @@ func (h *FilterHandler) BadgePreview(ctx *echo.Context) error {
 //	@Description	Only the badge label and aggregate state (passing, failing, unknown or no
 //	@Description	evidence) are disclosed. Unknown, invalid and unpublished slugs all return the
 //	@Description	same 404. Query parameters are ignored, so cache-busters such as ?v=2 work.
+//	@Description	The state is cached per filter for up to 30 seconds, so new evidence may take
+//	@Description	that long to show; revocation and label changes apply at once.
 //	@Tags			Filters
 //	@Produce		image/svg+xml
 //	@Produce		json
@@ -314,27 +321,39 @@ func (h *FilterHandler) PublicBadge(ctx *echo.Context) error {
 		h.sugar.Errorw("Failed to look up published badge", "error", err)
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 	}
-	return h.renderBadge(ctx, &filter, badgePublicCacheControl)
-}
-
-// renderBadge is the lookup-independent path both badge routes share: one grouped query
-// over the latest evidence matching the filter's effective predicate, as
-// /evidence/compliance-by-filter/:id runs, then the SVG.
-func (h *FilterHandler) renderBadge(ctx *echo.Context, filter *relational.Filter, cacheControl string) error {
-	if h.evidenceService == nil {
-		h.sugar.Errorw("Badge requested but no evidence service is configured")
-		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
-	}
-	rows, err := h.evidenceService.GetStatusCountsByFilters(filter.Filter.Data())
+	state, err := h.badgeStates.get(*filter.ID, filter.Filter.Data(), func() (badge.State, error) {
+		return h.badgeState(&filter)
+	})
 	if err != nil {
 		h.sugar.Errorw("Failed to aggregate badge evidence", "filterID", filter.ID, "error", err)
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+	}
+	return h.renderBadge(ctx, &filter, state, badgePublicCacheControl)
+}
+
+// errNoEvidenceService means the handler was built without an evidence service.
+var errNoEvidenceService = errors.New("no evidence service is configured")
+
+// badgeState runs the one grouped query both badge routes share: the latest evidence
+// matching the filter's effective predicate, as /evidence/compliance-by-filter/:id runs.
+func (h *FilterHandler) badgeState(filter *relational.Filter) (badge.State, error) {
+	if h.evidenceService == nil {
+		return "", errNoEvidenceService
+	}
+	rows, err := h.evidenceService.GetStatusCountsByFilters(filter.Filter.Data())
+	if err != nil {
+		return "", err
 	}
 	counts := make([]badge.Count, 0, len(rows))
 	for _, row := range rows {
 		counts = append(counts, badge.Count{State: row.Status, Count: row.Count})
 	}
-	svg := badge.Render(filter.Badge.Label, badge.Aggregate(counts))
+	return badge.Aggregate(counts), nil
+}
+
+// renderBadge writes the SVG for the filter's label and state.
+func (h *FilterHandler) renderBadge(ctx *echo.Context, filter *relational.Filter, state badge.State, cacheControl string) error {
+	svg := badge.Render(filter.Badge.Label, state)
 
 	header := ctx.Response().Header()
 	header.Set("Cache-Control", cacheControl)
