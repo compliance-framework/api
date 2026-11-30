@@ -569,6 +569,102 @@ func (s *FilterBadgeIntegrationSuite) TestUpdateLocksPreviousSSPScope() {
 	}
 }
 
+// waitBlockedBy waits until some backend is blocked by tx's backend.
+func (s *FilterBadgeIntegrationSuite) waitBlockedBy(tx *gorm.DB) {
+	var pid int
+	s.Require().NoError(tx.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var blocked int64
+		s.Require().NoError(s.DB.Raw(`SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))`, pid).Scan(&blocked).Error)
+		if blocked > 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.FailNow("no request blocked by the transaction")
+}
+
+// moveFilterSSP waits for a request to block on tx, then moves the filter to sspID under
+// the filter's row lock and commits, releasing tx's locks.
+func (s *FilterBadgeIntegrationSuite) moveFilterSSP(id, sspID uuid.UUID, tx *gorm.DB) {
+	s.waitBlockedBy(tx)
+	s.Require().NoError(tx.Exec(`SELECT id FROM filters WHERE id = ? FOR UPDATE`, id).Error)
+	s.Require().NoError(tx.Exec(`UPDATE filters SET ssp_id = ? WHERE id = ?`, sspID, id).Error)
+	s.Require().NoError(tx.Commit().Error)
+}
+
+// Update retries when the filter's SSP changes between choosing the scope locks and
+// locking the row, and gives up with a 409 once filterUpdateAttempts are spent.
+func (s *FilterBadgeIntegrationSuite) TestUpdateRetriesWhenSSPMoves() {
+	newSSP := func() uuid.UUID {
+		id := uuid.New()
+		s.Require().NoError(s.DB.Create(&relational.SystemSecurityPlan{UUIDModel: relational.UUIDModel{ID: &id}}).Error)
+		return id
+	}
+	sspA, sspB, sspC := newSSP(), newSSP(), newSSP()
+	create := func() relational.Filter {
+		rec := s.do(s.builtin, http.MethodPost, "/api/filters", s.admin, filterBody("f", "aws", map[string]any{"sspId": sspA}))
+		s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+		return s.decode(rec)
+	}
+	put := func(f relational.Filter) chan *httptest.ResponseRecorder {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			done <- s.do(s.builtin, http.MethodPut, "/api/filters/"+f.ID.String(), s.admin,
+				filterBody("updated", "gcp", map[string]any{"sspId": sspA}))
+		}()
+		return done
+	}
+
+	s.Run("succeeds on retry", func() {
+		f := create()
+		row := s.DB.Begin()
+		defer row.Rollback()
+		s.Require().NoError(row.Exec(`SELECT id FROM filters WHERE id = ? FOR UPDATE`, f.ID).Error)
+
+		// The first attempt locks sspA's scope, then waits on the row while it moves.
+		done := put(f)
+		s.waitBlockedBy(row)
+		s.Require().NoError(row.Exec(`UPDATE filters SET ssp_id = ? WHERE id = ?`, sspB, f.ID).Error)
+		s.Require().NoError(row.Commit().Error)
+
+		rec := <-done
+		s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+		kept := s.stored(*f.ID)
+		s.Equal("updated", kept.Name)
+		s.Require().NotNil(kept.SSPID)
+		s.Equal(sspA, *kept.SSPID)
+	})
+
+	s.Run("conflict once attempts are spent", func() {
+		s.Require().Equal(3, filterUpdateAttempts, "the moves below cover each attempt")
+		f := create()
+		// Scope locks on the SSPs the filter moves to hold the later attempts until the
+		// next move is in place.
+		holdB, holdC := s.DB.Begin(), s.DB.Begin()
+		defer holdB.Rollback()
+		defer holdC.Rollback()
+		s.Require().NoError(sspscope.LockSSP(holdB, sspB))
+		s.Require().NoError(sspscope.LockSSP(holdC, sspC))
+		row := s.DB.Begin()
+		defer row.Rollback()
+		s.Require().NoError(row.Exec(`SELECT id FROM filters WHERE id = ? FOR UPDATE`, f.ID).Error)
+
+		done := put(f)
+		s.moveFilterSSP(*f.ID, sspB, row)   // attempt 1 saw sspA
+		s.moveFilterSSP(*f.ID, sspC, holdB) // attempt 2 saw sspB
+		s.moveFilterSSP(*f.ID, sspA, holdC) // attempt 3 saw sspC
+
+		rec := <-done
+		s.Equal(http.StatusConflict, rec.Code, rec.Body.String())
+		s.Contains(rec.Body.String(), errFilterSSPMoved.Error())
+		kept := s.stored(*f.ID)
+		s.Equal("f", kept.Name, "a conflict leaves the update unapplied")
+		s.Equal(providerFilter("aws"), kept.Filter.Data())
+	})
+}
+
 // A scope edit rewrites a following filter without filter:publish, and the published badge
 // follows it.
 func (s *FilterBadgeIntegrationSuite) TestScopeEditUpdatesFollowingBadge() {
