@@ -6038,7 +6038,7 @@ const docTemplate = `{
         },
         "/filters/{id}/badge.svg": {
             "get": {
-                "description": "Renders the SVG badge of a saved filter by ID, whether or not it is published.\nRequires filter read and the evidence read authorization of\n/evidence/compliance-by-filter/{id}. Takes no query parameters.",
+                "description": "Renders the SVG badge of a saved filter by ID, whether or not it is published.\nRequires filter read and the evidence read authorization of\n/evidence/compliance-by-filter/{id}. Query parameters are ignored.",
                 "produces": [
                     "image/svg+xml",
                     "application/json"
@@ -31045,7 +31045,7 @@ const docTemplate = `{
         },
         "/public/badges/{file}": {
             "get": {
-                "description": "Renders the SVG badge published under a slug. Anonymous: no token is needed.\nOnly the badge label and aggregate state (passing, failing, unknown or no\nevidence) are disclosed. Unknown, invalid and unpublished slugs all return the\nsame 404. Takes no query parameters.",
+                "description": "Renders the SVG badge published under a slug. Anonymous: no token is needed.\nOnly the badge label and aggregate state (passing, failing, unknown or no\nevidence) are disclosed. Unknown, invalid and unpublished slugs all return the\nsame 404. Query parameters are ignored, so cache-busters such as ?v=2 work.",
                 "produces": [
                     "image/svg+xml",
                     "application/json"
@@ -31068,12 +31068,6 @@ const docTemplate = `{
                         "description": "SVG badge",
                         "schema": {
                             "type": "string"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
                         }
                     },
                     "404": {

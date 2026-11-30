@@ -38,7 +38,6 @@ var (
 	errPublishForbidden  = errors.New("changing a filter's badge, or the selection of a published filter, requires the filter:publish permission")
 	errBadgeSlugTaken    = errors.New("badge slug is already in use by another filter")
 	errBadgeNeedsSlug    = errors.New("badge.enabled requires badge.slug")
-	errBadgeQueryParams  = errors.New("badge URLs take no query parameters")
 	errBadgeLabelLength  = fmt.Errorf("badge.label must be 1-%d characters after trimming", badge.MaxLabelRunes)
 	errBadgeLabelControl = errors.New("badge.label must not contain control characters")
 	errBadgeSlugFormat   = fmt.Errorf("badge.slug must be 1-%d lowercase letters, digits and single hyphens, not starting or ending with a hyphen", maxBadgeSlugLen)
@@ -255,7 +254,7 @@ func filterBadgeErrorNoStore(next echo.HandlerFunc) echo.HandlerFunc {
 //	@Summary		Preview a filter's badge
 //	@Description	Renders the SVG badge of a saved filter by ID, whether or not it is published.
 //	@Description	Requires filter read and the evidence read authorization of
-//	@Description	/evidence/compliance-by-filter/{id}. Takes no query parameters.
+//	@Description	/evidence/compliance-by-filter/{id}. Query parameters are ignored.
 //	@Tags			Filters
 //	@Produce		image/svg+xml
 //	@Produce		json
@@ -269,9 +268,6 @@ func filterBadgeErrorNoStore(next echo.HandlerFunc) echo.HandlerFunc {
 //	@Security		OAuth2Password
 //	@Router			/filters/{id}/badge.svg [get]
 func (h *FilterHandler) BadgePreview(ctx *echo.Context) error {
-	if ctx.Request().URL.RawQuery != "" {
-		return ctx.JSON(http.StatusBadRequest, api.NewError(errBadgeQueryParams))
-	}
 	idParam := ctx.Param("id")
 	id, err := uuid.Parse(idParam)
 	if err != nil {
@@ -295,20 +291,16 @@ func (h *FilterHandler) BadgePreview(ctx *echo.Context) error {
 //	@Description	Renders the SVG badge published under a slug. Anonymous: no token is needed.
 //	@Description	Only the badge label and aggregate state (passing, failing, unknown or no
 //	@Description	evidence) are disclosed. Unknown, invalid and unpublished slugs all return the
-//	@Description	same 404. Takes no query parameters.
+//	@Description	same 404. Query parameters are ignored, so cache-busters such as ?v=2 work.
 //	@Tags			Filters
 //	@Produce		image/svg+xml
 //	@Produce		json
 //	@Param			file	path		string	true	"Badge slug followed by .svg, e.g. payments-service.svg"
 //	@Success		200		{string}	string	"SVG badge"
-//	@Failure		400		{object}	api.Error
 //	@Failure		404		{object}	api.Error
 //	@Failure		500		{object}	api.Error
 //	@Router			/public/badges/{file} [get]
 func (h *FilterHandler) PublicBadge(ctx *echo.Context) error {
-	if ctx.Request().URL.RawQuery != "" {
-		return ctx.JSON(http.StatusBadRequest, api.NewError(errBadgeQueryParams))
-	}
 	slug, ok := strings.CutSuffix(ctx.Param("file"), badgeFileSuffix)
 	if !ok || !validBadgeSlug(slug) {
 		return ctx.JSON(http.StatusNotFound, api.NotFound())

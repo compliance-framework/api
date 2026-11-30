@@ -749,11 +749,10 @@ func (s *FilterBadgeIntegrationSuite) TestPreview() {
 	}
 
 	for p, want := range map[string]int{
-		"/api/filters/not-a-uuid/badge.svg":                http.StatusBadRequest,
-		"/api/filters/" + uuid.NewString() + "/badge.svg":  http.StatusNotFound,
-		path + "?label=x":                                  http.StatusBadRequest,
-		path + "?":                                         http.StatusOK,
-		"/api/filters/" + f.ID.String() + "/badge.svg?x=1": http.StatusBadRequest,
+		"/api/filters/not-a-uuid/badge.svg":               http.StatusBadRequest,
+		"/api/filters/" + uuid.NewString() + "/badge.svg": http.StatusNotFound,
+		path + "?label=x":                                 http.StatusOK,
+		path + "?v=2":                                     http.StatusOK,
 	} {
 		rec = s.do(s.builtin, http.MethodGet, p, s.admin, nil)
 		s.Equal(want, rec.Code, p)
@@ -793,14 +792,13 @@ func (s *FilterBadgeIntegrationSuite) TestPublicRouting() {
 	} {
 		s.assertPublicNotFound(file)
 	}
-	rec := s.public(s.builtin, "payments-service.svg?label=x")
-	s.Equal(http.StatusBadRequest, rec.Code)
-	s.Equal("no-store", rec.Header().Get("Cache-Control"))
-	rec = s.public(s.builtin, "unknown.svg?x")
-	s.Equal(http.StatusBadRequest, rec.Code)
+	// Query parameters are ignored: cache-busters render, and none override the badge.
+	s.assertBadge(s.public(s.builtin, "payments-service.svg?v=2"), "compliance", "no evidence", badgePublicCacheControl)
+	s.assertBadge(s.public(s.builtin, "payments-service.svg?label=x"), "compliance", "no evidence", badgePublicCacheControl)
+	s.assertPublicNotFound("unknown.svg?x")
 
 	// A token neither helps nor hurts.
-	rec = s.do(s.builtin, http.MethodGet, "/api/public/badges/payments-service.svg", "not-a-valid-token", nil)
+	rec := s.do(s.builtin, http.MethodGet, "/api/public/badges/payments-service.svg", "not-a-valid-token", nil)
 	s.Equal(http.StatusOK, rec.Code)
 }
 

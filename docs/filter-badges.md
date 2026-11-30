@@ -222,7 +222,8 @@ exposure, not explicitly published filter badges. Do not broaden access to
 filter JSON, evidence, artifacts, or other routes.
 
 No query parameter may override the predicate, SSP scope, label, slug, or
-aggregation. Reject unsupported query parameters with `400`.
+aggregation. Query parameters are ignored, so README cache-busters such as
+`?v=2` still render the badge.
 
 ### Responses and errors
 
@@ -356,7 +357,7 @@ assume an existing API limiter or add an in-process result cache as a substitute
      while disabled filters retain their slugs. No redirect, alias, or
      conditional-cache bypass.
    - Public filename routing: valid `.svg` URLs work; missing suffixes,
-     invalid slugs, and unsupported query parameters are rejected as specified.
+     and invalid slugs are rejected as specified; query parameters are ignored.
    - Parity with the existing compliance query for latest evidence, overlapping
      matches, and effective SSP-following filters; one grouped evidence query.
    - Passing, failing, mixed, empty, and unknown states; database failures;

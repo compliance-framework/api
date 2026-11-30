@@ -17410,7 +17410,7 @@ paths:
       description: |-
         Renders the SVG badge of a saved filter by ID, whether or not it is published.
         Requires filter read and the evidence read authorization of
-        /evidence/compliance-by-filter/{id}. Takes no query parameters.
+        /evidence/compliance-by-filter/{id}. Query parameters are ignored.
       parameters:
       - description: Filter ID
         in: path
@@ -34078,7 +34078,7 @@ paths:
         Renders the SVG badge published under a slug. Anonymous: no token is needed.
         Only the badge label and aggregate state (passing, failing, unknown or no
         evidence) are disclosed. Unknown, invalid and unpublished slugs all return the
-        same 404. Takes no query parameters.
+        same 404. Query parameters are ignored, so cache-busters such as ?v=2 work.
       parameters:
       - description: Badge slug followed by .svg, e.g. payments-service.svg
         in: path
@@ -34093,10 +34093,6 @@ paths:
           description: SVG badge
           schema:
             type: string
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/api.Error'
         "404":
           description: Not Found
           schema:
