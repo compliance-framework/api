@@ -370,7 +370,7 @@ func (a Action) clone() Action {
 	out.Targets.Exclude = cloneStrings(a.Targets.Exclude)
 	out.RuleKinds = cloneStrings(a.RuleKinds)
 	if a.Config != nil {
-		out.Config = deepCopyAny(map[string]any(a.Config)).(map[string]any)
+		out.Config = deepCopyAny(a.Config).(map[string]any)
 	}
 	return out
 }
