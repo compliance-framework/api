@@ -28,6 +28,13 @@ Read them in this order. Each one ends with its own open questions.
 | [User interface](user-interface.md) | What users do through the API: register effectors, create rules, pick targets, see what happened, decide on exceptions | designing the UI or the rule model |
 | [Triggers](triggers.md) | Trigger sources (evidence, risk, workflow, SSP, catalog) and their subject schemas, CEL conditions, state vs event rules, how the API evaluates them | working on the API's rule engine |
 | [Events and states](events-and-states.md) | Every state rules can test and every event they can react to, per source, and how the API computes each | checking what a rule can react to |
+| [Wire interface](wire-interface.md) | The API ↔ agent protocol for effectors: registration, webhooks, effect document, callbacks, delivery guarantees | building the API side or the agent's effector support |
+| [Effector interface](effector-interface.md) | Effectors as agents: the `effector` block, effector plugins and actions, remote config, validation, the plugin gRPC contract | operating an effector or writing a plugin |
+| [Action parameters](action-parameters.md) | How a rule shapes what its action does (wording, layout, per-transition behaviour) within a plugin-declared schema and operator locks; choosing targets instead of typing them | designing the rule builder or a plugin's parameters |
+| [Plugin runtime](plugin-runtime.md) | How the agent runs effector plugins: processes, listener, gRPC messages, status flow, timeouts, ordering, retries | implementing the agent side or a plugin |
+| [Example plugins](plugins.md) | Illustrative plugins and how a plugin maps onto the contract. Plugins themselves are out of scope | writing a plugin |
+| [Security](security.md) | Trust boundaries, identity, signing, credentials, who may create which rules | reviewing the design |
+| [Operations](operations.md) | Failure modes, observability, HA, phasing, how this relates to notifications | planning the rollout |
 
 ## Glossary
 
