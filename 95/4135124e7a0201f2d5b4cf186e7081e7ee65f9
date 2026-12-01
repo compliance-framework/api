@@ -1,0 +1,5 @@
+lisa-design:
+- PR 11 includes the outbox package, config (bound CCF_EFFECTOR_* env vars, follow-up 5), .env.example and the evidence/workflow producers (WithDomainEvents), but does not wire cmd/run.go: enabling the producer without the dispatcher/prune (stack 2 workers) would accumulate rows. The .env.example comment drops the PoC's references to the admin base-URL route, UI links and retention (not present yet).
+
+lisa-selfreview:
+- pass 1 (config + outbox): finding CORE-TEST-001 (must-fix) the outbox package had no tests of its own in the PoC -> added outbox_integration_test.go (dispatch, skip-locked, keep, limit, rollback, prune). Finding: .env.example referenced routes/behaviour from later stacks -> trimmed. Otherwise approve.
