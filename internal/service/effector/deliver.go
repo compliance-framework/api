@@ -1,0 +1,262 @@
+package effector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/compliance-framework/api/internal/service/effects"
+	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
+	"github.com/compliance-framework/api/sdk/types"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+// Delivery retry policy (wire-interface.md "Responses and retries").
+const (
+	// DeliveryGiveUpAfter is how long a generation is retried before its applied status
+	// becomes unknown.
+	DeliveryGiveUpAfter = 24 * time.Hour
+	// MaxRetryDelay caps the backoff between attempts.
+	MaxRetryDelay = time.Hour
+	// NotReadySnooze is how long a delivery waits while the agent's effector isn't ready.
+	NotReadySnooze = 30 * time.Second
+)
+
+// Next is what the delivery job does after an attempt.
+type Next int
+
+const (
+	// Done: delivered, superseded, or not retryable. Nothing more to do.
+	Done Next = iota
+	// Retry: a retryable failure (429, 5xx, timeout); retry with backoff.
+	Retry
+	// Snooze: the agent's effector isn't ready; try again later without counting an attempt.
+	Snooze
+)
+
+// Outcome is the result of one delivery attempt.
+type Outcome struct {
+	Next Next
+	// Err explains a Retry.
+	Err error
+}
+
+// WebhookID is the webhook-id of an effect generation's delivery. It is the same for every
+// attempt, so the agent can deduplicate.
+func WebhookID(effectID uuid.UUID, generation int64) string {
+	return fmt.Sprintf("dlv_%s_%d", strings.ReplaceAll(effectID.String(), "-", ""), generation)
+}
+
+// deliverable reports whether deliveries go out to an agent effector in this status. A
+// failing effector is still delivered to (a success turns it ready again).
+func deliverable(status string) bool {
+	return status == effectors.AgentEffectorReady || status == effectors.AgentEffectorFailing
+}
+
+// Deliver makes one delivery attempt of an effect generation. attempt is the job's attempt
+// number (recorded), createdAt when the generation's job was created (for the 24h limit),
+// and lastAttempt whether a retryable failure gives up instead.
+func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation int64, attempt int, createdAt time.Time, lastAttempt bool) Outcome {
+	db := d.db.WithContext(ctx)
+	var effect effectors.Effect
+	if err := db.First(&effect, "id = ?", effectID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Outcome{Next: Done}
+		}
+		return Outcome{Next: Retry, Err: fmt.Errorf("load effect: %w", err)}
+	}
+	if effect.Generation != generation {
+		return Outcome{Next: Done} // superseded: a newer generation has its own job
+	}
+	expired := d.now().Sub(createdAt) >= DeliveryGiveUpAfter
+
+	var agent relational.Agent
+	if err := db.First(&agent, "id = ?", effect.AgentID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Outcome{Next: Done} // the agent is gone
+		}
+		return Outcome{Next: Retry, Err: fmt.Errorf("load agent: %w", err)}
+	}
+	var ae effectors.AgentEffector
+	err := db.First(&ae, "agent_id = ?", effect.AgentID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return Outcome{Next: Retry, Err: fmt.Errorf("load agent effector: %w", err)}
+	}
+	if err != nil || ae.BaseURL == "" || !deliverable(ae.Status) {
+		if expired {
+			d.giveUp(ctx, &effect, "the agent's effector was not ready for 24h")
+			return Outcome{Next: Done}
+		}
+		return Outcome{Next: Snooze}
+	}
+	if expired {
+		d.giveUp(ctx, &effect, "delivery retries ran out after 24h")
+		return Outcome{Next: Done}
+	}
+
+	hook, _, err := effects.LoadWebhook(ctx, d.db, effectID, d.webBaseURL)
+	if err != nil {
+		if errors.Is(err, effects.ErrEffectNotFound) {
+			return Outcome{Next: Done}
+		}
+		return Outcome{Next: Retry, Err: fmt.Errorf("build effect document: %w", err)}
+	}
+	if hook.Effect.Generation != generation {
+		return Outcome{Next: Done}
+	}
+	body, err := json.Marshal(hook)
+	if err != nil {
+		return Outcome{Next: Retry, Err: fmt.Errorf("encode effect document: %w", err)}
+	}
+
+	webhookID := WebhookID(effectID, generation)
+	resp, postErr := d.client.Post(ctx, ae.BaseURL, webhookID, body)
+	row := effectors.EffectDelivery{EffectID: effectID, Generation: generation, WebhookID: webhookID, Attempt: attempt, At: d.now().UTC()}
+	if postErr != nil {
+		msg := postErr.Error()
+		row.Error = &msg
+	} else {
+		code := resp.StatusCode
+		row.StatusCode = &code
+		if code >= 300 {
+			msg := truncateUTF8(strings.TrimSpace(string(resp.Body)), maxRecordedResponseBytes)
+			if msg != "" {
+				row.Error = &msg
+			}
+		}
+	}
+	if err := db.Create(&row).Error; err != nil {
+		d.logger.Warnw("Failed to record an effect delivery", "effect_id", effectID, "generation", generation, "error", err)
+	}
+
+	log := d.logger.With("effect_id", effectID, "generation", generation, "agent_id", effect.AgentID, "attempt", attempt)
+	if postErr != nil {
+		return d.retryOrGiveUp(ctx, &effect, lastAttempt, fmt.Errorf("deliver effect: %w", postErr))
+	}
+	switch code := resp.StatusCode; {
+	case code >= 200 && code < 300, code == http.StatusConflict:
+		// Delivered; a 409 means the agent already holds a newer generation.
+		d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorFailing, effectors.AgentEffectorReady)
+		return Outcome{Next: Done}
+	case code == http.StatusGone:
+		log.Warnw("The agent doesn't have the effector action; the rule action is degraded", "effector_action", effect.EffectorAction)
+		if err := db.Model(&effectors.RuleAction{}).Where("id = ?", effect.RuleActionID).
+			Update("status", effectors.RuleActionStatusDegraded).Error; err != nil {
+			log.Warnw("Failed to mark the rule action degraded", "error", err)
+		}
+		return Outcome{Next: Done}
+	case code == http.StatusUnauthorized:
+		// The signature was rejected: the agent can't take any delivery.
+		log.Errorw("The agent rejected a delivery's signature; not retried", "status", code, "response", string(resp.Body))
+		d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorReady, effectors.AgentEffectorFailing)
+		return Outcome{Next: Done}
+	case code == http.StatusForbidden:
+		// The agent refused this target (target-not-allowed, target-value-invalid): a problem
+		// of the rule action, not of the agent, which keeps taking other deliveries.
+		reason := rejectionReason(resp.Body)
+		log.Warnw("The agent refused a delivery's target; not retried", "status", code, "reason", reason, "target", effect.TargetIdentity)
+		d.recordTargetRejected(ctx, &effect, reason)
+		return Outcome{Next: Done}
+	case code == http.StatusTooManyRequests, code >= 500:
+		return d.retryOrGiveUp(ctx, &effect, lastAttempt, fmt.Errorf("deliver effect: agent answered %d", code))
+	default:
+		log.Errorw("The agent rejected a delivery; not retried", "status", code, "response", string(resp.Body))
+		return Outcome{Next: Done}
+	}
+}
+
+// rejectionReason is the `error` code of an agent's rejection body ({"error", "message"}),
+// or the trimmed body.
+func rejectionReason(body []byte) string {
+	var rejection struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &rejection) == nil && rejection.Error != "" {
+		return rejection.Error
+	}
+	msg := truncateUTF8(strings.TrimSpace(string(body)), 200)
+	if msg == "" {
+		msg = "forbidden"
+	}
+	return msg
+}
+
+// recordTargetRejected records the agent's refusal of an effect's target as an error of the
+// rule action, for each subject the effect acts for (none: the effect itself).
+func (d *Deliverer) recordTargetRejected(ctx context.Context, effect *effectors.Effect, reason string) {
+	db := d.db.WithContext(ctx)
+	var subjects []uuid.UUID
+	if err := db.Model(&effectors.EffectSubject{}).Where("effect_id = ? AND entered_at IS NOT NULL", effect.ID).
+		Order("subject_id").Pluck("subject_id", &subjects).Error; err != nil {
+		d.logger.Warnw("Failed to load the effect's subjects", "effect_id", effect.ID, "error", err)
+	}
+	if len(subjects) == 0 {
+		subjects = []uuid.UUID{effect.ID}
+	}
+	err := fmt.Errorf("the agent refused target %s: %s", effect.TargetIdentity, reason)
+	for _, subjectID := range subjects {
+		if recErr := rules.RecordError(db, effect.RuleID, &effect.RuleActionID, subjectID, effect.TargetIdentity, err, d.now()); recErr != nil {
+			d.logger.Warnw("Failed to record a refused target", "effect_id", effect.ID, "error", recErr)
+		}
+	}
+}
+
+func (d *Deliverer) retryOrGiveUp(ctx context.Context, effect *effectors.Effect, lastAttempt bool, err error) Outcome {
+	if lastAttempt {
+		d.giveUp(ctx, effect, err.Error())
+		return Outcome{Next: Done}
+	}
+	return Outcome{Next: Retry, Err: err}
+}
+
+// giveUp records that a generation couldn't be delivered: its applied status becomes
+// unknown (the heartbeat digest resyncs the agent once it's back) and the agent's effector
+// is failing.
+func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason string) {
+	now := d.now().UTC()
+	d.logger.Warnw("Giving up delivering an effect generation", "effect_id", effect.ID, "generation", effect.Generation, "reason", reason)
+	err := d.db.WithContext(ctx).Model(&effectors.Effect{}).
+		Where("id = ? AND generation = ? AND (applied_generation IS NULL OR applied_generation < ?)", effect.ID, effect.Generation, effect.Generation).
+		Updates(map[string]any{
+			"applied_generation": effect.Generation, "applied_status": types.EffectStatusUnknown,
+			"applied_message": "delivery failed: " + reason, "applied_at": now,
+		}).Error
+	if err != nil {
+		d.logger.Warnw("Failed to record an undelivered effect", "effect_id", effect.ID, "error", err)
+	}
+	d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorReady, effectors.AgentEffectorFailing)
+}
+
+// setAgentStatus moves an agent's effector from one status to another (no-op otherwise).
+func (d *Deliverer) setAgentStatus(ctx context.Context, agentID uuid.UUID, from, to string) {
+	if err := d.db.WithContext(ctx).Model(&effectors.AgentEffector{}).
+		Where("agent_id = ? AND status = ?", agentID, from).
+		Updates(map[string]any{"status": to, "updated_at": d.now().UTC()}).Error; err != nil {
+		d.logger.Warnw("Failed to update the agent's effector status", "agent_id", agentID, "error", err)
+	}
+}
+
+// maxRecordedResponseBytes bounds the response body recorded with a failed delivery.
+const maxRecordedResponseBytes = 1024
+
+// truncateUTF8 cuts s to at most n bytes without splitting a UTF-8 sequence (Postgres rejects
+// invalid UTF-8 in text columns).
+func truncateUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
