@@ -1,0 +1,2 @@
+lisa-selfreview:
+- pass 1 (pkg/effector/targets): approve, no findings. Checked: glob matcher is a linear DP (no backtracking), value patterns anchored, base-URL normalisation rejects userinfo/query/fragment, 98% coverage. Consumer (agent) adopts it after the api rc, as the plan says.
