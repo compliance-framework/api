@@ -117,8 +117,8 @@ func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool,
 	return &effectorRuntime{engine: engine, periodic: effectorPeriodicJobs(), scheduler: scheduler}, nil
 }
 
-// EffectorJobs enqueues effector verification for the API's effector routes, or nil when the
-// rule engine doesn't run (effectors off or the worker service disabled).
+// EffectorJobs enqueues effector verification and redeliveries for the API's effector routes,
+// or nil when the rule engine doesn't run (effectors off or the worker service disabled).
 func (s *Service) EffectorJobs() effector.Jobs {
 	if s == nil || s.effectorRT == nil {
 		return nil

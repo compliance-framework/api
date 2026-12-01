@@ -1,0 +1,385 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/compliance-framework/api/internal/api"
+	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service"
+	"github.com/compliance-framework/api/internal/service/effector"
+	"github.com/compliance-framework/api/internal/service/effects"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/sdk/types"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// EffectsHandler serves effects, their history and deliveries (rule:read).
+type EffectsHandler struct {
+	sugar      *zap.SugaredLogger
+	db         *gorm.DB
+	webBaseURL string
+	jobs       effector.Jobs
+}
+
+// NewEffectsHandler builds the handler.
+func NewEffectsHandler(sugar *zap.SugaredLogger, db *gorm.DB, cfg *config.Config) *EffectsHandler {
+	h := &EffectsHandler{sugar: sugar, db: db}
+	if cfg != nil {
+		h.webBaseURL = strings.TrimRight(cfg.WebBaseURL, "/")
+	}
+	return h
+}
+
+// WithJobs lets the handler enqueue redeliveries.
+func (h *EffectsHandler) WithJobs(jobs effector.Jobs) *EffectsHandler {
+	h.jobs = jobs
+	return h
+}
+
+// Register mounts /effects/{id}, /history, /deliveries and /redeliver.
+func (h *EffectsHandler) Register(g *echo.Group, ruleGuard middleware.ResourceGuard) {
+	g.GET("/:id", h.Get, ruleGuard.Read())
+	g.POST("/:id/redeliver", h.Redeliver, ruleGuard.Update())
+	g.GET("/:id/history", h.History, ruleGuard.Read())
+	g.GET("/:id/deliveries", h.Deliveries, ruleGuard.Read())
+}
+
+// RegisterRuleEffects mounts GET /rules/{id}/effects on the rules group.
+func (h *EffectsHandler) RegisterRuleEffects(g *echo.Group, ruleGuard middleware.ResourceGuard) {
+	g.GET("/:id/effects", h.ListForRule, ruleGuard.Read())
+}
+
+type effectAppliedResponse struct {
+	Generation int64              `json:"generation"`
+	Status     string             `json:"status"`
+	Message    string             `json:"message,omitempty"`
+	Links      []types.EffectLink `json:"links,omitempty"`
+	Refs       map[string]any     `json:"refs,omitempty"`
+	At         *time.Time         `json:"at,omitempty"`
+}
+
+type effectSubjectResponse struct {
+	ID           uuid.UUID  `json:"id"`
+	MatchedSince time.Time  `json:"matched-since"`
+	EnteredAt    *time.Time `json:"entered-at,omitempty"`
+}
+
+type effectResponse struct {
+	ID             uuid.UUID `json:"id"`
+	RuleID         uuid.UUID `json:"rule-id"`
+	RuleActionID   uuid.UUID `json:"rule-action-id"`
+	Agent          uuid.UUID `json:"agent"`
+	EffectorAction string    `json:"effector-action"`
+	Target         string    `json:"target"`
+	// State is pending (inside for/delay), active, finished or inactive.
+	State        string     `json:"state"`
+	Generation   int64      `json:"generation"`
+	Transition   string     `json:"transition,omitempty"`
+	RepeatCount  int        `json:"repeat-count"`
+	ActiveSince  *time.Time `json:"active-since,omitempty"`
+	LastRepeatAt *time.Time `json:"last-repeat-at,omitempty"`
+	// Applied is what the agent last reported.
+	Applied   *effectAppliedResponse  `json:"applied,omitempty"`
+	Held      bool                    `json:"held"`
+	Subjects  []effectSubjectResponse `json:"subjects"`
+	CreatedAt time.Time               `json:"created-at"`
+	UpdatedAt time.Time               `json:"updated-at"`
+	// Document is the effect document as it would be delivered now (GET one only).
+	Document *types.EffectorWebhook `json:"document,omitempty"`
+}
+
+type effectHistoryResponse struct {
+	Generation  int64     `json:"generation"`
+	Transition  string    `json:"transition"`
+	State       string    `json:"state"`
+	Entered     []string  `json:"entered"`
+	Left        []string  `json:"left"`
+	RepeatCount int       `json:"repeat-count"`
+	At          time.Time `json:"at"`
+}
+
+type effectDeliveryResponse struct {
+	Generation int64     `json:"generation"`
+	WebhookID  string    `json:"webhook-id"`
+	Attempt    int       `json:"attempt"`
+	StatusCode *int      `json:"status-code,omitempty"`
+	Error      *string   `json:"error,omitempty"`
+	At         time.Time `json:"at"`
+}
+
+func renderEffect(e effectors.Effect, subjects []effectors.EffectSubject) effectResponse {
+	out := effectResponse{
+		ID: e.ID, RuleID: e.RuleID, RuleActionID: e.RuleActionID, Agent: e.AgentID,
+		EffectorAction: e.EffectorAction, Target: e.TargetIdentity, State: e.State,
+		Generation: e.Generation, Transition: e.Transition, RepeatCount: e.RepeatCount,
+		ActiveSince: e.ActiveSince, LastRepeatAt: e.LastRepeatAt, Held: e.Held,
+		Subjects: []effectSubjectResponse{}, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+	}
+	if e.AppliedGeneration != nil {
+		applied := &effectAppliedResponse{Generation: *e.AppliedGeneration, At: e.AppliedAt}
+		if e.AppliedStatus != nil {
+			applied.Status = *e.AppliedStatus
+		}
+		if e.AppliedMessage != nil {
+			applied.Message = *e.AppliedMessage
+		}
+		// The API stores links and refs itself after validating the report; like the effect
+		// document, a stored value that doesn't decode is left out rather than failing the view.
+		if len(e.AppliedLinks) > 0 {
+			_ = json.Unmarshal(e.AppliedLinks, &applied.Links)
+		}
+		if len(e.AppliedRefs) > 0 {
+			_ = json.Unmarshal(e.AppliedRefs, &applied.Refs)
+		}
+		out.Applied = applied
+	}
+	for _, s := range subjects {
+		out.Subjects = append(out.Subjects, effectSubjectResponse{ID: s.SubjectID, MatchedSince: s.MatchedSince, EnteredAt: s.EnteredAt})
+	}
+	return out
+}
+
+func (h *EffectsHandler) subjectsByEffect(ctx *echo.Context, ids []uuid.UUID) (map[uuid.UUID][]effectors.EffectSubject, error) {
+	out := map[uuid.UUID][]effectors.EffectSubject{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []effectors.EffectSubject
+	if err := h.db.WithContext(ctx.Request().Context()).Where("effect_id IN ?", ids).Order("matched_since, subject_id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.EffectID] = append(out[r.EffectID], r)
+	}
+	return out, nil
+}
+
+func (h *EffectsHandler) internalError(ctx *echo.Context, what string, err error) error {
+	h.sugar.Errorw("Effects: "+what, "error", err)
+	return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+}
+
+// ListForRule godoc
+//
+//	@Summary		List a rule's effects
+//	@Description	The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, with their subjects. Most recently changed first, paginated.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id		path		string	true	"Rule ID"
+//	@Param			state	query		string	false	"Only effects in this state"
+//	@Param			page	query		int		false	"Page number (from 1)"
+//	@Param			limit	query		int		false	"Page size (default 50, max 100)"
+//	@Success		200		{object}	service.ListResponse[handler.effectResponse]
+//	@Failure		400		{object}	api.Error
+//	@Failure		401		{object}	api.Error
+//	@Failure		403		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/rules/{id}/effects [get]
+func (h *EffectsHandler) ListForRule(ctx *echo.Context) error {
+	ruleID, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	page, err := service.NewPaginationConfig().ParseParams(ctx)
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	q := h.db.WithContext(ctx.Request().Context()).Model(&effectors.Effect{}).Where("rule_id = ?", ruleID)
+	if state := ctx.QueryParam("state"); state != "" {
+		q = q.Where("state = ?", state)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return h.internalError(ctx, "count effects", err)
+	}
+	var list []effectors.Effect
+	if err := q.Order("updated_at DESC, id").Limit(page.Limit).Offset(page.Offset).Find(&list).Error; err != nil {
+		return h.internalError(ctx, "list effects", err)
+	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, e := range list {
+		ids = append(ids, e.ID)
+	}
+	subjects, err := h.subjectsByEffect(ctx, ids)
+	if err != nil {
+		return h.internalError(ctx, "list effect subjects", err)
+	}
+	out := make([]effectResponse, 0, len(list))
+	for _, e := range list {
+		out = append(out, renderEffect(e, subjects[e.ID]))
+	}
+	return ctx.JSON(http.StatusOK, service.NewListResponse(out, total, page.Page, page.Limit))
+}
+
+// Get godoc
+//
+//	@Summary		Get an effect
+//	@Description	One effect, with its subjects and the effect document as it would be delivered now.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id	path		string	true	"Effect ID"
+//	@Success		200	{object}	handler.GenericDataResponse[handler.effectResponse]
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		403	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/effects/{id} [get]
+func (h *EffectsHandler) Get(ctx *echo.Context) error {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	hook, effect, err := effects.LoadWebhook(ctx.Request().Context(), h.db, id, h.webBaseURL)
+	if errors.Is(err, effects.ErrEffectNotFound) {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
+	}
+	if err != nil {
+		return h.internalError(ctx, "load effect", err)
+	}
+	subjects, err := h.subjectsByEffect(ctx, []uuid.UUID{id})
+	if err != nil {
+		return h.internalError(ctx, "load effect subjects", err)
+	}
+	out := renderEffect(*effect, subjects[id])
+	out.Document = hook
+	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: out})
+}
+
+// History godoc
+//
+//	@Summary		Effect history
+//	@Description	Every generation of an effect in the last 24 hours: transition, state, and the subjects that entered or left.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id	path		string	true	"Effect ID"
+//	@Success		200	{object}	handler.GenericDataListResponse[handler.effectHistoryResponse]
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		403	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/effects/{id}/history [get]
+func (h *EffectsHandler) History(ctx *echo.Context) error {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	var rows []effectors.EffectHistory
+	if err := h.db.WithContext(ctx.Request().Context()).Where("effect_id = ?", id).Order("generation DESC, id DESC").Find(&rows).Error; err != nil {
+		return h.internalError(ctx, "load effect history", err)
+	}
+	out := make([]effectHistoryResponse, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, effectHistoryResponse{
+			Generation: r.Generation, Transition: r.Transition, State: r.State,
+			Entered: nonNilStrings(r.Entered), Left: nonNilStrings(r.Left), RepeatCount: r.RepeatCount, At: r.At,
+		})
+	}
+	return ctx.JSON(http.StatusOK, GenericDataListResponse[effectHistoryResponse]{Data: out})
+}
+
+// Deliveries godoc
+//
+//	@Summary		Effect deliveries
+//	@Description	Every webhook delivery attempt for an effect in the last 24 hours.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id	path		string	true	"Effect ID"
+//	@Success		200	{object}	handler.GenericDataListResponse[handler.effectDeliveryResponse]
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		403	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/effects/{id}/deliveries [get]
+func (h *EffectsHandler) Deliveries(ctx *echo.Context) error {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	var rows []effectors.EffectDelivery
+	if err := h.db.WithContext(ctx.Request().Context()).Where("effect_id = ?", id).Order("at DESC, id DESC").Find(&rows).Error; err != nil {
+		return h.internalError(ctx, "load effect deliveries", err)
+	}
+	out := make([]effectDeliveryResponse, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, effectDeliveryResponse{Generation: r.Generation, WebhookID: r.WebhookID, Attempt: r.Attempt, StatusCode: r.StatusCode, Error: r.Error, At: r.At})
+	}
+	return ctx.JSON(http.StatusOK, GenericDataListResponse[effectDeliveryResponse]{Data: out})
+}
+
+// Redeliver godoc
+//
+//	@Summary		Redeliver an effect
+//	@Description	Applies an active or finished effect again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied. 409 for a pending or inactive effect.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id	path		string	true	"Effect ID"
+//	@Success		200	{object}	handler.GenericDataResponse[handler.effectResponse]
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		403	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		409	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Failure		503	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/effects/{id}/redeliver [post]
+func (h *EffectsHandler) Redeliver(ctx *echo.Context) error {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	if h.jobs == nil {
+		return ctx.JSON(http.StatusServiceUnavailable, api.NewError(errors.New("effect deliveries are not running (effectors or the worker service are off)")))
+	}
+	reqCtx := ctx.Request().Context()
+	out := &effects.Outcome{}
+	var effect *effectors.Effect
+	err = h.db.WithContext(reqCtx).Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+		var err error
+		if effect, err = effects.NewMachine(tx, now, out).Redeliver(id); err != nil {
+			return err
+		}
+		// The delivery is written with the new generation, so it can't be lost.
+		return out.Persist(tx, now)
+	})
+	switch {
+	case errors.Is(err, effects.ErrEffectNotFound):
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
+	case errors.Is(err, effects.ErrNotRedeliverable):
+		return ctx.JSON(http.StatusConflict, api.NewError(err))
+	case err != nil:
+		return h.internalError(ctx, "redeliver effect", err)
+	}
+	enqueued := true
+	for _, d := range out.Deliveries {
+		if err := h.jobs.EnqueueEffectDeliver(reqCtx, d.EffectID, d.Generation); err != nil {
+			// The outbox row stays; the dispatcher enqueues it.
+			h.sugar.Warnw("Enqueuing a redelivery failed; the outbox dispatcher will", "effect_id", d.EffectID, "error", err)
+			enqueued = false
+		}
+	}
+	if enqueued {
+		if err := out.Enqueued(reqCtx, h.db); err != nil {
+			h.sugar.Warnw("Marking a redelivery enqueued failed", "effect_id", id, "error", err)
+		}
+	}
+	subjects, err := h.subjectsByEffect(ctx, []uuid.UUID{id})
+	if err != nil {
+		return h.internalError(ctx, "load effect subjects", err)
+	}
+	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: renderEffect(*effect, subjects[id])})
+}

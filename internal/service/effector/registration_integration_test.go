@@ -36,6 +36,11 @@ func (j *recordingJobs) EnqueueEffectorVerify(_ context.Context, agentID uuid.UU
 	return nil
 }
 
+// EnqueueEffectDeliver is never called by registration.
+func (j *recordingJobs) EnqueueEffectDeliver(context.Context, uuid.UUID, int64) error {
+	return nil
+}
+
 func (j *recordingJobs) count() int {
 	j.mu.Lock()
 	defer j.mu.Unlock()

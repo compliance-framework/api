@@ -1046,6 +1046,24 @@ definitions:
         type: array
       meta: {}
     type: object
+  handler.GenericDataListResponse-handler_effectDeliveryResponse:
+    properties:
+      data:
+        description: Items from the list response
+        items:
+          $ref: '#/definitions/handler.effectDeliveryResponse'
+        type: array
+      meta: {}
+    type: object
+  handler.GenericDataListResponse-handler_effectHistoryResponse:
+    properties:
+      data:
+        description: Items from the list response
+        items:
+          $ref: '#/definitions/handler.effectHistoryResponse'
+        type: array
+      meta: {}
+    type: object
   handler.GenericDataListResponse-handler_effectiveRole:
     properties:
       data:
@@ -1861,6 +1879,13 @@ definitions:
       data:
         allOf:
         - $ref: '#/definitions/handler.configuredSystemDestinationResponse'
+        description: Wrapped response data
+    type: object
+  handler.GenericDataResponse-handler_effectResponse:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/handler.effectResponse'
         description: Wrapped response data
     type: object
   handler.GenericDataResponse-handler_evidenceConfigResponse:
@@ -3579,6 +3604,116 @@ definitions:
     required:
     - destinationTarget
     - providerType
+    type: object
+  handler.effectAppliedResponse:
+    properties:
+      at:
+        type: string
+      generation:
+        type: integer
+      links:
+        items:
+          $ref: '#/definitions/types.EffectLink'
+        type: array
+      message:
+        type: string
+      refs:
+        additionalProperties: {}
+        type: object
+      status:
+        type: string
+    type: object
+  handler.effectDeliveryResponse:
+    properties:
+      at:
+        type: string
+      attempt:
+        type: integer
+      error:
+        type: string
+      generation:
+        type: integer
+      status-code:
+        type: integer
+      webhook-id:
+        type: string
+    type: object
+  handler.effectHistoryResponse:
+    properties:
+      at:
+        type: string
+      entered:
+        items:
+          type: string
+        type: array
+      generation:
+        type: integer
+      left:
+        items:
+          type: string
+        type: array
+      repeat-count:
+        type: integer
+      state:
+        type: string
+      transition:
+        type: string
+    type: object
+  handler.effectResponse:
+    properties:
+      active-since:
+        type: string
+      agent:
+        type: string
+      applied:
+        allOf:
+        - $ref: '#/definitions/handler.effectAppliedResponse'
+        description: Applied is what the agent last reported.
+      created-at:
+        type: string
+      document:
+        allOf:
+        - $ref: '#/definitions/types.EffectorWebhook'
+        description: Document is the effect document as it would be delivered now
+          (GET one only).
+      effector-action:
+        type: string
+      generation:
+        type: integer
+      held:
+        type: boolean
+      id:
+        type: string
+      last-repeat-at:
+        type: string
+      repeat-count:
+        type: integer
+      rule-action-id:
+        type: string
+      rule-id:
+        type: string
+      state:
+        description: State is pending (inside for/delay), active, finished or inactive.
+        type: string
+      subjects:
+        items:
+          $ref: '#/definitions/handler.effectSubjectResponse'
+        type: array
+      target:
+        type: string
+      transition:
+        type: string
+      updated-at:
+        type: string
+    type: object
+  handler.effectSubjectResponse:
+    properties:
+      entered-at:
+        type: string
+      id:
+        type: string
+      matched-since:
+        type: string
     type: object
   handler.effectiveRole:
     properties:
@@ -11849,6 +11984,21 @@ definitions:
       totalPages:
         type: integer
     type: object
+  service.ListResponse-handler_effectResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/handler.effectResponse'
+        type: array
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
   service.ListResponse-handler_riskResponse:
     properties:
       data:
@@ -13283,6 +13433,22 @@ definitions:
         type: string
       value-pattern:
         description: RE2, anchored
+        type: string
+    type: object
+  types.EffectorWebhook:
+    properties:
+      agent-id:
+        description: effector.verify
+        type: string
+      challenge:
+        description: effector.verify
+        type: string
+      effect:
+        allOf:
+        - $ref: '#/definitions/github_com_compliance-framework_api_sdk_types.Effect'
+        description: effect.apply, effect.clear
+      type:
+        description: effector.verify, effect.apply, effect.clear
         type: string
     type: object
   types.HeartbeatResponse:
@@ -17685,6 +17851,174 @@ paths:
       security:
       - OAuth2Password: []
       summary: List effector actions
+      tags:
+      - Rules
+  /effects/{id}:
+    get:
+      description: One effect, with its subjects and the effect document as it would
+        be delivered now.
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_effectResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Get an effect
+      tags:
+      - Rules
+  /effects/{id}/deliveries:
+    get:
+      description: Every webhook delivery attempt for an effect in the last 24 hours.
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataListResponse-handler_effectDeliveryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Effect deliveries
+      tags:
+      - Rules
+  /effects/{id}/history:
+    get:
+      description: 'Every generation of an effect in the last 24 hours: transition,
+        state, and the subjects that entered or left.'
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataListResponse-handler_effectHistoryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Effect history
+      tags:
+      - Rules
+  /effects/{id}/redeliver:
+    post:
+      description: 'Applies an active or finished effect again: a new generation with
+        transition redelivered and the same content, so the agent doesn''t drop it
+        as already applied. 409 for a pending or inactive effect.'
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_effectResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Redeliver an effect
       tags:
       - Rules
   /evidence:
@@ -36937,6 +37271,57 @@ paths:
       security:
       - OAuth2Password: []
       summary: Change a rule action
+      tags:
+      - Rules
+  /rules/{id}/effects:
+    get:
+      description: 'The effects of a rule, one per (rule action, target): pending
+        (inside for or delay), active, finished, or inactive, with their subjects.
+        Most recently changed first, paginated.'
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Only effects in this state
+        in: query
+        name: state
+        type: string
+      - description: Page number (from 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.ListResponse-handler_effectResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: List a rule's effects
       tags:
       - Rules
   /rules/{id}/enabled:
