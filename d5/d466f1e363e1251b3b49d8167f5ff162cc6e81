@@ -2,3 +2,6 @@ lisa-design:
 - PR 13 split: the plan's "evaluation, targets and preview" is two PRs, 13 (evaluation, subject documents, target checks, rule errors, effector action lookup) and 13b (preview), to stay under 1000 lines.
 - Left for stack 3 (routes): ResolveAgent, ClearErrors, SupportsKind, ParseDuration/FormatDuration and the params checks of rule actions are only used by the rule routes, so they are ported with them. CheckParams/ParamsMatch come with registration (PR 17), which re-checks rule actions.
 - RecordError cuts messages on a UTF-8 boundary (the PoC cut bytes, which Postgres rejects as invalid UTF-8 and which would fail the whole evaluation).
+
+lisa-selfreview:
+PR 13 self-review (core,go,repo/api): fixed before push: RecordError cut bytes mid-rune (Postgres rejects invalid UTF-8, failing the evaluation) -> truncateUTF8; CORE-TEST-001 system components path of subject documents untested -> TestSystemComponentsCarryTheirDefinedComponentLabels. No open findings.
