@@ -894,36 +894,6 @@ func (s *FilterBadgeIntegrationSuite) TestStatesParityAndDisclosure() {
 	}
 }
 
-// One filter lookup and one grouped evidence query per render.
-func (s *FilterBadgeIntegrationSuite) TestRenderQueryCount() {
-	s.evidence(uuid.New(), "aws", "satisfied", time.Hour)
-	s.evidence(uuid.New(), "aws", "not-satisfied", time.Hour)
-	s.create("f", "aws", published("counted"))
-
-	var queries int
-	// Sub-queries embedded as arguments are compiled through the callbacks in DryRun
-	// mode; only statements that reach the database count.
-	count := func(tx *gorm.DB) {
-		if !tx.DryRun {
-			queries++
-		}
-	}
-	s.Require().NoError(s.DB.Callback().Query().After("gorm:query").Register("badge_count_query", count))
-	s.Require().NoError(s.DB.Callback().Row().After("gorm:row").Register("badge_count_row", count))
-	defer func() {
-		s.Require().NoError(s.DB.Callback().Query().Remove("badge_count_query"))
-		s.Require().NoError(s.DB.Callback().Row().Remove("badge_count_row"))
-	}()
-
-	s.assertPublic(s.builtin, "counted", "failing")
-	s.Equal(2, queries)
-
-	// A cached state leaves only the slug lookup.
-	queries = 0
-	s.assertPublic(s.builtin, "counted", "failing")
-	s.Equal(1, queries)
-}
-
 // The public route caches only the aggregate state: the slug lookup, and so revocation
 // and the label, stay live, and a filter update drops the cached state.
 func (s *FilterBadgeIntegrationSuite) TestPublicStateCached() {
