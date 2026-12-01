@@ -36558,6 +36558,13 @@
                     "description": "Mode is off, report, apply_safe or apply_all. Unset means report for an agent with\ncredentials (it reports but never applies), off without (see Normalize).",
                     "type": "string"
                 },
+                "overridable_action_config_flags": {
+                    "description": "OverridableActionConfigFlags lists effector action config keys an overlay may change\n(Safe), as \"\u003cplugin\u003e:\u003caction\u003e:\u003ckey\u003e\" entries matched segment by segment\n(MatchOverridableActionConfigFlag). Separate from OverridableConfigFlags so existing\nentries such as \"*\" never make action config overridable.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "overridable_config_flags": {
                     "description": "default []",
                     "type": "array",
