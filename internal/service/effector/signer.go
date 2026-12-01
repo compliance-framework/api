@@ -1,6 +1,6 @@
-// Package effector is the API side of effector agents (docs/effectors/wire-interface.md),
-// starting with delivery signing: Standard Webhooks v1a (Ed25519) signatures and the
-// delivery keys agents verify them with.
+// Package effector is the API side of effector agents (docs/effectors/wire-interface.md):
+// delivery signing (Standard Webhooks v1a, Ed25519) and the delivery keys agents verify
+// signatures with, and agents' effector registrations.
 package effector
 
 import (
