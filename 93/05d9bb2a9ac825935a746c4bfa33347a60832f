@@ -2,3 +2,6 @@ lisa-design:
 - Plan PR 21 as built: the agent-facing routes, the heartbeat's effector answer and EffectorJobs (first caller: registration's verification). The route tests cover the HTTP mapping (409, 422 with field paths, 403/404, dropped links, user tokens refused); every check is covered by the service tests of #613 and #616.
 - Agent reports' overridable_action_config_flags (added in #599) were not bounded by the report normalization; they get their own cap (40 entries) so remote-config stays within 64 KiB with three lists ((2 x 100 + 40) x 257 bytes). The PoC added the list without a cap.
 - The agent-facing routes are mounted whether effectors are on or off, as in the PoC: with effectors off no delivery keys are published and nothing is enqueued.
+
+lisa-selfreview:
+PR 21 self-review: fixed before push: CORE-TEST-001 EffectorJobs accessor untested (typed-nil risk) -> TestEffectorJobsAccessor; CORE-INPUT-001 overridable_action_config_flags unbounded in stored reports -> capped (40) with tests.
