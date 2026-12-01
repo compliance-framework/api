@@ -1,0 +1,2 @@
+lisa-design:
+- Recorded response bodies and rejection reasons are cut on a UTF-8 boundary (the PoC cut bytes). truncateUTF8 is a package-local helper, as in internal/api/handler and internal/service/rules, rather than a new shared package for four lines.
