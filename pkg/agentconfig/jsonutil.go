@@ -192,12 +192,18 @@ func usePolicyDataNumbers(c *Config, obj map[string]any) {
 
 // Schema field names per object level, for dropMiscasedKeys.
 var (
-	rootFields         = []string{"daemon", "verbosity", "api", "remote_config", "plugins", "agent_evidence"}
+	rootFields         = []string{"daemon", "verbosity", "api", "remote_config", "plugins", "agent_evidence", "effector"}
 	apiFields          = []string{"url", "auth"}
 	apiAuthFields      = []string{"client_id", "client_secret"}
 	remoteConfigFields = []string{"mode", "poll_interval", "trusted_sources", "overridable_config_flags", "allow_local_sources"}
 	evidenceFields     = []string{"enabled", "emit_on_run_completion", "interval"}
-	pluginFields       = []string{"enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior"}
+	pluginFields       = []string{
+		"enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior",
+		"type", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency",
+	}
+	effectorFields         = []string{"listen", "public_url", "tls", "stale_after", "defaults"}
+	effectorTLSFields      = []string{"cert", "key"}
+	effectorDefaultsFields = []string{"on_stale", "reconcile_interval", "targets_refresh"}
 )
 
 // dropMiscasedKeys removes keys that encoding/json would match case-insensitively to a schema
@@ -223,6 +229,15 @@ func dropMiscasedKeys(root map[string]any) {
 			if p, ok := raw.(map[string]any); ok {
 				dropMiscased(p, pluginFields)
 			}
+		}
+	}
+	if ef, ok := root["effector"].(map[string]any); ok {
+		dropMiscased(ef, effectorFields)
+		if tls, ok := ef["tls"].(map[string]any); ok {
+			dropMiscased(tls, effectorTLSFields)
+		}
+		if d, ok := ef["defaults"].(map[string]any); ok {
+			dropMiscased(d, effectorDefaultsFields)
 		}
 	}
 }
@@ -269,6 +284,14 @@ func (c Config) clone() Config {
 		rc.TrustedSources = cloneStrings(c.RemoteConfig.TrustedSources)
 		rc.OverridableConfigFlags = cloneStrings(c.RemoteConfig.OverridableConfigFlags)
 		out.RemoteConfig = &rc
+	}
+	if c.Effector != nil {
+		ef := *c.Effector
+		if c.Effector.TLS != nil {
+			tls := *c.Effector.TLS
+			ef.TLS = &tls
+		}
+		out.Effector = &ef
 	}
 	if c.AgentEvidence != nil {
 		ev := *c.AgentEvidence

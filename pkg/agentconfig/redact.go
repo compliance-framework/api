@@ -54,9 +54,9 @@ func WithMaskedPointers(ptrs ...string) RedactOption {
 // A non-string value (number, object, array) at a masked pointer or under a secret-like key
 // is masked whole; booleans and null are never secret and are kept unless at a masked
 // pointer. Strings nested in kept objects and arrays get the same rules, with the nearest
-// enclosing object key as their key. api.url, plugins.*.source and each plugins.*.policies
-// entry are masked when they contain a secret by content (rule 3 only; no key rule). Map
-// keys and labels are never masked.
+// enclosing object key as their key. api.url, effector.public_url, plugins.*.source and each
+// plugins.*.policies entry are masked when they contain a secret by content (rule 3 only; no
+// key rule). Map keys and labels are never masked.
 func Redact(c Config, opts ...RedactOption) Config {
 	var o redactOpts
 	for _, opt := range opts {
@@ -88,6 +88,9 @@ func Redact(c Config, opts ...RedactOption) Config {
 		if p.PolicyData != nil {
 			p.PolicyData = o.redactMap(Pointer("plugins", pluginName, "policy_data"), p.PolicyData)
 		}
+	}
+	if out.Effector != nil {
+		out.Effector.PublicURL = maskSecretText(out.Effector.PublicURL)
 	}
 	return out
 }
