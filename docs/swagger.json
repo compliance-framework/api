@@ -33374,6 +33374,139 @@
                 ]
             }
         },
+        "/rules": {
+            "post": {
+                "description": "Creates a rule and its actions. Expressions are compiled and type-checked against the source and costed, and every action's agent, effector action, fixed target and params (against the registered parameter schema and the operator's locks) are checked; failures are a 422 with field errors. Saving needs type-level read on the source's resource (403 otherwise). An enabled rule (the default) is evaluated against every current subject in the background.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Create a rule",
+                "parameters": [
+                    {
+                        "description": "Rule",
+                        "name": "rule",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.ruleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-handler_ruleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/rules/{id}": {
+            "get": {
+                "description": "A rule with its actions and its recent evaluation errors.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Get a rule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Rule ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-handler_ruleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/subjects": {
             "get": {
                 "description": "Lists the entities evidence can name as its subject: defined components, SSP system components, parties and users. Used to pick and filter evidence subjects.",
@@ -39508,6 +39641,19 @@
                 }
             }
         },
+        "handler.GenericDataResponse-handler_ruleResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Wrapped response data",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.ruleResponse"
+                        }
+                    ]
+                }
+            }
+        },
         "handler.GenericDataResponse-handler_testNotificationResponse": {
             "type": "object",
             "properties": {
@@ -42827,6 +42973,232 @@
                 },
                 "open-residual-score": {
                     "type": "integer"
+                }
+            }
+        },
+        "handler.ruleActionEffector": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "agent-name": {
+                    "description": "AgentName is set on responses.",
+                    "type": "string"
+                }
+            }
+        },
+        "handler.ruleActionRequest": {
+            "type": "object",
+            "properties": {
+                "delay": {
+                    "type": "string"
+                },
+                "effector": {
+                    "$ref": "#/definitions/handler.ruleActionEffector"
+                },
+                "max-repeats": {
+                    "type": "integer"
+                },
+                "params": {
+                    "description": "Params are values for the effector action's parameters: only fields its plugin's schema\ndeclares and its operator doesn't lock (docs/effectors/action-parameters.md).",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "repeat": {
+                    "type": "string"
+                },
+                "target": {
+                    "$ref": "#/definitions/handler.ruleActionTarget"
+                }
+            }
+        },
+        "handler.ruleActionResponse": {
+            "type": "object",
+            "properties": {
+                "created-at": {
+                    "type": "string"
+                },
+                "delay": {
+                    "type": "string"
+                },
+                "effector": {
+                    "$ref": "#/definitions/handler.ruleActionEffector"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "max-repeats": {
+                    "type": "integer"
+                },
+                "params": {
+                    "description": "Params are the values the rule set for the action's parameters ({} when none).",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "repeat": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is ok, or degraded when no fresh instance of the agent registers the action or\nits params no longer match the registered parameter schema and locks.",
+                    "type": "string"
+                },
+                "target": {
+                    "$ref": "#/definitions/handler.ruleActionTarget"
+                },
+                "updated-at": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handler.ruleActionTarget": {
+            "type": "object",
+            "properties": {
+                "expr": {
+                    "type": "string"
+                },
+                "identity": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.ruleErrorResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "expression": {
+                    "type": "string"
+                },
+                "first-seen": {
+                    "type": "string"
+                },
+                "last-seen": {
+                    "type": "string"
+                },
+                "rule-action-id": {
+                    "type": "string"
+                },
+                "subject-id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.ruleRequest": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.ruleActionRequest"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/handler.ruleTrigger"
+                }
+            }
+        },
+        "handler.ruleResponse": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.ruleActionResponse"
+                    }
+                },
+                "created-at": {
+                    "type": "string"
+                },
+                "created-by": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "errors": {
+                    "description": "Errors are recent evaluation failures (GET one rule only).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.ruleErrorResponse"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/handler.ruleTrigger"
+                },
+                "updated-at": {
+                    "type": "string"
+                },
+                "updated-by": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "description": "Warnings from validation (save responses only), such as unguarded map lookups.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handler.ruleTrigger": {
+            "type": "object",
+            "properties": {
+                "for": {
+                    "description": "For is how long when must hold for a subject before it counts (30m, 7d).",
+                    "type": "string"
+                },
+                "if": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is set on responses: state.",
+                    "type": "string"
+                },
+                "on": {
+                    "description": "On and If are event rules, not in phase 1.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "when": {
+                    "description": "When is CEL returning bool, over `subject` and `now`.",
+                    "type": "string"
                 }
             }
         },

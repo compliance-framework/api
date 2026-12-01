@@ -19,6 +19,7 @@ import (
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
 	"github.com/compliance-framework/api/internal/service/relational/sspscope"
 	workflowsvc "github.com/compliance-framework/api/internal/service/relational/workflows"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/compliance-framework/api/internal/workflow"
 	"github.com/labstack/echo/v5"
 	echomiddleware "github.com/labstack/echo/v5/middleware"
@@ -46,6 +47,9 @@ type APIServices struct {
 	// nil (e.g. test suites) RegisterHandlers falls back to a builtin-backed PEP, which
 	// reproduces the prior access rules with no behavior change.
 	PEP *middleware.PEP
+	// RulesLifecycle applies rule and rule action changes to effects (the effect engine).
+	// When nil, rules are saved without touching effects.
+	RulesLifecycle rules.Lifecycle
 	// EffectorSigner signs deliveries and publishes the delivery keys. When nil and
 	// effectors are on, it's loaded from CCF_EFFECTOR_SIGNING_KEY.
 	EffectorSigner *effector.Signer
@@ -273,6 +277,16 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 
 	agentSubjectTemplateGroup := server.API().Group("/agent/subject-templates")
 	subjectTemplateHandler.RegisterAgent(agentSubjectTemplateGroup, agentIngestMiddleware, pep.For(authz.ResourceSubjectTemplate).Update())
+
+	// Effector rules: rule:read/create/update/delete, user sessions only.
+	rulesHandler, err := NewRulesHandler(logger, db, config, pdp, services.RulesLifecycle)
+	if err != nil {
+		logger.Fatalw("Failed to build the rules CEL environment", "error", err)
+	}
+	ruleGuard := pep.For(authz.ResourceRule)
+	rulesGroup := server.API().Group("/rules")
+	rulesGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	rulesHandler.Register(rulesGroup, ruleGuard)
 
 	// Agent routes are guarded per route (R40): list/get need agent:read, writes and keys stay
 	// admin:manage. The builtin PDP still requires the admin check for users on agent:*.
