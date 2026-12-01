@@ -1,0 +1,2 @@
+lisa-selfreview:
+- pass 1 (sdk): approve, no findings. Backwards compatible (new optional heartbeat field, new client only); bounded bodies; typed errors; httptest coverage for every method.
