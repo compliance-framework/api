@@ -23,6 +23,7 @@ type fakeScheduler struct {
 	mu         sync.Mutex
 	ticks      []effects.TickArgs
 	deliveries []effects.DeliverArgs
+	backfills  []effects.BackfillRequest
 }
 
 func (f *fakeScheduler) EnqueueTick(_ context.Context, id uuid.UUID, at time.Time) error {
@@ -39,6 +40,13 @@ func (f *fakeScheduler) EnqueueDeliver(_ context.Context, id uuid.UUID, gen int6
 	return nil
 }
 
+func (f *fakeScheduler) EnqueueBackfill(_ context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.backfills = append(f.backfills, effects.BackfillRequest{RuleID: ruleID, ActionID: actionID})
+	return nil
+}
+
 // failingScheduler fails every enqueue.
 type failingScheduler struct{}
 
@@ -47,6 +55,10 @@ func (failingScheduler) EnqueueTick(context.Context, uuid.UUID, time.Time) error
 }
 
 func (failingScheduler) EnqueueDeliver(context.Context, uuid.UUID, int64) error {
+	return errors.New("queue down")
+}
+
+func (failingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID) error {
 	return errors.New("queue down")
 }
 
@@ -79,13 +91,17 @@ func (s *JobsSuite) jobs(processed bool) []effectors.DomainEvent {
 	return rows
 }
 
-// outcome is two ticks of one effect (the earliest wins) and a delivery.
+// outcome is two ticks of one effect (the earliest wins), a delivery and a backfill of one
+// action.
 func (s *JobsSuite) outcome(effect uuid.UUID, at time.Time) *effects.Outcome {
 	return &effects.Outcome{
 		Ticks:      []effects.TickArgs{{EffectID: effect, At: at.Add(time.Hour)}, {EffectID: effect, At: at}},
 		Deliveries: []effects.DeliverArgs{{EffectID: effect, Generation: 4}},
+		Backfills:  []effects.BackfillRequest{{RuleID: backfillRule, ActionID: &backfillAction}},
 	}
 }
+
+var backfillRule, backfillAction = uuid.New(), uuid.New()
 
 func (s *JobsSuite) persist(out *effects.Outcome) {
 	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error { return out.Persist(tx, time.Now()) }))
@@ -99,7 +115,7 @@ func (s *JobsSuite) TestPersistThenFlush() {
 	s.persist(out)
 
 	rows := s.jobs(false)
-	s.Require().Len(rows, 2, "one tick (the earliest) and one delivery")
+	s.Require().Len(rows, 3, "one tick (the earliest), one delivery and one backfill")
 	s.Equal(effectors.DomainEventEffectTick, rows[0].Kind)
 	s.Equal(effect, rows[0].SubjectID)
 	var tp effects.TickPayload
@@ -109,13 +125,19 @@ func (s *JobsSuite) TestPersistThenFlush() {
 	var dp effects.DeliverPayload
 	s.Require().NoError(json.Unmarshal(rows[1].Payload, &dp))
 	s.Equal(int64(4), dp.Generation)
+	s.Equal(effectors.DomainEventRuleBackfill, rows[2].Kind)
+	s.Equal(backfillRule, rows[2].SubjectID)
+	var bp effects.BackfillPayload
+	s.Require().NoError(json.Unmarshal(rows[2].Payload, &bp))
+	s.Equal(backfillAction, *bp.RuleActionID)
 
 	sched := &fakeScheduler{}
 	s.Require().NoError(out.Flush(ctx, s.DB, sched))
 	s.Equal([]effects.TickArgs{{EffectID: effect, At: at}}, sched.ticks)
 	s.Equal([]effects.DeliverArgs{{EffectID: effect, Generation: 4}}, sched.deliveries)
+	s.Equal([]effects.BackfillRequest{{RuleID: backfillRule, ActionID: &backfillAction}}, sched.backfills)
 	s.Empty(s.jobs(false), "enqueued: the rows are processed")
-	s.Len(s.jobs(true), 2)
+	s.Len(s.jobs(true), 3)
 }
 
 func (s *JobsSuite) TestFailedFlushLeavesTheRowsForTheDispatcher() {
@@ -124,11 +146,11 @@ func (s *JobsSuite) TestFailedFlushLeavesTheRowsForTheDispatcher() {
 	err := out.Flush(context.Background(), s.DB, failingScheduler{})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "queue down")
-	s.Len(s.jobs(false), 2)
+	s.Len(s.jobs(false), 3)
 
 	// No scheduler: nothing is enqueued and the rows stay too.
 	s.Require().NoError(out.Flush(context.Background(), s.DB, nil))
-	s.Len(s.jobs(false), 2)
+	s.Len(s.jobs(false), 3)
 }
 
 func (s *JobsSuite) TestRolledBackPersistWritesNothing() {
