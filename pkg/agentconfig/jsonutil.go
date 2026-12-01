@@ -199,6 +199,17 @@ func usePolicyDataNumbers(c *Config, obj map[string]any) {
 				p.Actions[actionName] = a
 			}
 		}
+		// So are the operator's parameter defaults.
+		for actionName, a := range p.Actions {
+			if a.Params == nil || a.Params.Defaults == nil {
+				continue
+			}
+			rawAction, _ := rawActions[actionName].(map[string]any)
+			rawParams, _ := rawAction["params"].(map[string]any)
+			if defaults, ok := rawParams["defaults"].(map[string]any); ok {
+				a.Params.Defaults = defaults
+			}
+		}
 	}
 }
 
@@ -213,8 +224,9 @@ var (
 		"enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior",
 		"type", "actions", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency",
 	}
-	actionFields           = []string{"description", "effect", "targets", "rule_kinds", "on_clear", "on_stale", "targets_refresh", "publish_targets", "config"}
+	actionFields           = []string{"description", "effect", "targets", "rule_kinds", "on_clear", "on_stale", "targets_refresh", "publish_targets", "config", "params"}
 	actionTargetsFields    = []string{"include", "exclude"}
+	actionParamsFields     = []string{"defaults", "locked"}
 	effectorFields         = []string{"listen", "public_url", "tls", "stale_after", "defaults"}
 	effectorTLSFields      = []string{"cert", "key"}
 	effectorDefaultsFields = []string{"on_stale", "reconcile_interval", "targets_refresh"}
@@ -248,6 +260,9 @@ func dropMiscasedKeys(root map[string]any) {
 							dropMiscased(a, actionFields)
 							if t, ok := a["targets"].(map[string]any); ok {
 								dropMiscased(t, actionTargetsFields)
+							}
+							if ap, ok := a["params"].(map[string]any); ok {
+								dropMiscased(ap, actionParamsFields)
 							}
 						}
 					}
@@ -371,6 +386,13 @@ func (a Action) clone() Action {
 	out.RuleKinds = cloneStrings(a.RuleKinds)
 	if a.Config != nil {
 		out.Config = deepCopyAny(a.Config).(map[string]any)
+	}
+	if a.Params != nil {
+		ap := ActionParams{Locked: cloneStrings(a.Params.Locked)}
+		if a.Params.Defaults != nil {
+			ap.Defaults = deepCopyAny(a.Params.Defaults).(map[string]any)
+		}
+		out.Params = &ap
 	}
 	return out
 }
