@@ -1,0 +1,3 @@
+lisa-design:
+- Effect documents are built when sent (LoadWebhook), never stored: applied is always the agent's latest report and params the rule action's current ones (wire-interface.md).
+- Stored applied links and refs that fail to decode are left out of the document rather than failing the delivery: the API writes them itself after validating the report.
