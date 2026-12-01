@@ -2,3 +2,6 @@ lisa-design:
 - pkg/agentconfig effector support is split across PRs 7 and 8. PR 7: plugin type, plugin-level effector fields, the effector block (locked key), their validation, classification, redaction and decode/clone. PR 8: actions, targets, overridable_action_config_flags, action config env refs and redaction, and params (follow-up 6). The effector-plugin "needs at least one action" check lands with actions in PR 8.
 - classifyEffectorFields drops the unused plugin-name parameter in PR 7; PR 8 restores it for action config flag matching.
 - docs/agent-remote-config.md gets the effector rows of the classification table (the PoC left it stale).
+
+lisa-selfreview:
+- pass 1 (agentconfig effector block): finding CORE-DOC-001 (should-fix) docs/agent-remote-config.md listed only api/daemon/remote_config as locked keys and had no effector rows -> fixed before push (rows added). Otherwise approve: every new field is validated (overlay and decoded), classified (type/re-enable forbidden, on_stale unsafe, timings safe), cloned deeply and dropped when mis-cased; coverage of the new code 100%.
