@@ -1,0 +1,4 @@
+lisa-design:
+- PR 17 split: registration (17) and verification with the delivery client (17b), each under 1000 lines.
+- Left for stack 3: CheckBaseURL, SetBaseURL, View, RequestResync, RulesUsingAgent and DeleteAgentEffector (admin routes), so this stack doesn't carry code only routes use.
+- Register stores the actions even when the base URL doesn't match (409 later), as the PoC does: admins see what the agent registered before they set its URL.
