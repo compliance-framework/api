@@ -1,4 +1,5 @@
-// Package effects builds effect documents (docs/effectors/wire-interface.md, "The effect
+// Package effects runs the effect state machine (docs/effectors/triggers.md, "Grouping and
+// deduplication") and builds effect documents (docs/effectors/wire-interface.md, "The effect
 // document"): what a webhook delivery and the agent's effect routes carry for an effect.
 package effects
 
