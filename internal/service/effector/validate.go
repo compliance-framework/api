@@ -140,3 +140,15 @@ func joinPath(prefix, path string) string {
 	}
 	return prefix + "." + path
 }
+
+// CheckBaseURL normalizes a base URL an admin sets, rejecting http unless allowInsecure.
+func CheckBaseURL(raw string, allowInsecure bool) (string, error) {
+	normalized, err := targets.NormalizeBaseURL(raw)
+	if err != nil {
+		return "", err
+	}
+	if !allowInsecure && !strings.HasPrefix(normalized, "https://") {
+		return "", fmt.Errorf("%w %q: must be https (CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS allows http)", targets.ErrInvalidBaseURL, raw)
+	}
+	return normalized, nil
+}

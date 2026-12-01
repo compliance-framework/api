@@ -274,6 +274,111 @@ definitions:
         format: int64
         type: integer
     type: object
+  effector.AgentEffectorView:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/effector.EffectorActionView'
+        type: array
+      agent:
+        type: string
+      agent-name:
+        type: string
+      base-url:
+        description: BaseURL is where deliveries go ({base-url}/v1/webhook); empty
+          until an admin sets it.
+        type: string
+      deliveries:
+        $ref: '#/definitions/effector.EffectorDeliveriesView'
+      delivery-keys:
+        items:
+          $ref: '#/definitions/types.DeliveryKey'
+        type: array
+      instances:
+        items:
+          $ref: '#/definitions/effector.EffectorInstanceView'
+        type: array
+      resync-requested:
+        type: boolean
+      status:
+        description: Status is not-set, pending-verify, ready or failing.
+        type: string
+      used-by:
+        items:
+          $ref: '#/definitions/effector.RuleActionUseView'
+        type: array
+      verified-at:
+        type: string
+      verified-kid:
+        type: string
+      webhook-url:
+        type: string
+    type: object
+  effector.EffectorActionView:
+    properties:
+      description:
+        type: string
+      effect:
+        type: string
+      fresh:
+        type: boolean
+      name:
+        type: string
+      on-clear:
+        type: string
+      plugin:
+        type: string
+      rule-kinds:
+        items:
+          type: string
+        type: array
+      target-schemes:
+        items:
+          $ref: '#/definitions/types.EffectorTargetScheme'
+        type: array
+      targets:
+        $ref: '#/definitions/types.EffectorActionTargets'
+    type: object
+  effector.EffectorDeliveriesView:
+    properties:
+      attempts:
+        type: integer
+      delivered:
+        type: integer
+      failed:
+        type: integer
+    type: object
+  effector.EffectorInstanceView:
+    properties:
+      fresh:
+        description: 'Fresh: seen within the API''s instance stale-after window.'
+        type: boolean
+      heartbeat-at:
+        type: string
+      held-digest:
+        type: string
+      instance-id:
+        type: string
+      registered-at:
+        type: string
+      revision:
+        type: integer
+      version:
+        type: string
+    type: object
+  effector.RuleActionUseView:
+    properties:
+      effector-action:
+        type: string
+      rule-action-id:
+        type: string
+      rule-id:
+        type: string
+      rule-name:
+        type: string
+      status:
+        type: string
+    type: object
   evidence.SignatureDetail:
     properties:
       signature:
@@ -1783,6 +1888,13 @@ definitions:
         - $ref: '#/definitions/digest.EvidenceSummary'
         description: Wrapped response data
     type: object
+  handler.GenericDataResponse-effector_AgentEffectorView:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/effector.AgentEffectorView'
+        description: Wrapped response data
+    type: object
   handler.GenericDataResponse-github_com_compliance-framework_api_sdk_types_Effect:
     properties:
       data:
@@ -3135,6 +3247,14 @@ definitions:
         type: integer
       revision:
         type: integer
+    type: object
+  handler.agentEffectorRequest:
+    properties:
+      base-url:
+        description: |-
+          BaseURL is the agent's base URL; deliveries go to {base-url}/v1/webhook. https only
+          unless CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS.
+        type: string
     type: object
   handler.agentInstanceCounts:
     properties:
@@ -14422,6 +14542,56 @@ info:
   title: Continuous Compliance Framework API
   version: "1"
 paths:
+  /admin/agents/{id}:
+    delete:
+      description: 'Deletes (deactivates) an agent, revokes its keys and drops its
+        instances, configuration revisions and effector side. Deleting an agent deletes
+        every rule that uses it: while rules use it the answer is 409 with those rules
+        (errors.rules), unless confirm=delete-rules. A deleted rule''s effects on
+        other agents are cleared (transition removed); the agent''s own effects are
+        dropped.'
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: delete-rules to delete the rules using the agent too
+        in: query
+        name: confirm
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Delete an agent
+      tags:
+      - Agents
   /admin/agents/{id}/config:
     get:
       description: Returns the current configuration revision (overlay as an RFC 7396
@@ -14779,6 +14949,144 @@ paths:
       summary: Revert an agent's configuration to an earlier revision
       tags:
       - Agent Configuration
+  /admin/agents/{id}/effector:
+    get:
+      description: The agent's base URL and webhook status (not-set, pending-verify,
+        ready, failing), its registered instances, its effector actions (as the most
+        recently seen instance registered them), the rule actions using it, the last
+        24 hours of deliveries and the delivery keys.
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-effector_AgentEffectorView'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Get an agent's effector side
+      tags:
+      - Agents
+    put:
+      consumes:
+      - application/json
+      description: Sets where the API delivers the agent's effects ({base-url}/v1/webhook).
+        https only, unless the API runs with CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS.
+        The URL is normalized (scheme and host lowercased, default port and trailing
+        slash removed; no query or fragment). A new or changed URL resets the agent
+        to pending-verify and sends effector.verify.
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Base URL
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.agentEffectorRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-effector_AgentEffectorView'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Set an agent's effector base URL
+      tags:
+      - Agents
+  /admin/agents/{id}/effector/resync:
+    post:
+      description: 'Asks the agent to fetch every effect again: its next heartbeat
+        is answered with resync.'
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "202":
+          description: Accepted
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Resync an agent's effects
+      tags:
+      - Agents
   /admin/agents/{id}/instances:
     get:
       description: One page of summaries of the instances that reported or heartbeated
