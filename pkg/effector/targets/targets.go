@@ -310,10 +310,15 @@ type ValuePattern struct {
 }
 
 // CompileValuePattern compiles expr as RE2, anchored at both ends (`^(?:expr)$`), so a
-// pattern written without anchors still has to match the whole value.
+// pattern written without anchors still has to match the whole value. expr must be valid
+// RE2 on its own: one that only balances inside the wrapper (`a)|(.*`) would escape the
+// anchors.
 func CompileValuePattern(expr string) (*ValuePattern, error) {
 	if expr == "" {
 		return nil, fmt.Errorf("%w: empty", ErrInvalidValuePattern)
+	}
+	if _, err := regexp.Compile(expr); err != nil {
+		return nil, fmt.Errorf("%w %q: %w", ErrInvalidValuePattern, expr, err)
 	}
 	re, err := regexp.Compile(`^(?:` + expr + `)$`)
 	if err != nil {

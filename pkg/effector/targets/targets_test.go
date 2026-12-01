@@ -220,7 +220,8 @@ func TestValuePattern(t *testing.T) {
 	assert.True(t, vp.MatchValue("a"))
 	assert.False(t, vp.MatchValue("ab"))
 
-	for _, bad := range []string{"", "(", `(?<=x)y`, "a{2,1}"} {
+	// Expressions that are only valid inside the anchoring wrapper would escape it.
+	for _, bad := range []string{"", "(", `(?<=x)y`, "a{2,1}", "a)|(.*", ")("} {
 		_, err := CompileValuePattern(bad)
 		require.Error(t, err, bad)
 		assert.True(t, errors.Is(err, ErrInvalidValuePattern))
