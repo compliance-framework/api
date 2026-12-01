@@ -92,6 +92,11 @@ type RemoteConfig struct {
 	TrustedSources         []string `json:"trusted_sources" mapstructure:"trusted_sources"`                   // default []
 	OverridableConfigFlags []string `json:"overridable_config_flags" mapstructure:"overridable_config_flags"` // default []
 	AllowLocalSources      bool     `json:"allow_local_sources" mapstructure:"allow_local_sources"`           // default false
+	// OverridableActionConfigFlags lists effector action config keys an overlay may change
+	// (Safe), as "<plugin>:<action>:<key>" entries matched segment by segment
+	// (MatchOverridableActionConfigFlag). Separate from OverridableConfigFlags so existing
+	// entries such as "*" never make action config overridable.
+	OverridableActionConfigFlags []string `json:"overridable_action_config_flags,omitempty" mapstructure:"overridable_action_config_flags"` // default []
 }
 
 // EvidenceConfig controls the agent's own evidence.
@@ -114,15 +119,16 @@ type Plugin struct {
 	PolicyBehavior  map[string][]string `json:"policy_behavior,omitempty" mapstructure:"policy_behavior"`
 
 	// Effector plugin fields (docs/effectors/effector-interface.md#plugin-fields). Type is
-	// "" or "collector" (a collector, the default) or "effector". The overrides below are
-	// only allowed on effector plugins; durations are Go duration strings.
-	Type              string `json:"type,omitempty" mapstructure:"type"`
-	ReconcileInterval string `json:"reconcile_interval,omitempty" mapstructure:"reconcile_interval"`
-	TargetsRefresh    string `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`
-	OnStale           string `json:"on_stale,omitempty" mapstructure:"on_stale"`
-	ApplyTimeout      string `json:"apply_timeout,omitempty" mapstructure:"apply_timeout"`
-	ReconcileTimeout  string `json:"reconcile_timeout,omitempty" mapstructure:"reconcile_timeout"`
-	MaxConcurrency    int    `json:"max_concurrency,omitempty" mapstructure:"max_concurrency"` // 0 = default (4)
+	// "" or "collector" (a collector, the default) or "effector". Actions and the overrides
+	// below are only allowed on effector plugins; durations are Go duration strings.
+	Type              string            `json:"type,omitempty" mapstructure:"type"`
+	Actions           map[string]Action `json:"actions,omitempty" mapstructure:"actions"`
+	ReconcileInterval string            `json:"reconcile_interval,omitempty" mapstructure:"reconcile_interval"`
+	TargetsRefresh    string            `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`
+	OnStale           string            `json:"on_stale,omitempty" mapstructure:"on_stale"`
+	ApplyTimeout      string            `json:"apply_timeout,omitempty" mapstructure:"apply_timeout"`
+	ReconcileTimeout  string            `json:"reconcile_timeout,omitempty" mapstructure:"reconcile_timeout"`
+	MaxConcurrency    int               `json:"max_concurrency,omitempty" mapstructure:"max_concurrency"` // 0 = default (4)
 }
 
 // IsEffector reports whether the plugin is an effector plugin.
@@ -165,6 +171,33 @@ const (
 // OnStaleValues is the on_stale vocabulary.
 var OnStaleValues = []string{OnStaleKeep, OnStaleFailOpen, OnStaleFailClosed}
 
+// Effector action on_clear values.
+const (
+	OnClearRevert  = "revert"
+	OnClearResolve = "resolve"
+	OnClearNone    = "none"
+)
+
+// OnClearValues is the on_clear vocabulary.
+var OnClearValues = []string{OnClearRevert, OnClearResolve, OnClearNone}
+
+// Rule kinds an action may narrow to (rule_kinds).
+const (
+	RuleKindState = "state"
+	RuleKindEvent = "event"
+)
+
+// RuleKinds is the rule_kinds vocabulary.
+var RuleKinds = []string{RuleKindState, RuleKindEvent}
+
+// ActionNamePattern is the effector action name pattern. Viper lowercases keys and treats dots
+// as separators, so names are lowercase and dot-free. Names are unique across the agent.
+var ActionNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// EffectPattern is the effect label pattern: a lowercase slug such as notify or
+// remediate-apply.
+var EffectPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
 // Effector is the top-level effector block: the webhook listener and defaults.
 type Effector struct {
 	Listen     string           `json:"listen,omitempty" mapstructure:"listen"`
@@ -185,4 +218,24 @@ type EffectorDefaults struct {
 	OnStale           string `json:"on_stale,omitempty" mapstructure:"on_stale"`                     // default keep
 	ReconcileInterval string `json:"reconcile_interval,omitempty" mapstructure:"reconcile_interval"` // default 10m
 	TargetsRefresh    string `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`       // default 15m
+}
+
+// Action is one effector action, plugins.<p>.actions.<name>.
+type Action struct {
+	Description    string         `json:"description,omitempty" mapstructure:"description"`
+	Effect         string         `json:"effect,omitempty" mapstructure:"effect"`
+	Targets        ActionTargets  `json:"targets,omitzero" mapstructure:"targets"`
+	RuleKinds      []string       `json:"rule_kinds,omitempty" mapstructure:"rule_kinds"` // empty = what the plugin supports
+	OnClear        string         `json:"on_clear,omitempty" mapstructure:"on_clear"`     // empty = the plugin's default for the effect
+	OnStale        string         `json:"on_stale,omitempty" mapstructure:"on_stale"`
+	TargetsRefresh string         `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`
+	PublishTargets bool           `json:"publish_targets,omitempty" mapstructure:"publish_targets"`
+	Config         map[string]any `json:"config,omitempty" mapstructure:"config"`
+}
+
+// ActionTargets is an action's target allowlist: patterns in the grammar of
+// pkg/effector/targets.
+type ActionTargets struct {
+	Include []string `json:"include,omitempty" mapstructure:"include"`
+	Exclude []string `json:"exclude,omitempty" mapstructure:"exclude"`
 }

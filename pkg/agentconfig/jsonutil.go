@@ -180,12 +180,24 @@ func decodeConfig(data []byte) (Config, error) {
 func usePolicyDataNumbers(c *Config, obj map[string]any) {
 	plugins, _ := obj["plugins"].(map[string]any)
 	for name, p := range c.Plugins {
-		if p == nil || p.PolicyData == nil {
+		if p == nil {
 			continue
 		}
 		raw, _ := plugins[name].(map[string]any)
-		if pd, ok := raw["policy_data"].(map[string]any); ok {
+		if pd, ok := raw["policy_data"].(map[string]any); ok && p.PolicyData != nil {
 			p.PolicyData = pd
+		}
+		// Effector action config is free-form too.
+		rawActions, _ := raw["actions"].(map[string]any)
+		for actionName, a := range p.Actions {
+			if a.Config == nil {
+				continue
+			}
+			rawAction, _ := rawActions[actionName].(map[string]any)
+			if cfg, ok := rawAction["config"].(map[string]any); ok {
+				a.Config = cfg
+				p.Actions[actionName] = a
+			}
 		}
 	}
 }
@@ -195,12 +207,14 @@ var (
 	rootFields         = []string{"daemon", "verbosity", "api", "remote_config", "plugins", "agent_evidence", "effector"}
 	apiFields          = []string{"url", "auth"}
 	apiAuthFields      = []string{"client_id", "client_secret"}
-	remoteConfigFields = []string{"mode", "poll_interval", "trusted_sources", "overridable_config_flags", "allow_local_sources"}
+	remoteConfigFields = []string{"mode", "poll_interval", "trusted_sources", "overridable_config_flags", "allow_local_sources", "overridable_action_config_flags"}
 	evidenceFields     = []string{"enabled", "emit_on_run_completion", "interval"}
 	pluginFields       = []string{
 		"enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior",
-		"type", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency",
+		"type", "actions", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency",
 	}
+	actionFields           = []string{"description", "effect", "targets", "rule_kinds", "on_clear", "on_stale", "targets_refresh", "publish_targets", "config"}
+	actionTargetsFields    = []string{"include", "exclude"}
 	effectorFields         = []string{"listen", "public_url", "tls", "stale_after", "defaults"}
 	effectorTLSFields      = []string{"cert", "key"}
 	effectorDefaultsFields = []string{"on_stale", "reconcile_interval", "targets_refresh"}
@@ -228,6 +242,16 @@ func dropMiscasedKeys(root map[string]any) {
 		for _, raw := range plugins {
 			if p, ok := raw.(map[string]any); ok {
 				dropMiscased(p, pluginFields)
+				if actions, ok := p["actions"].(map[string]any); ok {
+					for _, rawAction := range actions {
+						if a, ok := rawAction.(map[string]any); ok {
+							dropMiscased(a, actionFields)
+							if t, ok := a["targets"].(map[string]any); ok {
+								dropMiscased(t, actionTargetsFields)
+							}
+						}
+					}
+				}
 			}
 		}
 	}
@@ -283,6 +307,7 @@ func (c Config) clone() Config {
 		rc := *c.RemoteConfig
 		rc.TrustedSources = cloneStrings(c.RemoteConfig.TrustedSources)
 		rc.OverridableConfigFlags = cloneStrings(c.RemoteConfig.OverridableConfigFlags)
+		rc.OverridableActionConfigFlags = cloneStrings(c.RemoteConfig.OverridableActionConfigFlags)
 		out.RemoteConfig = &rc
 	}
 	if c.Effector != nil {
@@ -330,7 +355,24 @@ func (p *Plugin) clone() *Plugin {
 			out.PolicyBehavior[k] = cloneStrings(v)
 		}
 	}
+	if p.Actions != nil {
+		out.Actions = make(map[string]Action, len(p.Actions))
+		for k, a := range p.Actions {
+			out.Actions[k] = a.clone()
+		}
+	}
 	return &out
+}
+
+func (a Action) clone() Action {
+	out := a
+	out.Targets.Include = cloneStrings(a.Targets.Include)
+	out.Targets.Exclude = cloneStrings(a.Targets.Exclude)
+	out.RuleKinds = cloneStrings(a.RuleKinds)
+	if a.Config != nil {
+		out.Config = deepCopyAny(map[string]any(a.Config)).(map[string]any)
+	}
+	return out
 }
 
 func cloneStrings(s []string) []string {

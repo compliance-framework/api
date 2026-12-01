@@ -3,6 +3,7 @@ package agentconfig
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 // docs/effectors/effector-interface.md "Plugin fields" and "Effector actions").
 
 // effectorOnlyPluginFields are the plugin fields only an effector plugin may set.
-var effectorOnlyPluginFields = []string{"reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency"}
+var effectorOnlyPluginFields = []string{"actions", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency"}
 
 // checkPositiveDuration returns "" when s is a Go duration > 0, else a message.
 func checkPositiveDuration(s string) string {
@@ -48,6 +49,35 @@ func (ov *overlayValidator) pluginType(ptr, s string) {
 	}
 }
 
+func (ov *overlayValidator) actionName(ptr, name string) {
+	if !ActionNamePattern.MatchString(name) {
+		ov.add(ptr, FieldCodePattern, "action name %q must match %s", name, ActionNamePattern.String())
+	}
+}
+
+func (ov *overlayValidator) effect(ptr, s string) {
+	if s != "" && !EffectPattern.MatchString(s) {
+		ov.add(ptr, FieldCodePattern, "effect %q must be a lowercase slug matching %s", s, EffectPattern.String())
+	}
+}
+
+func (ov *overlayValidator) targetPattern(ptr, s string) {
+	if _, err := targets.ParsePattern(s); err != nil {
+		ov.add(ptr, FieldCodePattern, "%s", err.Error())
+	}
+}
+
+func (ov *overlayValidator) ruleKinds(ptr string, kinds []string) {
+	for i, k := range kinds {
+		kptr := appendPointer(ptr, strconv.Itoa(i))
+		if !slices.Contains(RuleKinds, k) {
+			ov.add(kptr, FieldCodeInvalidValue, "must be one of %s", strings.Join(RuleKinds, ", "))
+		} else if slices.Index(kinds, k) != i {
+			ov.add(kptr, FieldCodeInvalidValue, "duplicate rule kind %q", k)
+		}
+	}
+}
+
 // effectorPluginField applies O12 to one effector plugin field of an overlay (fv non-null).
 func (ov *overlayValidator) effectorPluginField(ptr, key string, fv any) {
 	switch key {
@@ -55,6 +85,8 @@ func (ov *overlayValidator) effectorPluginField(ptr, key string, fv any) {
 		if s, ok := ov.str(ptr, fv); ok {
 			ov.pluginType(ptr, s)
 		}
+	case "actions":
+		ov.overlayActions(ptr, fv)
 	case "reconcile_interval", "targets_refresh", "apply_timeout", "reconcile_timeout":
 		if s, ok := ov.str(ptr, fv); ok {
 			ov.duration(ptr, s)
@@ -66,6 +98,81 @@ func (ov *overlayValidator) effectorPluginField(ptr, key string, fv any) {
 	case "max_concurrency":
 		if n, ok := ov.integer(ptr, fv); ok && n < 0 {
 			ov.add(ptr, FieldCodeInvalidValue, "must not be negative")
+		}
+	}
+}
+
+// overlayActions strictly checks plugins.<p>.actions in an overlay. A null action deletes it.
+func (ov *overlayValidator) overlayActions(ptr string, v any) {
+	obj, ok := ov.object(ptr, v)
+	if !ok {
+		return
+	}
+	for _, name := range sortedKeys(obj) {
+		aptr := appendPointer(ptr, name)
+		val := obj[name]
+		if val == nil {
+			continue
+		}
+		ov.actionName(aptr, name)
+		action, ok := ov.object(aptr, val)
+		if !ok {
+			continue
+		}
+		for _, key := range sortedKeys(action) {
+			fv := action[key]
+			fptr := appendPointer(aptr, key)
+			if fv == nil {
+				if slices.Contains(actionFields, key) {
+					continue
+				}
+			}
+			switch key {
+			case "description":
+				ov.str(fptr, fv)
+			case "effect":
+				if s, ok := ov.str(fptr, fv); ok {
+					ov.effect(fptr, s)
+				}
+			case "targets":
+				t, ok := ov.object(fptr, fv)
+				if !ok {
+					continue
+				}
+				for _, tk := range sortedKeys(t) {
+					tptr := appendPointer(fptr, tk)
+					switch tk {
+					case "include", "exclude":
+						patterns, _ := ov.stringArray(tptr, t[tk])
+						for i, p := range patterns {
+							ov.targetPattern(appendPointer(tptr, strconv.Itoa(i)), p)
+						}
+					default:
+						ov.add(tptr, FieldCodeUnknownField, "unknown field %q", tk)
+					}
+				}
+			case "rule_kinds":
+				kinds, _ := ov.stringArray(fptr, fv)
+				ov.ruleKinds(fptr, kinds)
+			case "on_clear":
+				if s, ok := ov.str(fptr, fv); ok {
+					ov.enum(fptr, s, OnClearValues)
+				}
+			case "on_stale":
+				if s, ok := ov.str(fptr, fv); ok {
+					ov.enum(fptr, s, OnStaleValues)
+				}
+			case "targets_refresh":
+				if s, ok := ov.str(fptr, fv); ok {
+					ov.duration(fptr, s)
+				}
+			case "publish_targets":
+				ov.boolean(fptr, fv)
+			case "config":
+				ov.object(fptr, fv)
+			default:
+				ov.add(fptr, FieldCodeUnknownField, "unknown field %q", key)
+			}
 		}
 	}
 }
@@ -91,6 +198,9 @@ func (ov *overlayValidator) effectorPlugin(pptr string, p *Plugin) {
 	if len(p.PolicyBehavior) > 0 {
 		ov.add(pptr+"/policy_behavior", FieldCodeInvalidValue, "effector plugins do not evaluate policies")
 	}
+	if len(p.Actions) == 0 {
+		ov.add(pptr+"/actions", FieldCodeRequired, "an effector plugin needs at least one action")
+	}
 	ov.duration(pptr+"/reconcile_interval", p.ReconcileInterval)
 	ov.duration(pptr+"/targets_refresh", p.TargetsRefresh)
 	ov.duration(pptr+"/apply_timeout", p.ApplyTimeout)
@@ -99,12 +209,16 @@ func (ov *overlayValidator) effectorPlugin(pptr string, p *Plugin) {
 	if p.MaxConcurrency < 0 {
 		ov.add(pptr+"/max_concurrency", FieldCodeInvalidValue, "must not be negative")
 	}
+	for _, name := range sortedKeys(p.Actions) {
+		ov.action(appendPointer(pptr+"/actions", name), name, p.Actions[name])
+	}
 }
 
 // setEffectorOnlyFields returns the effector-only fields a plugin sets.
 func (p *Plugin) setEffectorOnlyFields() []string {
 	var out []string
 	set := map[string]bool{
+		"actions":            len(p.Actions) > 0,
 		"reconcile_interval": p.ReconcileInterval != "",
 		"targets_refresh":    p.TargetsRefresh != "",
 		"on_stale":           p.OnStale != "",
@@ -118,6 +232,47 @@ func (p *Plugin) setEffectorOnlyFields() []string {
 		}
 	}
 	return out
+}
+
+// action checks one effector action in a decoded config.
+func (ov *overlayValidator) action(aptr, name string, a Action) {
+	ov.actionName(aptr, name)
+	if strings.TrimSpace(a.Effect) == "" {
+		ov.add(aptr+"/effect", FieldCodeRequired, "effect is required")
+	} else {
+		ov.effect(aptr+"/effect", a.Effect)
+	}
+	if len(a.Targets.Include) == 0 {
+		ov.add(aptr+"/targets/include", FieldCodeRequired, "at least one include pattern is required (targets are an allowlist)")
+	}
+	for i, p := range a.Targets.Include {
+		ov.targetPattern(aptr+"/targets/include/"+strconv.Itoa(i), p)
+	}
+	for i, p := range a.Targets.Exclude {
+		ov.targetPattern(aptr+"/targets/exclude/"+strconv.Itoa(i), p)
+	}
+	ov.ruleKinds(aptr+"/rule_kinds", a.RuleKinds)
+	ov.enum(aptr+"/on_clear", a.OnClear, OnClearValues)
+	ov.enum(aptr+"/on_stale", a.OnStale, OnStaleValues)
+	ov.duration(aptr+"/targets_refresh", a.TargetsRefresh)
+}
+
+// uniqueActionNames reports action names used by more than one plugin.
+func (ov *overlayValidator) uniqueActionNames(plugins map[string]*Plugin) {
+	owner := map[string]string{}
+	for _, pname := range sortedKeys(plugins) {
+		p := plugins[pname]
+		if p == nil {
+			continue
+		}
+		for _, aname := range sortedKeys(p.Actions) {
+			if first, dup := owner[aname]; dup {
+				ov.add(Pointer("plugins", pname, "actions", aname), FieldCodeInvalidValue, "action name %q is already used by plugin %q; action names are unique across the agent", aname, first)
+				continue
+			}
+			owner[aname] = pname
+		}
+	}
 }
 
 // HasEnabledEffectorPlugin reports whether any enabled plugin is an effector plugin.

@@ -31,7 +31,8 @@ func WithMaskedPointers(ptrs ...string) RedactOption {
 //
 // A value is masked whole: the result is exactly MaskedValue, never a partially masked
 // string, so a redacted view can never be resubmitted (ValidateOverlay rejects MaskedValue,
-// O10). The rules, under plugins.*.config and plugins.*.policy_data (any depth):
+// O10). The rules, under plugins.*.config, plugins.*.policy_data and
+// plugins.*.actions.*.config (any depth):
 //
 // For a string value, let literal be the value with its ${env:NAME} placeholders removed.
 //  1. A value whose literal is empty or only whitespace and the separators ":;,|/@=&"
@@ -87,6 +88,12 @@ func Redact(c Config, opts ...RedactOption) Config {
 		}
 		if p.PolicyData != nil {
 			p.PolicyData = o.redactMap(Pointer("plugins", pluginName, "policy_data"), p.PolicyData)
+		}
+		for actionName, a := range p.Actions {
+			if a.Config != nil {
+				a.Config = o.redactMap(Pointer("plugins", pluginName, "actions", actionName, "config"), a.Config)
+				p.Actions[actionName] = a
+			}
 		}
 	}
 	if out.Effector != nil {
