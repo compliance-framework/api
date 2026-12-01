@@ -1,0 +1,5 @@
+lisa-design:
+- Follow-up 6: agentconfig.Action gets Params *ActionParams {defaults, locked}. Shape-only validation here (the agent checks defaults/paths against the plugin schema). Classification: lock added = safe (reduces-scope); lock removed or default changed = unsafe (new reason action-params); never forbidden because params don't widen actions/effects/targets. Not tied to overridable_action_config_flags (that list stays about config keys). Params are not redacted (rule-facing, registered with the API).
+
+lisa-selfreview:
+- pass 1 (agentconfig params, 8b): approve, no findings. Open question for reviewers recorded in the PR body: the params classification choice (design is silent).
