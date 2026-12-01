@@ -543,8 +543,13 @@ func (s *EvidenceService) GetStatusCountsByUUIDAtPoint(streamUUID uuid.UUID, end
 }
 
 func (s *EvidenceService) GetStatusCountsByFilters(filters ...labelfilter.Filter) ([]StatusCount, error) {
-	latestQuery := relational.LatestEvidenceQuery(s.db, relational.LatestEvidenceOptions{})
-	q, err := relational.GetEvidenceSearchByFilterQuery(latestQuery, s.db, filters...)
+	return s.GetStatusCountsByFiltersContext(context.Background(), filters...)
+}
+
+func (s *EvidenceService) GetStatusCountsByFiltersContext(ctx context.Context, filters ...labelfilter.Filter) ([]StatusCount, error) {
+	db := s.db.WithContext(ctx)
+	latestQuery := relational.LatestEvidenceQuery(db, relational.LatestEvidenceOptions{})
+	q, err := relational.GetEvidenceSearchByFilterQuery(latestQuery, db, filters...)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -245,14 +246,14 @@ func (h *FilterHandler) BadgePreview(ctx *echo.Context) error {
 	}
 
 	var filter relational.Filter
-	if err := h.db.First(&filter, "id = ?", id).Error; err != nil {
+	if err := h.db.WithContext(ctx.Request().Context()).First(&filter, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ctx.JSON(http.StatusNotFound, api.NotFound())
 		}
 		h.sugar.Errorw("Failed to load filter for badge preview", "filterID", id, "error", err)
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 	}
-	state, err := h.badgeState(&filter)
+	state, err := h.badgeState(ctx.Request().Context(), &filter)
 	if err != nil {
 		h.sugar.Errorw("Failed to aggregate badge evidence", "filterID", filter.ID, "error", err)
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
@@ -284,7 +285,7 @@ func (h *FilterHandler) PublicBadge(ctx *echo.Context) error {
 	}
 
 	var filter relational.Filter
-	if err := h.db.First(&filter, "badge_slug = ? AND badge_enabled", slug).Error; err != nil {
+	if err := h.db.WithContext(ctx.Request().Context()).First(&filter, "badge_slug = ? AND badge_enabled", slug).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ctx.JSON(http.StatusNotFound, api.NotFound())
 		}
@@ -292,7 +293,7 @@ func (h *FilterHandler) PublicBadge(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 	}
 	state, err := h.badgeStates.get(*filter.ID, filter.Filter.Data(), func() (badge.State, error) {
-		return h.badgeState(&filter)
+		return h.badgeState(ctx.Request().Context(), &filter)
 	})
 	if err != nil {
 		h.sugar.Errorw("Failed to aggregate badge evidence", "filterID", filter.ID, "error", err)
@@ -306,11 +307,11 @@ var errNoEvidenceService = errors.New("no evidence service is configured")
 
 // badgeState runs the one grouped query both badge routes share: the latest evidence
 // matching the filter's effective predicate, as /evidence/compliance-by-filter/:id runs.
-func (h *FilterHandler) badgeState(filter *relational.Filter) (badge.State, error) {
+func (h *FilterHandler) badgeState(ctx context.Context, filter *relational.Filter) (badge.State, error) {
 	if h.evidenceService == nil {
 		return "", errNoEvidenceService
 	}
-	rows, err := h.evidenceService.GetStatusCountsByFilters(filter.Filter.Data())
+	rows, err := h.evidenceService.GetStatusCountsByFiltersContext(ctx, filter.Filter.Data())
 	if err != nil {
 		return "", err
 	}

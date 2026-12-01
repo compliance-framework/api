@@ -3,6 +3,7 @@
 package evidence
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -239,6 +240,16 @@ func (suite *EvidenceServiceSearchIntegrationSuite) TestStatusCountsReturnEmptyS
 	rows, err = svc.GetStatusCountsByFilters(labelfilter.Filter{})
 	suite.Require().NoError(err)
 	suite.NotNil(rows)
+	suite.Empty(rows)
+}
+
+func (suite *EvidenceServiceSearchIntegrationSuite) TestStatusCountsByFiltersContextCancelsQuery() {
+	suite.Require().NoError(suite.Migrator.Refresh())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rows, err := NewEvidenceService(suite.DB, nil, nil, nil).GetStatusCountsByFiltersContext(ctx, labelfilter.Filter{})
+	suite.ErrorIs(err, context.Canceled)
 	suite.Empty(rows)
 }
 
