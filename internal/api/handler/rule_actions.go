@@ -1,0 +1,278 @@
+package handler
+
+import (
+	"bytes"
+	"net/http"
+	"reflect"
+
+	"github.com/compliance-framework/api/internal/api"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
+	"gorm.io/gorm"
+)
+
+func (h *RulesHandler) loadAction(ctx *echo.Context, rule *effectors.Rule) (*effectors.RuleAction, error) {
+	id, err := uuid.Parse(ctx.Param("actionId"))
+	if err != nil {
+		return nil, ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	for i := range rule.Actions {
+		if rule.Actions[i].ID == id {
+			return &rule.Actions[i], nil
+		}
+	}
+	return nil, ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("rule action not found"))
+}
+
+// touchRule records who changed a rule through one of its actions.
+func (h *RulesHandler) touchRule(ctx *echo.Context, tx *gorm.DB, ruleID uuid.UUID) error {
+	return tx.Model(&effectors.Rule{}).Where("id = ?", ruleID).Updates(map[string]any{
+		"updated_by": currentUserUUID(ctx), "updated_at": h.now(),
+	}).Error
+}
+
+// paramsDiffer compares two stored params objects by value (jsonb doesn't keep key order).
+func paramsDiffer(a, b []byte) bool {
+	am, errA := effectors.DecodeParams(a)
+	bm, errB := effectors.DecodeParams(b)
+	if errA != nil || errB != nil {
+		return !bytes.Equal(a, b)
+	}
+	return !reflect.DeepEqual(am, bm)
+}
+
+func strPtrValue(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// CreateAction godoc
+//
+//	@Summary		Add a rule action
+//	@Description	Adds an action to a rule; the API assigns its ID, which never changes. Validated like the actions of a new rule, params included (checked against the registered parameter schema and the operator's locks: 422 with params.<path> fields). Needs type-level read on the source's resource.
+//	@Tags			Rules
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string						true	"Rule ID"
+//	@Param			action	body		handler.ruleActionRequest	true	"Rule action"
+//	@Success		201		{object}	handler.GenericDataResponse[handler.ruleActionResponse]
+//	@Failure		400		{object}	api.Error
+//	@Failure		401		{object}	api.Error
+//	@Failure		403		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		422		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/rules/{id}/actions [post]
+func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
+	rule, err := h.loadRule(ctx)
+	if rule == nil {
+		return err
+	}
+	var req ruleActionRequest
+	if err := ctx.Bind(&req); err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	if src, ok := rules.SourceByName(rule.Source); ok && !h.canReadSource(ctx, src) {
+		return forbiddenSource(ctx, src)
+	}
+	fe := fieldErrors{}
+	v := h.validateAction(ctx.Request().Context(), "", req, rule.Kind, fe)
+	if v == nil {
+		return unprocessable(ctx, fe)
+	}
+	action := v.action
+	action.RuleID = rule.ID
+	var after rules.AfterCommit
+	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&action).Error; err != nil {
+			return err
+		}
+		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+			return err
+		}
+		if !rule.Enabled {
+			return nil
+		}
+		var err error
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionCreated, Rule: *rule, Action: &action})
+		return err
+	})
+	if err != nil {
+		return h.internalError(ctx, "create rule action", err)
+	}
+	h.runAfter(ctx.Request().Context(), after)
+	out := renderAction(action, map[uuid.UUID]string{action.AgentID: v.agent.Name})
+	out.Warnings = v.warnings
+	return ctx.JSON(http.StatusCreated, GenericDataResponse[ruleActionResponse]{Data: out})
+}
+
+// GetAction godoc
+//
+//	@Summary	Get a rule action
+//	@Tags		Rules
+//	@Produce	json
+//	@Param		id			path		string	true	"Rule ID"
+//	@Param		actionId	path		string	true	"Rule action ID"
+//	@Success	200			{object}	handler.GenericDataResponse[handler.ruleActionResponse]
+//	@Failure	400			{object}	api.Error
+//	@Failure	401			{object}	api.Error
+//	@Failure	403			{object}	api.Error
+//	@Failure	404			{object}	api.Error
+//	@Failure	500			{object}	api.Error
+//	@Security	OAuth2Password
+//	@Router		/rules/{id}/actions/{actionId} [get]
+func (h *RulesHandler) GetAction(ctx *echo.Context) error {
+	rule, err := h.loadRule(ctx)
+	if rule == nil {
+		return err
+	}
+	action, err := h.loadAction(ctx, rule)
+	if action == nil {
+		return err
+	}
+	names := h.agentNames(ctx.Request().Context(), []effectors.Rule{*rule})
+	return ctx.JSON(http.StatusOK, GenericDataResponse[ruleActionResponse]{Data: renderAction(*action, names)})
+}
+
+// UpdateAction godoc
+//
+//	@Summary		Change a rule action
+//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
+//	@Tags			Rules
+//	@Accept			json
+//	@Produce		json
+//	@Param			id			path		string						true	"Rule ID"
+//	@Param			actionId	path		string						true	"Rule action ID"
+//	@Param			action		body		handler.ruleActionRequest	true	"Rule action"
+//	@Success		200			{object}	handler.GenericDataResponse[handler.ruleActionResponse]
+//	@Failure		400			{object}	api.Error
+//	@Failure		401			{object}	api.Error
+//	@Failure		403			{object}	api.Error
+//	@Failure		404			{object}	api.Error
+//	@Failure		422			{object}	api.Error
+//	@Failure		500			{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/rules/{id}/actions/{actionId} [put]
+func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
+	rule, err := h.loadRule(ctx)
+	if rule == nil {
+		return err
+	}
+	current, err := h.loadAction(ctx, rule)
+	if current == nil {
+		return err
+	}
+	var req ruleActionRequest
+	if err := ctx.Bind(&req); err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	if src, ok := rules.SourceByName(rule.Source); ok && !h.canReadSource(ctx, src) {
+		return forbiddenSource(ctx, src)
+	}
+	fe := fieldErrors{}
+	v := h.validateAction(ctx.Request().Context(), "", req, rule.Kind, fe)
+	if v == nil {
+		return unprocessable(ctx, fe)
+	}
+	next := v.action
+	next.ID, next.RuleID, next.CreatedAt = current.ID, current.RuleID, current.CreatedAt
+
+	repointed := next.AgentID != current.AgentID || next.EffectorAction != current.EffectorAction
+	targetChanged := strPtrValue(next.TargetIdentity) != strPtrValue(current.TargetIdentity) || strPtrValue(next.TargetExpr) != strPtrValue(current.TargetExpr)
+	timingChanged := next.DelaySeconds != current.DelaySeconds || next.RepeatSeconds != current.RepeatSeconds || next.MaxRepeats != current.MaxRepeats
+	paramsChanged := paramsDiffer(current.Params, next.Params)
+
+	var after rules.AfterCommit
+	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&effectors.RuleAction{}).Where("id = ?", current.ID).Updates(map[string]any{
+			"agent_id": next.AgentID, "effector_action": next.EffectorAction,
+			"target_identity": next.TargetIdentity, "target_expr": next.TargetExpr,
+			"delay_seconds": next.DelaySeconds, "repeat_seconds": next.RepeatSeconds,
+			"max_repeats": next.MaxRepeats, "params": next.Params, "status": next.Status, "updated_at": h.now(),
+		}).Error; err != nil {
+			return err
+		}
+		if targetChanged || repointed {
+			if err := rules.ClearErrors(tx, rule.ID, &current.ID); err != nil {
+				return err
+			}
+		}
+		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+			return err
+		}
+		var kind rules.ChangeKind
+		switch {
+		case repointed:
+			kind = rules.ActionRepointed
+		case (targetChanged || timingChanged) && rule.Enabled:
+			kind = rules.ActionChanged
+		case paramsChanged && rule.Enabled:
+			kind = rules.ActionParamsChanged
+		default:
+			return nil
+		}
+		var err error
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged})
+		return err
+	})
+	if err != nil {
+		return h.internalError(ctx, "update rule action", err)
+	}
+	h.runAfter(ctx.Request().Context(), after)
+
+	var saved effectors.RuleAction
+	if err := h.db.WithContext(ctx.Request().Context()).First(&saved, "id = ?", current.ID).Error; err != nil {
+		return h.internalError(ctx, "reload rule action", err)
+	}
+	out := renderAction(saved, map[uuid.UUID]string{saved.AgentID: v.agent.Name})
+	out.Warnings = v.warnings
+	return ctx.JSON(http.StatusOK, GenericDataResponse[ruleActionResponse]{Data: out})
+}
+
+// DeleteAction godoc
+//
+//	@Summary		Remove a rule action
+//	@Description	Removes an action; its effects are cleared (transition removed).
+//	@Tags			Rules
+//	@Param			id			path	string	true	"Rule ID"
+//	@Param			actionId	path	string	true	"Rule action ID"
+//	@Success		204
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		403	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/rules/{id}/actions/{actionId} [delete]
+func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
+	rule, err := h.loadRule(ctx)
+	if rule == nil {
+		return err
+	}
+	action, err := h.loadAction(ctx, rule)
+	if action == nil {
+		return err
+	}
+	var after rules.AfterCommit
+	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&effectors.RuleAction{}, "id = ?", action.ID).Error; err != nil {
+			return err
+		}
+		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+			return err
+		}
+		var err error
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionDeleted, Rule: *rule, Action: action})
+		return err
+	})
+	if err != nil {
+		return h.internalError(ctx, "delete rule action", err)
+	}
+	h.runAfter(ctx.Request().Context(), after)
+	return ctx.NoContent(http.StatusNoContent)
+}

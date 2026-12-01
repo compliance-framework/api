@@ -13,6 +13,7 @@ import (
 	"github.com/compliance-framework/api/internal/authn"
 	"github.com/compliance-framework/api/internal/authz"
 	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -55,8 +56,16 @@ func NewRulesHandler(sugar *zap.SugaredLogger, db *gorm.DB, cfg *config.Config, 
 
 // Register mounts the rule routes on /rules.
 func (h *RulesHandler) Register(g *echo.Group, guard middleware.ResourceGuard) {
+	g.GET("", h.List, guard.Read())
 	g.POST("", h.Create, guard.Create())
 	g.GET("/:id", h.Get, guard.Read())
+	g.PUT("/:id", h.Update, guard.Update())
+	g.DELETE("/:id", h.Delete, guard.Delete())
+	g.PUT("/:id/enabled", h.SetEnabled, guard.Update())
+	g.POST("/:id/actions", h.CreateAction, guard.Update())
+	g.GET("/:id/actions/:actionId", h.GetAction, guard.Read())
+	g.PUT("/:id/actions/:actionId", h.UpdateAction, guard.Update())
+	g.DELETE("/:id/actions/:actionId", h.DeleteAction, guard.Update())
 }
 
 // ── Request and response shapes ─────────────────────────────────────────────────────────
@@ -479,6 +488,55 @@ func (h *RulesHandler) runAfter(ctx context.Context, after rules.AfterCommit) {
 }
 
 // ── Rules ───────────────────────────────────────────────────────────────────────────────
+
+// List godoc
+//
+//	@Summary		List rules
+//	@Description	Lists rules with their actions, newest first, paginated.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			source	query		string	false	"Only rules over this source"
+//	@Param			enabled	query		bool	false	"Only enabled (true) or disabled (false) rules"
+//	@Param			page	query		int		false	"Page number (from 1)"
+//	@Param			limit	query		int		false	"Page size (default 50, max 100)"
+//	@Success		200		{object}	service.ListResponse[handler.ruleResponse]
+//	@Failure		400		{object}	api.Error
+//	@Failure		401		{object}	api.Error
+//	@Failure		403		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/rules [get]
+func (h *RulesHandler) List(ctx *echo.Context) error {
+	page, err := service.NewPaginationConfig().ParseParams(ctx)
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	q := h.db.WithContext(ctx.Request().Context()).Model(&effectors.Rule{})
+	if source := ctx.QueryParam("source"); source != "" {
+		q = q.Where("source = ?", source)
+	}
+	switch ctx.QueryParam("enabled") {
+	case "true":
+		q = q.Where("enabled")
+	case "false":
+		q = q.Where("NOT enabled")
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return h.internalError(ctx, "count rules", err)
+	}
+	var list []effectors.Rule
+	if err := q.Preload("Actions", func(db *gorm.DB) *gorm.DB { return db.Order("created_at, id") }).
+		Order("created_at DESC, id").Limit(page.Limit).Offset(page.Offset).Find(&list).Error; err != nil {
+		return h.internalError(ctx, "list rules", err)
+	}
+	names := h.agentNames(ctx.Request().Context(), list)
+	out := make([]ruleResponse, 0, len(list))
+	for _, r := range list {
+		out = append(out, renderRule(r, names))
+	}
+	return ctx.JSON(http.StatusOK, service.NewListResponse(out, total, page.Page, page.Limit))
+}
 
 // Get godoc
 //
