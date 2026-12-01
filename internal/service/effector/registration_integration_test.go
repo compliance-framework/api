@@ -164,7 +164,9 @@ func (s *RegistrationSuite) TestRegistrationParams() {
 	var stored effectors.EffectorAction
 	s.Require().NoError(s.DB.Where("agent_id = ? AND name = ?", s.agent, "notify-owner").First(&stored).Error)
 	s.JSONEq(string(reg.Actions[0].Params.Schema), string(stored.Schema()))
-	s.Equal([]string{"layout"}, stored.Locked())
+	locked, err := stored.Locked()
+	s.Require().NoError(err)
+	s.Equal([]string{"layout"}, locked)
 	defaults, err := effectors.DecodeParams(stored.ParamsDefaults)
 	s.Require().NoError(err)
 	s.Equal(map[string]any{"layout": "short"}, defaults)
@@ -175,7 +177,9 @@ func (s *RegistrationSuite) TestRegistrationParams() {
 	var plain effectors.EffectorAction
 	s.Require().NoError(s.DB.Where("agent_id = ? AND name = ?", s.agent, "notify-owner").First(&plain).Error)
 	s.Nil(plain.Schema())
-	s.Empty(plain.Locked())
+	locked, err = plain.Locked()
+	s.Require().NoError(err)
+	s.Empty(locked)
 	s.Nil(plain.ParamsDefaults)
 }
 
