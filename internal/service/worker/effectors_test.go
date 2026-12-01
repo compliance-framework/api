@@ -43,7 +43,9 @@ func TestDeliveryBackoff(t *testing.T) {
 	// 2^3 s ±10%.
 	d := deliveryBackoff(3)
 	assert.InDelta(t, float64(8*time.Second), float64(d), float64(800*time.Millisecond)+1)
-	assert.Equal(t, effector.MaxRetryDelay, deliveryBackoff(40), "capped")
+	capped := deliveryBackoff(40)
+	assert.LessOrEqual(t, capped, effector.MaxRetryDelay, "capped")
+	assert.GreaterOrEqual(t, capped, effector.MaxRetryDelay*9/10, "within the jitter below the cap")
 }
 
 func jobAt[T river.JobArgs](attempt int) *river.Job[T] {
