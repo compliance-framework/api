@@ -4,6 +4,7 @@ package effectors
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -407,14 +408,17 @@ func EncodeParams(p map[string]any) (datatypes.JSON, error) {
 	return datatypes.JSON(raw), nil
 }
 
-// Locked decodes the action's locked parameter paths.
-func (a EffectorAction) Locked() []string {
+// Locked decodes the action's locked parameter paths. A stored list that doesn't decode is
+// an error, never "nothing locked": callers must fail closed.
+func (a EffectorAction) Locked() ([]string, error) {
 	var out []string
 	if isNullJSON(a.ParamsLocked) {
-		return out
+		return out, nil
 	}
-	_ = json.Unmarshal(a.ParamsLocked, &out)
-	return out
+	if err := json.Unmarshal(a.ParamsLocked, &out); err != nil {
+		return nil, fmt.Errorf("decode params_locked: %w", err)
+	}
+	return out, nil
 }
 
 // Schema returns the action's raw parameter schema, nil when it registered none.

@@ -55,15 +55,27 @@ func TestEncodeParams(t *testing.T) {
 
 func TestEffectorActionParamsAccessors(t *testing.T) {
 	var none EffectorAction
-	assert.Empty(t, none.Locked())
+	locked, err := none.Locked()
+	require.NoError(t, err)
+	assert.Empty(t, locked)
 	assert.Nil(t, none.Schema())
 
 	nulls := EffectorAction{ParamsLocked: datatypes.JSON("null"), ParamsSchema: datatypes.JSON("null")}
-	assert.Empty(t, nulls.Locked())
+	locked, err = nulls.Locked()
+	require.NoError(t, err)
+	assert.Empty(t, locked)
 	assert.Nil(t, nulls.Schema())
 
 	schema := `{"type":"object","properties":{"layout":{"type":"string"}}}`
 	a := EffectorAction{ParamsLocked: datatypes.JSON(`["layout","*"]`), ParamsSchema: datatypes.JSON(schema)}
-	assert.Equal(t, []string{"layout", "*"}, a.Locked())
+	locked, err = a.Locked()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"layout", "*"}, locked)
 	assert.Equal(t, json.RawMessage(schema), a.Schema())
+
+	// A stored lock list that doesn't decode is an error, not "nothing locked".
+	for _, bad := range []string{`{"layout":true}`, `["layout"`, `[1]`} {
+		_, err = EffectorAction{ParamsLocked: datatypes.JSON(bad)}.Locked()
+		assert.Error(t, err, bad)
+	}
 }
