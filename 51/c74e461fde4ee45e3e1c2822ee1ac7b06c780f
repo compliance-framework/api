@@ -1,0 +1,3 @@
+lisa-design:
+- The runtime is unexported (effectorRuntime) and the worker service keeps neither the engine nor the job enqueuer: the rule routes (stack 3) are the first callers and add the accessors they need (EffectsEngine, EffectorJobs) with them.
+- Producers follow cfg.EffectorDomainEvents() (effectors on and worker enabled), the same condition the worker service uses to register the dispatcher, so rows are never written without a consumer.
