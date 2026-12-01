@@ -133,10 +133,14 @@ func (h *RulesHandler) Preview(ctx *echo.Context) error {
 			plans[i].Registered = &v.registered.Action
 		}
 		resp.Warnings = append(resp.Warnings, v.warnings...)
+		status, err := h.effectorStatus(reqCtx, *v.agent.ID)
+		if err != nil {
+			return h.internalError(ctx, "preview: effector status", err)
+		}
 		pa := previewAction{
 			Index:          i,
 			Effector:       ruleActionEffector{Agent: v.agent.ID.String(), AgentName: v.agent.Name, Action: v.action.EffectorAction},
-			EffectorStatus: h.effectorStatus(reqCtx, *v.agent.ID),
+			EffectorStatus: status,
 			Status:         v.action.Status,
 			Targets:        []previewTarget{},
 		}
@@ -234,15 +238,14 @@ func (h *RulesHandler) webBaseURL() string {
 }
 
 // effectorStatus is an agent's webhook status, not-set when it has none.
-func (h *RulesHandler) effectorStatus(ctx context.Context, agentID uuid.UUID) string {
+func (h *RulesHandler) effectorStatus(ctx context.Context, agentID uuid.UUID) (string, error) {
 	var row effectors.AgentEffector
 	err := h.db.WithContext(ctx).First(&row, "agent_id = ?", agentID).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		return effectors.AgentEffectorNotSet
+		return effectors.AgentEffectorNotSet, nil
 	case err != nil:
-		h.sugar.Warnw("Failed to load agent effector", "error", err)
-		return effectors.AgentEffectorNotSet
+		return "", err
 	}
-	return row.Status
+	return row.Status, nil
 }
