@@ -1,0 +1,2 @@
+lisa-selfreview:
+PR 17b self-review: fixed before push: Verify logged success and ignored that the conditional update matched nothing when the base URL changed meanwhile -> RowsAffected check and test; test server state made race-safe (go test -race).
