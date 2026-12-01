@@ -50961,7 +50961,8 @@ const docTemplate = `{
                 },
                 "slug": {
                     "description": "Slug is the public identifier in /api/public/badges/{slug}.svg. Absent is NULL, never \"\".",
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 }
             }
         },

@@ -9658,6 +9658,7 @@ definitions:
         description: Slug is the public identifier in /api/public/badges/{slug}.svg.
           Absent is NULL, never "".
         type: string
+        x-nullable: true
     type: object
   relational.FilterResponsibility:
     properties:

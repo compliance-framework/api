@@ -28,7 +28,7 @@ type FilterBadge struct {
 	// Label is the plain-text left-hand side of the badge.
 	Label string `json:"label" gorm:"column:badge_label;not null;default:compliance"`
 	// Slug is the public identifier in /api/public/badges/{slug}.svg. Absent is NULL, never "".
-	Slug *string `json:"slug" gorm:"column:badge_slug;uniqueIndex:idx_filters_badge_slug,where:badge_slug IS NOT NULL;check:chk_filters_badge_slug_not_empty,badge_slug IS NULL OR badge_slug <> ''"`
+	Slug *string `json:"slug" extensions:"x-nullable" gorm:"column:badge_slug;uniqueIndex:idx_filters_badge_slug,where:badge_slug IS NOT NULL;check:chk_filters_badge_slug_not_empty,badge_slug IS NULL OR badge_slug <> ''"`
 }
 
 // DefaultFilterBadge returns the settings of an unpublished filter.
