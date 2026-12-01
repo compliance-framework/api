@@ -1,0 +1,11 @@
+lisa-addressed:
+---
+Comment (internal/service/relational/effectors/models.go:416):
+**[Must-fix] CORE-ERR-001 · Failure reported as success**
+
+`_ = json.Unmarshal(a.ParamsLocked, &out)` drops the error and returns an empty list. The rule-save check (stack 3, `rules/params.go`, `params.CheckLocked(action.Locked(), p)`) and the effector actions listing both use it, so a stored lock list that fails to decode makes the API accept rule parameters the operator locked and show the action as having no locks. The agent re-applies locks on delivery, so the plugin is protected, but the API's own check silently stops working instead of failing. `DecodeParams` next to it already returns its error; this one should too.
+
+**Why:** Swallowed errors make runs report healthy or compliant results that were never evaluated.
+**Fix:** Return `([]string, error)` (like `DecodeParams`) and make callers fail closed: treat a decode error as `*` (everything locked) or reject the save with a 5xx. Add a test with malformed `ParamsLocked`.
+
+<sub>ccf-review · c91358a49142 · rules@a2047481e6e9</sub>
