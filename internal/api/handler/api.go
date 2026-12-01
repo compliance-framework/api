@@ -288,6 +288,11 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	rulesGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
 	rulesHandler.Register(rulesGroup, ruleGuard)
 
+	// The effector actions agents registered, for the rule builder: rule:read.
+	effectorActionsGroup := server.API().Group("/effector-actions")
+	effectorActionsGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	NewEffectorActionsHandler(logger, db, config).Register(effectorActionsGroup, ruleGuard)
+
 	// Agent routes are guarded per route (R40): list/get need agent:read, writes and keys stay
 	// admin:manage. The builtin PDP still requires the admin check for users on agent:*.
 	agentHandler := NewAgentHandler(logger, db)

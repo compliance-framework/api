@@ -5070,6 +5070,81 @@
                 }
             }
         },
+        "/effector-actions": {
+            "get": {
+                "description": "The effector actions agents registered, one per (agent, action), as the most recently seen instance registered it, with what the rule builder needs: the target schemes a rule can pick (accepted-schemes: declared schemes used by a targets.include pattern) and the action's params (the plugin's parameter schema, the operator's defaults and locks, and the effective defaults). Filter by agent (ID), rule kind, effect type and target scheme.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "List effector actions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent ID",
+                        "name": "agent",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Rule kind the action supports (state, event)",
+                        "name": "kind",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Effect type",
+                        "name": "effect",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "A target scheme the action accepts",
+                        "name": "target-scheme",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataListResponse-handler_effectorActionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/evidence": {
             "post": {
                 "description": "Creates a new Evidence record including activities, inventory items, components, and subjects.",
@@ -33516,6 +33591,112 @@
                 ]
             }
         },
+        "/rules/preview": {
+            "post": {
+                "description": "Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Preview a rule",
+                "parameters": [
+                    {
+                        "description": "Rule",
+                        "name": "rule",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.ruleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-handler_rulePreviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/rules/sources": {
+            "get": {
+                "description": "The trigger catalogue: per source, the CEL declarations of its subject (types and fields with descriptions), the variables and functions expressions can use, and the rule kinds it supports.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "List rule sources",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataListResponse-rules_Source"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/rules/{id}": {
             "get": {
                 "description": "A rule with its actions and its recent evaluation errors.",
@@ -38945,6 +39126,19 @@
                 "meta": {}
             }
         },
+        "handler.GenericDataListResponse-handler_effectorActionResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Items from the list response",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectorActionResponse"
+                    }
+                },
+                "meta": {}
+            }
+        },
         "handler.GenericDataListResponse-handler_groupMemberResponse": {
             "type": "object",
             "properties": {
@@ -39829,6 +40023,19 @@
                 "meta": {}
             }
         },
+        "handler.GenericDataListResponse-rules_Source": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Items from the list response",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rules.Source"
+                    }
+                },
+                "meta": {}
+            }
+        },
         "handler.GenericDataListResponse-string": {
             "type": "object",
             "properties": {
@@ -40236,6 +40443,19 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/handler.ruleActionResponse"
+                        }
+                    ]
+                }
+            }
+        },
+        "handler.GenericDataResponse-handler_rulePreviewResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Wrapped response data",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.rulePreviewResponse"
                         }
                     ]
                 }
@@ -42926,6 +43146,108 @@
                 }
             }
         },
+        "handler.effectorActionParamsResponse": {
+            "type": "object",
+            "properties": {
+                "defaults": {
+                    "description": "Defaults are the operator's defaults ({} when none).",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "effective-defaults": {
+                    "description": "EffectiveDefaults are what a rule that sets nothing gets: the schema's defaults merged\nwith the operator's. Locked fields always take these values.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "locked": {
+                    "description": "Locked are the dotted paths rules can't set; \"*\" locks every parameter.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "schema": {
+                    "description": "Schema is the plugin's parameter schema (the pkg/effector/params subset); null when the\naction takes no parameters.",
+                    "type": "object"
+                }
+            }
+        },
+        "handler.effectorActionResponse": {
+            "type": "object",
+            "properties": {
+                "accepted-schemes": {
+                    "description": "AcceptedSchemes are the target schemes a rule can pick for this action: the declared\nschemes that appear in a targets.include pattern, in target-schemes order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorTargetScheme"
+                    }
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "agent-name": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "effect": {
+                    "type": "string"
+                },
+                "fresh": {
+                    "description": "Fresh: an instance seen within the stale-after window registers it.",
+                    "type": "boolean"
+                },
+                "instances": {
+                    "description": "Instances is how many registered instances carry it.",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "observations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorObservationType"
+                    }
+                },
+                "on-clear": {
+                    "type": "string"
+                },
+                "params": {
+                    "description": "Params is what a rule action can set: the plugin's parameter schema, the operator's\ndefaults and locked paths.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.effectorActionParamsResponse"
+                        }
+                    ]
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "publish-targets": {
+                    "type": "boolean"
+                },
+                "rule-kinds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "supports-exceptions": {
+                    "type": "boolean"
+                },
+                "target-schemes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorTargetScheme"
+                    }
+                },
+                "targets": {
+                    "$ref": "#/definitions/types.EffectorActionTargets"
+                }
+            }
+        },
         "handler.evidenceConfigResponse": {
             "type": "object",
             "properties": {
@@ -43237,6 +43559,115 @@
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.previewAction": {
+            "type": "object",
+            "properties": {
+                "cost": {
+                    "$ref": "#/definitions/handler.previewCost"
+                },
+                "effector": {
+                    "$ref": "#/definitions/handler.ruleActionEffector"
+                },
+                "effector-status": {
+                    "description": "EffectorStatus is the agent's webhook status: not-set, pending-verify, ready, failing.",
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "no-target": {
+                    "description": "NoTarget counts matching subjects whose target expression returned nothing.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is the rule action's status: ok, or degraded when no fresh instance registers it.",
+                    "type": "string"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.previewTarget"
+                    }
+                },
+                "targets-truncated": {
+                    "description": "TargetsTruncated: more targets than listed.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handler.previewCost": {
+            "type": "object",
+            "properties": {
+                "max": {
+                    "type": "integer"
+                },
+                "min": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handler.previewError": {
+            "type": "object",
+            "properties": {
+                "action-index": {
+                    "description": "ActionIndex is the action whose target failed; absent for when.",
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "expression": {
+                    "type": "string"
+                },
+                "subject-id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.previewSubject": {
+            "type": "object",
+            "properties": {
+                "document": {
+                    "type": "object"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.previewTarget": {
+            "type": "object",
+            "properties": {
+                "allowed": {
+                    "description": "Allowed is false when the effector action's schemes or targets reject the identity.",
+                    "type": "boolean"
+                },
+                "effect": {
+                    "description": "Effect is the effect document the effector would get when it activates (subjects\nentering now, ignoring for and delay; at most 20 subjects).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_compliance-framework_api_sdk_types.Effect"
+                        }
+                    ]
+                },
+                "error": {
+                    "type": "string"
+                },
+                "identity": {
+                    "type": "string"
+                },
+                "subjects": {
+                    "description": "Subjects are the matching subjects (IDs) that resolve to this target.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -43702,6 +44133,52 @@
                 },
                 "subject-id": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.rulePreviewResponse": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.previewAction"
+                    }
+                },
+                "duration-ms": {
+                    "type": "integer"
+                },
+                "errors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.previewError"
+                    }
+                },
+                "evaluated": {
+                    "description": "Evaluated is how many subjects were evaluated; Matched how many match now.",
+                    "type": "integer"
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "subjects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.previewSubject"
+                    }
+                },
+                "truncated": {
+                    "description": "Truncated: the source has more subjects than a preview evaluates (10000).",
+                    "type": "boolean"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "when-cost": {
+                    "$ref": "#/definitions/handler.previewCost"
                 }
             }
         },
@@ -54642,6 +55119,109 @@
                     "type": "string"
                 },
                 "subjectId": {
+                    "type": "string"
+                }
+            }
+        },
+        "rules.Field": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "optional": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "rules.Function": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "signature": {
+                    "type": "string"
+                }
+            }
+        },
+        "rules.Source": {
+            "type": "object",
+            "properties": {
+                "authz-resource": {
+                    "description": "AuthzResource is the resource a user needs type-level read on to save a rule over it.",
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rules.TypeDecl"
+                    }
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "functions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rules.Function"
+                    }
+                },
+                "kinds": {
+                    "description": "Kinds are the rule kinds the source supports (state, event).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "types": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rules.TypeDecl"
+                    }
+                },
+                "variables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rules.Field"
+                    }
+                }
+            }
+        },
+        "rules.TypeDecl": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/rules.Field"
+                    }
+                },
+                "name": {
                     "type": "string"
                 }
             }

@@ -56,6 +56,8 @@ func NewRulesHandler(sugar *zap.SugaredLogger, db *gorm.DB, cfg *config.Config, 
 
 // Register mounts the rule routes on /rules.
 func (h *RulesHandler) Register(g *echo.Group, guard middleware.ResourceGuard) {
+	g.GET("/sources", h.Sources, guard.Read())
+	g.POST("/preview", h.Preview, guard.Read())
 	g.GET("", h.List, guard.Read())
 	g.POST("", h.Create, guard.Create())
 	g.GET("/:id", h.Get, guard.Read())
@@ -539,6 +541,21 @@ func (h *RulesHandler) List(ctx *echo.Context) error {
 		out = append(out, renderRule(r, names))
 	}
 	return ctx.JSON(http.StatusOK, service.NewListResponse(out, total, page.Page, page.Limit))
+}
+
+// Sources godoc
+//
+//	@Summary		List rule sources
+//	@Description	The trigger catalogue: per source, the CEL declarations of its subject (types and fields with descriptions), the variables and functions expressions can use, and the rule kinds it supports.
+//	@Tags			Rules
+//	@Produce		json
+//	@Success		200	{object}	handler.GenericDataListResponse[rules.Source]
+//	@Failure		401	{object}	api.Error
+//	@Failure		403	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/rules/sources [get]
+func (h *RulesHandler) Sources(ctx *echo.Context) error {
+	return ctx.JSON(http.StatusOK, GenericDataListResponse[rules.Source]{Data: rules.Sources()})
 }
 
 // Get godoc
