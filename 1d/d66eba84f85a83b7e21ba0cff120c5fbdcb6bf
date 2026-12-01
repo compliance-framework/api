@@ -1,0 +1,2 @@
+lisa-selfreview:
+PR 22c self-review: fixed before push: CORE-INPUT-001 GET /api/rules?enabled=<other> was ignored -> 400 with test.
