@@ -1,0 +1,2 @@
+lisa-design:
+- The PoC's preview lived in the HTTP handler. Its evaluation core moves to rules.Preview so it is tested without routes; the handler (stack 3) keeps validation, effector status, warnings and the per-target effect documents (it needs effects.Document, which comes later in this stack).
