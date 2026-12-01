@@ -1,0 +1,3 @@
+lisa-design:
+- PR 20 split: 20a adds the workers and the scheduler, tested by calling them directly; 20b registers them in the worker service, adds the queues and periodic jobs, and turns the evidence producers on, so nothing is enqueued before its worker exists.
+- No domain-events.prune worker: effects.prune already prunes processed outbox rows (the PoC kept the separate job only for jobs already queued on its database).
