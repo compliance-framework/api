@@ -54,7 +54,9 @@ api release candidate (cut by the `cut-prerelease` workflow, not by hand). Plugi
 agent rc. The UI only needs the api routes merged. The api stacks are one GitHub stack built
 in three lisa runs.
 
-## api (one gh stack, ~24 PRs)
+**Build everything before releasing (user, 2026-12-01).** The agent and plugin stacks don't wait for the rcs: their first PR adds `replace … => ../api` (and `../agent` for plugins), so a checkout of every repository side by side, each at its stack top, builds and runs end to end like the PoC. Their CI fails on module resolution until the release, which is accepted. Each of those stacks ends with one PR that removes the `replace` and requires the rc (api `v0.23.0-rc1`, agent `v0.10.0-rc1`), which goes green once the rc exists. Merging and releasing start only after that whole set is built and validated locally.
+
+## api (one gh stack, ~30 PRs)
 
 Counted lines are the PoC's (code + tests), rounded; lisa re-checks each PR.
 
@@ -69,24 +71,38 @@ Counted lines are the PoC's (code + tests), rounded; lisa re-checks each PR.
 | 5 | `feat(effector): params schema subset` | `pkg/effector/params` schema parsing, form hints + tests | ~650 |
 | 6 | `feat(effector): params validation, locks and merge` | `pkg/effector/params` values, locks, merge + tests | ~500 |
 | 7 | `feat(agentconfig): effector block and plugin types` | `pkg/agentconfig`: `type`, `effector` block, validation + tests | ~800 |
-| 8 | `feat(agentconfig): effector actions and params` | actions, targets, `params` (follow-up 6), overlay classification + tests | ~750 |
+| 8a | `feat(agentconfig): effector actions and targets` (#599) | actions, targets, `overridable_action_config_flags`, action config env refs and redaction, overlay classification + tests | 995 |
+| 8b | `feat(agentconfig): effector action params` (#600) | `params` (follow-up 6), accepted and classified in the overlay check + tests | 234 |
 | 9 | `feat(sdk): effector types and client` | `sdk/types`, `sdk` effector client + tests | ~930 |
 | 10 | `feat(effectors): models and migrations` | `internal/service/relational/effectors`, both AutoMigrate lists, `internal/tests` | ~660 |
 | 11 | `feat(effectors): config and domain event outbox` | `internal/config` (bound env vars), `.env.example`, `internal/service/outbox`, `cmd` | ~380 |
 
 ### Stack 2: engine and delivery
 
-| # | PR | Contents | ~Lines |
+As built (#605–#618); counted lines are the PRs'.
+
+| # | PR | Contents | Lines |
 | --- | --- | --- | --- |
-| 12 | `feat(rules): CEL environment and compile checks` | evidence subject document, CEL env, cost limit, guard warnings + tests | ~850 |
-| 13 | `feat(rules): evaluation, targets and preview` | evaluate-subject, target checks, preview + tests | ~880 |
-| 14 | `feat(effects): effect document and signing` | document builder (incl. `action.params`, `/admin/rules` link), Standard Webhooks signer + tests | ~800 |
-| 15 | `feat(effects): state machine` | `machine.go` + its integration tests (activated/updated/repeated/finished/cleared, finished + left) | SE (one package: machine and tests) ~1100 |
-| 16 | `feat(effects): timers, backfill and prune` | ticks, backfill, retention + tests | ~650 |
-| 17 | `feat(effector): registration and verification` | registration (actions, params, degraded), `effector.verify` + tests | ~800 |
-| 18 | `feat(effector): webhook delivery` | `effects.deliver`, retries, give-up + tests | ~700 |
-| 19 | `feat(effector): status reports and held set` | status merge (refs, links; follow-up 8), held set, heartbeat block + tests | ~650 |
-| 20 | `feat(worker): effector jobs` | River workers and periodic jobs + tests | SE if needed (workers + integration tests) ~1000 |
+| 12 | `feat(rules): CEL environment and compile checks` (#605) | evidence subject document, CEL env, cost limit, guard warnings, `Sources()` + tests | 918 |
+| 13a | `feat(rules): evaluation, targets and errors` (#606) | subject documents from evidence, evaluate-subject, target checks, recorded evaluation errors + tests | 742 |
+| 13b | `feat(rules): preview` (#607) | rule preview, bounded, writes nothing + tests | 348 |
+| 14 | `feat(effects): effect document and signing` (#608) | document builder (incl. `action.params`, `/admin/rules` link), Standard Webhooks signer + tests | 782 |
+| 15a | `feat(effects): engine jobs through the outbox` (#609) | tick and deliver job args, `Outcome` persisted to the outbox in the transaction and flushed after commit + tests | 364 |
+| 15b | `feat(effects): state machine` (#610) | `machine.go`, the engine's evaluation and ticks + integration tests (activated/updated/repeated/finished/cleared, finished + left) | SE (one package: machine and tests) 1120 |
+| 16a | `feat(effects): timers, backfill and prune` (#611) | backfill, now sweep, retention + tests | 555 |
+| 16b | `feat(effects): rule and rule action changes` (#612) | rule lifecycle (apply, clear, redeliver) and backfill jobs + tests | 558 |
+| 17a | `feat(effector): registration` (#613) | registration (actions, params, degraded rule actions) + tests | 845 |
+| 17b | `feat(effector): base URL verification` (#614) | delivery client (no redirects), `effector.verify` + tests | 344 |
+| 18 | `feat(effector): webhook delivery` (#615) | `effects.deliver`, retries, give-up + tests | 524 |
+| 19 | `feat(effector): status reports and held set` (#616) | status merge (refs, links; follow-up 8), held set, heartbeat + tests | 634 |
+| 20a | `feat(worker): effector job workers` (#617) | River workers and the scheduler, not registered + tests | 961 |
+| 20b | `feat(worker): run the effector rule engine` (#618) | workers, queues and periodic jobs registered; evidence producers write the outbox + tests | 464 |
+
+Stack 2 leaves to stack 3 what only the routes use: `ResolveAgent`, `ClearErrors`,
+`SupportsKind`, duration parsing; the admin `SetBaseURL`, `View`, `RequestResync`,
+`RulesUsingAgent`, `DeleteAgentEffector` and `CheckBaseURL`; `Jobs.EnqueueEffectDeliver`; the
+worker accessors `EffectsEngine()` and `EffectorJobs()`; and the heartbeat handler's
+`{"effector": {resync, delivery_keys}}` answer.
 
 ### Stack 3: routes
 
