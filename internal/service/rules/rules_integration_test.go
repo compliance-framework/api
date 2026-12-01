@@ -172,6 +172,59 @@ func (s *RulesSuite) TestRecordError() {
 	s.Equal(int64(1), rows[1].Count)
 }
 
+func (s *RulesSuite) TestClearErrors() {
+	rule := effectors.Rule{Name: "r", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true"}
+	s.Require().NoError(s.DB.Create(&rule).Error)
+	other := effectors.Rule{Name: "o", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true"}
+	s.Require().NoError(s.DB.Create(&other).Error)
+	subject, a1, a2 := uuid.New(), uuid.New(), uuid.New()
+	now := time.Now()
+	for _, r := range []struct {
+		rule   uuid.UUID
+		action *uuid.UUID
+	}{{rule.ID, nil}, {rule.ID, &a1}, {rule.ID, &a2}, {other.ID, nil}} {
+		s.Require().NoError(rules.RecordError(s.DB, r.rule, r.action, subject, "x", errors.New("e"), now))
+	}
+	count := func(q string, args ...any) int64 {
+		var n int64
+		s.Require().NoError(s.DB.Model(&effectors.RuleError{}).Where(q, args...).Count(&n).Error)
+		return n
+	}
+
+	s.Require().NoError(rules.ClearErrors(s.DB, rule.ID, &a1))
+	s.Equal(int64(0), count("rule_action_id = ?", a1))
+	s.Equal(int64(2), count("rule_id = ?", rule.ID), "the when and the other action keep theirs")
+
+	s.Require().NoError(rules.ClearErrors(s.DB, rule.ID, nil))
+	s.Equal(int64(0), count("rule_id = ? AND rule_action_id IS NULL", rule.ID))
+	s.Equal(int64(1), count("rule_action_id = ?", a2))
+	s.Equal(int64(1), count("rule_id = ?", other.ID), "other rules keep theirs")
+}
+
+func (s *RulesSuite) TestResolveAgent() {
+	ctx := context.Background()
+	one, err := s.CreateAgent("platform-notify")
+	s.Require().NoError(err)
+	_, err = s.CreateAgent("twin")
+	s.Require().NoError(err)
+	_, err = s.CreateAgent("twin")
+	s.Require().NoError(err)
+
+	byID, err := rules.ResolveAgent(ctx, s.DB, one.ID.String())
+	s.Require().NoError(err)
+	s.Equal(*one.ID, *byID.ID)
+	byName, err := rules.ResolveAgent(ctx, s.DB, " platform-notify ")
+	s.Require().NoError(err)
+	s.Equal(*one.ID, *byName.ID)
+
+	_, err = rules.ResolveAgent(ctx, s.DB, "twin")
+	s.ErrorIs(err, rules.ErrAgentAmbiguous)
+	for _, missing := range []string{"", "nobody", uuid.NewString()} {
+		_, err = rules.ResolveAgent(ctx, s.DB, missing)
+		s.ErrorIs(err, rules.ErrAgentNotFound, missing)
+	}
+}
+
 func (s *RulesSuite) TestSystemComponentsCarryTheirDefinedComponentLabels() {
 	defined := uuid.New()
 	s.Require().NoError(s.DB.Create(&riskrel.ComponentDefinitionLabel{DefinedComponentID: defined, ComponentDefinitionID: uuid.New(), Key: "service", Value: "billing"}).Error)

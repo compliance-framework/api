@@ -98,3 +98,10 @@ func TestTruncateUTF8(t *testing.T) {
 	assert.Equal(t, "a", truncateUTF8("aé", 2))
 	assert.Equal(t, "aé", truncateUTF8("aéb", 3))
 }
+
+func TestSupportsKind(t *testing.T) {
+	action := &effectors.EffectorAction{RuleKinds: datatypes.NewJSONSlice([]string{effectors.RuleKindState})}
+	assert.True(t, SupportsKind(action, effectors.RuleKindState))
+	assert.False(t, SupportsKind(action, "event"))
+	assert.False(t, SupportsKind(&effectors.EffectorAction{}, effectors.RuleKindState))
+}
