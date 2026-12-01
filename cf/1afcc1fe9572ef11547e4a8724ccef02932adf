@@ -2,3 +2,6 @@ lisa-design:
 - PR 15b is over 1000 lines (about 1120) and takes the size-exception label: the machine is only driven through the engine, and the tests that pin its transitions (lifecycle, finished + left, flapping inside for, target changes, per-action delay, errors, ticks) go through EvaluateSubject and Tick. Splitting the machine from the engine would mean testing it twice.
 - Disabling, deleting and repointing (Clear, Redeliver, Apply) come in 16b with the rule lifecycle; Backfill and the now sweep in 16.
 - The evaluator now carries the job's context into LookupEffectorAction (the PoC used context.Background()).
+
+lisa-selfreview:
+PR 15b self-review: fixed before push: GO-CTX-001 evaluator used context.Background() for LookupEffectorAction -> job context; CORE-TEST-001 Tick guards and gone subjects untested -> tests added. Remaining: size over 1000 (size-exception, see design note).
