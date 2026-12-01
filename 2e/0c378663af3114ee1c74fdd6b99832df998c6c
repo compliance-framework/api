@@ -1,0 +1,3 @@
+lisa-design:
+- PR 15 split: the plan's "state machine" PR is 15a (job args and Outcome: persist to the outbox, flush after commit) and 15b (the machine and the engine's evaluation and ticks), so each part is reviewable on its own and 15a has its own tests.
+- Backfill jobs (BackfillRequest, EnqueueBackfill, the rule.backfill payload) are added with the rule lifecycle (16b), which is the first thing to decide them.
