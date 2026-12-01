@@ -1,0 +1,2 @@
+lisa-selfreview:
+- pass 1 (params validation/locks/merge): approve, no findings. Merge never mutates its inputs (deep copies), "*" discards rule params, locked paths reset to operator then schema default or removed; package coverage 91.7%.
