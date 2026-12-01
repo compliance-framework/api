@@ -1,0 +1,2 @@
+lisa-selfreview:
+PR 20a self-review: fixed: TestDeliveryBackoff asserted the cap exactly, but jitter can land below it (unit failure caught by the gate) -> bounds asserted; agent server toggle made race-safe.
