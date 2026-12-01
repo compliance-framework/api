@@ -1,0 +1,2 @@
+lisa-design:
+- effector.Jobs gains EnqueueEffectDeliver with its first caller, the redeliver route; the worker scheduler implements it as EnqueueDeliver. Without jobs (effectors or the worker service off) redeliver answers 503.
