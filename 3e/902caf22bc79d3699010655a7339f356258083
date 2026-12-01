@@ -1,0 +1,3 @@
+lisa-design:
+- PR 16b (new, split from the plan's PR 15/16): the rule lifecycle (Apply, Clear, Redeliver) has no caller until the rule routes (stack 3); it is ported here, with its tests, so the routes only wire it.
+- Raising max_repeats does not resume a finished effect: an ActionChanged backfill re-settles it and a finished effect with no subject entering or leaving delivers nothing. This is the plan's open question, deliberately not implemented.
