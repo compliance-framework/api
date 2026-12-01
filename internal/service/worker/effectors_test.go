@@ -1,0 +1,74 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/compliance-framework/api/internal/service/effector"
+	"github.com/compliance-framework/api/internal/service/effects"
+	"github.com/compliance-framework/api/internal/service/outbox"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/google/uuid"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestTickWait(t *testing.T) {
+	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	assert.Equal(t, 1500*time.Millisecond, tickWait(now.Add(1500*time.Millisecond), now))
+	assert.Zero(t, tickWait(now, now))
+	assert.Zero(t, tickWait(now.Add(-time.Second), now))
+}
+
+// A tick that runs before its time snoozes instead of running the state machine (which
+// would find nothing due and re-schedule an identical, deduplicated tick).
+func TestEffectsTickWorkerSnoozesWhenEarly(t *testing.T) {
+	w := &EffectsTickWorker{} // no engine: an early tick must not reach it
+	err := w.Work(context.Background(), &river.Job[effects.TickArgs]{Args: effects.TickArgs{EffectID: uuid.New(), At: time.Now().Add(time.Minute)}})
+	var snooze *river.JobSnoozeError
+	require.True(t, errors.As(err, &snooze), "got %v", err)
+	assert.InDelta(t, time.Minute, snooze.Duration, float64(5*time.Second))
+}
+
+func TestDeliveryBackoff(t *testing.T) {
+	for attempt := -1; attempt <= 60; attempt++ {
+		d := deliveryBackoff(attempt)
+		assert.Positive(t, d, "attempt %d", attempt)
+		assert.LessOrEqual(t, d, effector.MaxRetryDelay, "attempt %d", attempt)
+	}
+	// 2^3 s ±10%.
+	d := deliveryBackoff(3)
+	assert.InDelta(t, float64(8*time.Second), float64(d), float64(800*time.Millisecond)+1)
+	assert.Equal(t, effector.MaxRetryDelay, deliveryBackoff(40), "capped")
+}
+
+func jobAt[T river.JobArgs](attempt int) *river.Job[T] {
+	return &river.Job[T]{JobRow: &rivertype.JobRow{Attempt: attempt}}
+}
+
+func TestVerifyNextRetry(t *testing.T) {
+	w := &EffectorVerifyWorker{}
+	at := w.NextRetry(jobAt[effector.VerifyArgs](1))
+	assert.WithinDuration(t, time.Now().Add(2*time.Second), at, time.Second)
+	for _, attempt := range []int{9, 30} {
+		at := w.NextRetry(jobAt[effector.VerifyArgs](attempt))
+		assert.WithinDuration(t, time.Now().Add(5*time.Minute), at, time.Second, "capped at 5 minutes")
+	}
+}
+
+func TestEngineJobParams(t *testing.T) {
+	effectID := uuid.New()
+	_, err := engineJobParams(outbox.Job{Kind: effectors.DomainEventEffectTick, SubjectID: effectID, Payload: []byte(`nope`)})
+	assert.Error(t, err)
+	_, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventEffectDeliver, SubjectID: effectID, Payload: []byte(`[]`)})
+	assert.Error(t, err)
+	_, err = engineJobParams(outbox.Job{Kind: "nope", SubjectID: effectID})
+	assert.ErrorContains(t, err, "unknown engine job")
+	p, err := engineJobParams(outbox.Job{Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
+	require.NoError(t, err, "a backfill of the whole rule has no payload")
+	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+}
