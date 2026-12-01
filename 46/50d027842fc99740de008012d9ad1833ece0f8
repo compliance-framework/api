@@ -1,0 +1,2 @@
+lisa-design:
+- PoC follow-up 8: ValidateStatusReport no longer checks links; ValidLinks drops links without a rel or an https href (with a host), and ReportStatus appends "dropped N invalid links" to the stored message ("message (dropped N invalid links)", or just the note when the report has no message). A report whose links are all invalid clears the stored links (it had links), and keeps its status. wire-interface.md is updated to match.
