@@ -429,7 +429,9 @@ such as `message`, `pull-request`, `repository`, `settings`, `ticket`), an `href
 `title`. The effect view shows them as clickable links, without CCF knowing anything about the
 plugin. They're kept with the effect and sent back in its `applied` block, like `refs`.
 **`refs`** stay for the plugin's own state (IDs it needs later) and aren't shown as links.
-`href` must be `https`; other schemes are rejected (`422`).
+`href` must be `https` and each link needs a `rel`. A link that breaks either rule is dropped
+and the rest of the report is kept: the stored `message` ends with "dropped N invalid links",
+so one bad link doesn't cost the effect its status.
 
 `409` if `generation` is lower than one already reported. `404` if the effector doesn't own
 the effect.
