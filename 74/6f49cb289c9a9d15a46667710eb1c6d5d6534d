@@ -1,0 +1,21 @@
+lisa-addressed:
+---
+Comment (docs/effectors/effector-interface.md:415):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+The plugin contract summary declares `rpc Apply(ApplyRequest) returns (ApplyResponse)` and `rpc Clear(ClearRequest) returns (ClearResponse)`, and says the request carries the effect document and the action's config. `plugin-runtime.md` in this same PR (and the agent's `effector.proto`) define both RPCs as `EffectRequest` → `Result`, with `on_clear` and `params` in the request. Plugin authors reading this section get the wrong message names and miss `params`.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Use `rpc Apply(EffectRequest) returns (Result);` and `rpc Clear(EffectRequest) returns (Result);`, and mention that the request carries the effect document, the action config, `on_clear` and the merged `params` (pointing at plugin-runtime.md for the messages).
+
+<sub>ccf-review · 7b155642f1e2 · rules@a2047481e6e9</sub>
+---
+Comment (docs/effectors/wire-interface.md:330):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+The example effect document's `links.ui` is `https://ccf.acme/rules/rul_19a2/effects/eff_7f3c`. The UI serves rules under `/admin/rules/{id}`, and the implementation plan ports the PoC fix that builds `/admin/rules/{rule}/effects/{effect}`. Plugins put this link into messages (the Slack plugin's "View effect in CCF"), so the documented shape matters.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Change the example to `https://ccf.acme/admin/rules/rul_19a2/effects/eff_7f3c`.
+
+<sub>ccf-review · 0e0434ad2e10 · rules@a2047481e6e9</sub>
