@@ -12,6 +12,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/notification"
 	slackprovider "github.com/compliance-framework/api/internal/service/notification/providers/slack"
 	"github.com/compliance-framework/api/internal/service/relational"
+	effectorsrel "github.com/compliance-framework/api/internal/service/relational/effectors"
 	poamrel "github.com/compliance-framework/api/internal/service/relational/poam"
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
 	suggestionrel "github.com/compliance-framework/api/internal/service/relational/suggestions"
@@ -220,6 +221,13 @@ func MigrateUpWithConfig(db *gorm.DB, cfg *config.Config) error {
 		if err := db.AutoMigrate(entity); err != nil {
 			return err
 		}
+	}
+	// Rules, effects and effector registrations (docs/effectors).
+	if err := db.AutoMigrate(effectorsrel.Models()...); err != nil {
+		return err
+	}
+	if err := effectorsrel.EnsureIndexes(db); err != nil {
+		return err
 	}
 	if err := riskrel.EnsureIndexes(db); err != nil {
 		return err
@@ -1006,6 +1014,9 @@ func migrateSSPProfileIDToJoinTable(db *gorm.DB) error {
 }
 
 func MigrateDown(db *gorm.DB) error {
+	if err := db.Migrator().DropTable(effectorsrel.ModelsReversed()...); err != nil {
+		return err
+	}
 	err := db.Migrator().DropTable(
 		&relational.Location{},
 		&relational.Party{},
