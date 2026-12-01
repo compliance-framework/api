@@ -513,3 +513,95 @@ func (s *EngineSuite) TestNowDependentSubjectsAreRecorded() {
 	s.Require().NoError(s.DB.First(&other, "rule_id = ? AND subject_id = ?", s.rule.ID, failing).Error)
 	s.False(other.NowDependent, "the status-only rule doesn't read now")
 }
+
+func (s *EngineSuite) TestBackfill() {
+	streams := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	for i, id := range streams {
+		status := "not-satisfied"
+		if i == 2 {
+			status = "satisfied"
+		}
+		s.collect(id, "UALICE", status)
+	}
+	s.Require().NoError(s.engine.Backfill(context.Background(), s.rule.ID, nil))
+	s.at(10 * time.Minute)
+	s.tick("slack-user:UALICE")
+	e := s.effect("slack-user:UALICE")
+	s.Equal(effectors.EffectStateActive, e.State)
+
+	hook, _, err := effects.LoadWebhook(context.Background(), s.DB, e.ID, "https://ccf.example")
+	s.Require().NoError(err)
+	doc := hook.Effect
+	s.Equal(int64(1), doc.Generation)
+	want := []string{streams[0].String(), streams[1].String()}
+	s.ElementsMatch(want, doc.Trigger.Changes.Entered)
+	s.Require().Len(doc.Trigger.Subjects, 2)
+	s.Equal("stream UALICE", doc.Trigger.Subjects[0].Title)
+
+	// A backfill of a rule that doesn't exist or isn't enabled does nothing.
+	s.Require().NoError(s.engine.Backfill(context.Background(), uuid.New(), nil))
+}
+
+// A backfill of one action evaluates only that action; the rule's other actions are left
+// as they are.
+func (s *EngineSuite) TestBackfillOfOneAction() {
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", s.rule.ID).Update("for_seconds", 0).Error)
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	channel := "slack-user:UCHANNEL"
+	second := effectors.RuleAction{RuleID: s.rule.ID, AgentID: *s.agent.ID, EffectorAction: "notify-owner", TargetIdentity: &channel, Status: effectors.RuleActionStatusOK}
+	s.Require().NoError(s.DB.Create(&second).Error)
+
+	s.Require().NoError(s.engine.Backfill(context.Background(), s.rule.ID, &second.ID))
+	s.Equal(effectors.EffectStateActive, s.effect(channel).State)
+	var count int64
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("rule_action_id = ?", s.rule.Actions[0].ID).Count(&count).Error)
+	s.Zero(count, "the other action wasn't evaluated")
+
+	// An action that's gone: nothing.
+	gone := uuid.New()
+	s.Require().NoError(s.engine.Backfill(context.Background(), s.rule.ID, &gone))
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Count(&count).Error)
+	s.Equal(int64(1), count)
+}
+
+// The now sweep re-evaluates only subjects whose result depends on now, and leaves rules a
+// backfill is evaluating alone.
+func (s *EngineSuite) TestSweepReevaluatesNowDependentSubjects() {
+	bob := "slack-user:UBOB"
+	stale := effectors.Rule{
+		Name: "stale failing evidence", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState,
+		WhenExpr: `subject.status == "not-satisfied" && now - subject.end > duration("1h")`, Enabled: true,
+		Actions: []effectors.RuleAction{{AgentID: *s.agent.ID, EffectorAction: "notify-owner", TargetIdentity: &bob, Status: effectors.RuleActionStatusOK}},
+	}
+	s.Require().NoError(s.DB.Create(&stale).Error)
+
+	failing, passing := uuid.New(), uuid.New()
+	s.collect(failing, "UALICE", "not-satisfied")
+	s.collect(passing, "UALICE", "satisfied")
+	s.evaluate(failing)
+	s.evaluate(passing)
+
+	// A backfill of the rule is running: the sweep leaves it alone.
+	s.at(2 * time.Hour)
+	res, err := s.engine.Sweep(context.Background(), map[uuid.UUID]struct{}{stale.ID: {}})
+	s.Require().NoError(err)
+	s.Equal(effects.SweepResult{}, res)
+
+	res, err = s.engine.Sweep(context.Background(), nil)
+	s.Require().NoError(err)
+	s.Equal(effects.SweepResult{Rules: 1, Subjects: 1}, res)
+	var match effectors.RuleSubjectMatch
+	s.Require().NoError(s.DB.First(&match, "rule_id = ? AND subject_id = ?", stale.ID, failing).Error)
+	s.True(match.NowDependent, "the match is swept too")
+	s.Zero(s.countRows(&effectors.RuleSubjectWatch{}))
+	s.Equal(effectors.EffectStateActive, s.effect(bob).State)
+
+	// The status-only rule wasn't re-evaluated by the sweep (its effect is still pending).
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State)
+
+	// The swept match stays now-dependent: a later sweep evaluates it again.
+	res, err = s.engine.Sweep(context.Background(), nil)
+	s.Require().NoError(err)
+	s.Equal(effects.SweepResult{Rules: 1, Subjects: 1}, res)
+}
