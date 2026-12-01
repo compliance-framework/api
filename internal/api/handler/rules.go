@@ -520,6 +520,9 @@ func (h *RulesHandler) List(ctx *echo.Context) error {
 		q = q.Where("enabled")
 	case "false":
 		q = q.Where("NOT enabled")
+	case "":
+	default:
+		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("enabled must be true or false, not %q", ctx.QueryParam("enabled"))))
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {

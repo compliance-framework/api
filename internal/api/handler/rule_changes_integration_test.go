@@ -45,6 +45,7 @@ func (suite *RulesApiIntegrationSuite) TestListFiltersByEnabled() {
 	none := suite.do("GET", "/api/rules?enabled=false", nil)
 	suite.Require().NoError(json.Unmarshal(none.Body.Bytes(), &listed))
 	suite.Empty(listed.Data)
+	suite.Equal(400, suite.do("GET", "/api/rules?enabled=yes", nil).Code)
 }
 
 func (suite *RulesApiIntegrationSuite) TestCreateDisabledDoesNotEvaluate() {
