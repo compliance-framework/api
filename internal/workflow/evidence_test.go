@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/relational/workflows"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -35,6 +36,7 @@ func setupEvidenceTestDB(t *testing.T) *gorm.DB {
 		&relational.Evidence{},
 		&relational.EvidenceSubjectReference{},
 		&relational.Labels{},
+		&effectors.DomainEvent{},
 	)
 	require.NoError(t, err)
 
@@ -494,6 +496,38 @@ func TestAddExecutionFailureEvidenceLabelsInstanceStream(t *testing.T) {
 	assert.Equal(t, workflows.WorkflowPolicyValue(*definition.ID), labelMap[workflows.WorkflowEvidencePolicyLabel])
 	assert.Equal(t, workflows.WorkflowEvidencePluginValue, labelMap[workflows.WorkflowEvidencePluginLabel])
 	assert.Equal(t, "execution_failure", labelMap["evidence.type"])
+}
+
+// Evidence the workflow integration writes records the stream's subject-changed domain event
+// (the rule engine's outbox) when enabled, as EvidenceService.Create does; not otherwise.
+func TestWorkflowEvidenceWritesDomainEvents(t *testing.T) {
+	db := setupEvidenceTestDB(t)
+	defer func() {
+		sqlDB, _ := db.DB()
+		_ = sqlDB.Close()
+	}()
+	ctx := context.Background()
+	_, _, execution, _ := createTestWorkflowContext(t, db)
+
+	events := func() []effectors.DomainEvent {
+		var rows []effectors.DomainEvent
+		require.NoError(t, db.Order("id").Find(&rows).Error)
+		return rows
+	}
+
+	off := NewEvidenceIntegration(db, zap.NewNop().Sugar())
+	require.NoError(t, off.AddWorkflowExecutionEvidence(ctx, execution.ID, "started"))
+	assert.Empty(t, events(), "domain events off: nothing recorded")
+
+	on := NewEvidenceIntegration(db, zap.NewNop().Sugar()).WithDomainEvents(true)
+	require.NoError(t, on.AddWorkflowExecutionEvidence(ctx, execution.ID, "started"))
+	stream, err := on.GetOrCreateExecutionStream(ctx, execution.ID)
+	require.NoError(t, err)
+	got := events()
+	require.Len(t, got, 1)
+	assert.Equal(t, effectors.SourceEvidence, got[0].Source)
+	assert.Equal(t, effectors.DomainEventSubjectChanged, got[0].Kind)
+	assert.Equal(t, stream.UUID, got[0].SubjectID)
 }
 
 func TestGenerateStreamUUIDs(t *testing.T) {
