@@ -31,8 +31,9 @@ const (
 )
 
 // LockedKeys are the top-level keys an overlay may never set (D3). They always come from the
-// agent's local config.
-var LockedKeys = []string{"api", "daemon", "remote_config"}
+// agent's local config. effector is locked because it controls a network listener and where
+// deliveries go (docs/effectors/effector-interface.md#remote-configuration).
+var LockedKeys = []string{"api", "daemon", "remote_config", "effector"}
 
 // PluginNamePattern is the name pattern for plugins named in an overlay (R28, O6). Viper
 // lowercases file plugin names, so upper case would silently create a second plugin.
@@ -49,6 +50,9 @@ type Config struct {
 	RemoteConfig  *RemoteConfig      `json:"remote_config,omitempty" mapstructure:"remote_config"`
 	Plugins       map[string]*Plugin `json:"plugins" mapstructure:"plugins"`
 	AgentEvidence *EvidenceConfig    `json:"agent_evidence,omitempty" mapstructure:"agent_evidence"`
+	// Effector is the webhook listener and defaults for effector plugins. Only needed when at
+	// least one effector plugin is enabled. It is a locked key.
+	Effector *Effector `json:"effector,omitempty" mapstructure:"effector"`
 }
 
 // APIConfig is the agent's API connection block. It is a locked key.
@@ -108,9 +112,77 @@ type Plugin struct {
 	Labels          map[string]string   `json:"labels,omitempty" mapstructure:"labels"`
 	PolicyData      map[string]any      `json:"policy_data,omitempty" mapstructure:"policy_data"`
 	PolicyBehavior  map[string][]string `json:"policy_behavior,omitempty" mapstructure:"policy_behavior"`
+
+	// Effector plugin fields (docs/effectors/effector-interface.md#plugin-fields). Type is
+	// "" or "collector" (a collector, the default) or "effector". The overrides below are
+	// only allowed on effector plugins; durations are Go duration strings.
+	Type              string `json:"type,omitempty" mapstructure:"type"`
+	ReconcileInterval string `json:"reconcile_interval,omitempty" mapstructure:"reconcile_interval"`
+	TargetsRefresh    string `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`
+	OnStale           string `json:"on_stale,omitempty" mapstructure:"on_stale"`
+	ApplyTimeout      string `json:"apply_timeout,omitempty" mapstructure:"apply_timeout"`
+	ReconcileTimeout  string `json:"reconcile_timeout,omitempty" mapstructure:"reconcile_timeout"`
+	MaxConcurrency    int    `json:"max_concurrency,omitempty" mapstructure:"max_concurrency"` // 0 = default (4)
+}
+
+// IsEffector reports whether the plugin is an effector plugin.
+func (p *Plugin) IsEffector() bool {
+	return p != nil && p.Type == PluginTypeEffector
 }
 
 // IsEnabled reports whether the plugin runs; a nil Enabled means true.
 func (p *Plugin) IsEnabled() bool {
 	return p != nil && (p.Enabled == nil || *p.Enabled)
+}
+
+// Plugin types (plugins.<p>.type). An empty type is a collector.
+const (
+	PluginTypeCollector = "collector"
+	PluginTypeEffector  = "effector"
+)
+
+// PluginTypes is the plugins.<p>.type vocabulary ("" is also accepted and means collector).
+var PluginTypes = []string{PluginTypeCollector, PluginTypeEffector}
+
+// Effector on_stale values.
+const (
+	OnStaleKeep       = "keep"
+	OnStaleFailOpen   = "fail-open"
+	OnStaleFailClosed = "fail-closed"
+)
+
+// Effector defaults (docs/effectors/effector-interface.md, plugin-runtime.md#timeouts).
+const (
+	DefaultOnStale           = OnStaleKeep
+	DefaultStaleAfter        = 15 * time.Minute
+	DefaultReconcileInterval = 10 * time.Minute
+	DefaultTargetsRefresh    = 15 * time.Minute
+	DefaultApplyTimeout      = 60 * time.Second
+	DefaultReconcileTimeout  = 10 * time.Minute
+	DefaultMaxConcurrency    = 4
+)
+
+// OnStaleValues is the on_stale vocabulary.
+var OnStaleValues = []string{OnStaleKeep, OnStaleFailOpen, OnStaleFailClosed}
+
+// Effector is the top-level effector block: the webhook listener and defaults.
+type Effector struct {
+	Listen     string           `json:"listen,omitempty" mapstructure:"listen"`
+	PublicURL  string           `json:"public_url,omitempty" mapstructure:"public_url"`   // base URL; must equal the one an admin set in the API
+	TLS        *EffectorTLS     `json:"tls,omitempty" mapstructure:"tls"`                 // omit when TLS is terminated in front of the agent
+	StaleAfter string           `json:"stale_after,omitempty" mapstructure:"stale_after"` // default 15m
+	Defaults   EffectorDefaults `json:"defaults,omitzero" mapstructure:"defaults"`
+}
+
+// EffectorTLS is the listener's certificate and key files.
+type EffectorTLS struct {
+	Cert string `json:"cert,omitempty" mapstructure:"cert"`
+	Key  string `json:"key,omitempty" mapstructure:"key"`
+}
+
+// EffectorDefaults apply to every effector plugin and action unless overridden there.
+type EffectorDefaults struct {
+	OnStale           string `json:"on_stale,omitempty" mapstructure:"on_stale"`                     // default keep
+	ReconcileInterval string `json:"reconcile_interval,omitempty" mapstructure:"reconcile_interval"` // default 10m
+	TargetsRefresh    string `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`       // default 15m
 }

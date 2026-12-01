@@ -101,5 +101,6 @@ func Merge(base Config, overlay json.RawMessage) (Config, error) {
 	out.API = b.API
 	out.Daemon = b.Daemon
 	out.RemoteConfig = b.RemoteConfig
+	out.Effector = b.Effector
 	return out, nil
 }
