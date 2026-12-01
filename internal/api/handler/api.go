@@ -10,6 +10,7 @@ import (
 	"github.com/compliance-framework/api/internal/authz"
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service/digest"
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/notification"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	artifactsvc "github.com/compliance-framework/api/internal/service/relational/artifacts"
@@ -45,6 +46,12 @@ type APIServices struct {
 	// nil (e.g. test suites) RegisterHandlers falls back to a builtin-backed PEP, which
 	// reproduces the prior access rules with no behavior change.
 	PEP *middleware.PEP
+	// EffectorSigner signs deliveries and publishes the delivery keys. When nil and
+	// effectors are on, it's loaded from CCF_EFFECTOR_SIGNING_KEY.
+	EffectorSigner *effector.Signer
+	// EffectorJobs enqueues effector verification (the worker service). When nil,
+	// verification isn't enqueued.
+	EffectorJobs effector.Jobs
 }
 
 func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB, config *config.Config, services *APIServices) {
@@ -112,7 +119,15 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	agentCfgSvc := agentcfg.NewService(db, agentcfg.SettingsFromConfig(config), logger)
 	agentGuard := pep.For(authz.ResourceAgent)
 
-	heartbeatHandler := NewHeartbeatHandler(logger, db).WithAgentInstances(agentCfgSvc)
+	effectorSigner := services.EffectorSigner
+	if effectorSigner == nil && config.Effector.Enabled() {
+		effectorSigner, err = effector.LoadSigner(config.Effector)
+		if err != nil {
+			logger.Fatalw("Failed to load the effector signing key", "error", err)
+		}
+	}
+	effectorSvc := effector.NewService(db, config, effectorSigner, services.EffectorJobs, agentCfgSvc, logger)
+	heartbeatHandler := NewHeartbeatHandler(logger, db).WithAgentInstances(agentCfgSvc).WithEffector(effectorSvc)
 	heartbeatGuard := pep.For(authz.ResourceHeartbeat)
 	agentIngestMiddleware := middleware.AgentJWTOrPublicMiddleware(db, config.JWTPublicKey, !config.StrictDisablePublicAgentEndpoints)
 	heartbeatHandler.RegisterCreate(server.API().Group("/agent/heartbeat"), agentIngestMiddleware, heartbeatGuard.Do(authz.ActionIngest))
@@ -277,6 +292,12 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	// StrictDisablePublicAgentEndpoints) and agent:sync.
 	agentConfigSyncHandler := NewAgentConfigSyncHandler(logger, agentCfgSvc)
 	agentConfigSyncHandler.Register(
+		server.API().Group("/agent"),
+		middleware.AgentJWTMiddleware(db, config.JWTPublicKey),
+		agentGuard.Do(authz.ActionSync),
+	)
+	// Agent-facing effector routes: agent JWT only (strict) and agent:sync, like config sync.
+	NewEffectorAgentHandler(logger, effectorSvc).Register(
 		server.API().Group("/agent"),
 		middleware.AgentJWTMiddleware(db, config.JWTPublicKey),
 		agentGuard.Do(authz.ActionSync),

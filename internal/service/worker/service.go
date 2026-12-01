@@ -58,6 +58,9 @@ type Service struct {
 	// evidenceBatchWorker processes evidence batch chunks once the API registers its
 	// processor (SetEvidenceBatchProcessor). Nil when the worker service is disabled.
 	evidenceBatchWorker *EvidenceBatchWorker
+
+	// effectorRT is the effector rule engine. Nil unless effectors are on.
+	effectorRT *effectorRuntime
 }
 
 type riverClientProxy struct {
@@ -404,6 +407,7 @@ func NewServiceWithDigest(
 
 		workflowExecutor:    executor,
 		evidenceBatchWorker: evidenceBatchWorker,
+		effectorRT:          effectorRT,
 	}
 
 	// Wire the service itself into the notification enqueuer proxy now that it is fully constructed.

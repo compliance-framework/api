@@ -72,6 +72,9 @@ func capsReport(fill string, over int) agentconfig.Report {
 		e := strings.Repeat(fill, (maxReportRemoteEntryBytes-2)/perFill)
 		rc.TrustedSources = append(rc.TrustedSources, e)
 		rc.OverridableConfigFlags = append(rc.OverridableConfigFlags, e)
+		if len(rc.OverridableActionConfigFlags) < maxReportRemoteActionListEntries {
+			rc.OverridableActionConfigFlags = append(rc.OverridableActionConfigFlags, e)
+		}
 	}
 	r.RemoteConfig = rc
 	return r
