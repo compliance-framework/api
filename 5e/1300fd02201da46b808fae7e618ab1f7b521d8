@@ -1,0 +1,2 @@
+lisa-design:
+- pkg/effector/params is split across PRs 5 and 6. Parse checks each default against its field, so the private (*Schema).validate and FieldError land with the schema (PR 5); the public Validate, locks, defaults and merge land in PR 6. FieldError moved from schema.go to validate.go (PoC had it in schema.go); no behaviour change.
