@@ -1,0 +1,2 @@
+lisa-addressed:
+- CI golangci-lint (shared config, unconvert) on #599: jsonutil.go Action.clone converted a.Config to map[string]any needlessly -> removed; branches above rebased.
