@@ -327,7 +327,7 @@ content-type: application/json
       "links": [{ "rel": "settings", "href": "https://github.com/acme/repo-1/settings/branches", "title": "Branch protection" }],
       "refs": { "changed-fields": ["required-reviews"] }
     },
-    "links": { "ui": "https://ccf.acme/rules/rul_19a2/effects/eff_7f3c" }
+    "links": { "ui": "https://ccf.acme/admin/rules/rul_19a2/effects/eff_7f3c" }
   }
 }
 ```

@@ -410,12 +410,12 @@ service Effector {
   rpc ValidateAction(ValidateActionRequest) returns (ValidateActionResponse);
 
   // Make the provider reflect an active (or occurred) effect. The request carries the effect
-  // document (transition, last applied status and refs) and the action's config.
-  // Idempotent per generation.
-  rpc Apply(ApplyRequest) returns (ApplyResponse);
+  // document (transition, last applied status and refs), the action's config, its on_clear
+  // and the merged params (messages in plugin-runtime.md). Idempotent per generation.
+  rpc Apply(EffectRequest) returns (Result);
 
-  // Revert or resolve an inactive effect, following the action's on_clear. Idempotent.
-  rpc Clear(ClearRequest) returns (ClearResponse);
+  // Revert or resolve an inactive effect, following the request's on_clear. Idempotent.
+  rpc Clear(EffectRequest) returns (Result);
 
   // Converge on all of this plugin's effects. Called after a fetch and every reconcile_interval.
   rpc Reconcile(ReconcileRequest) returns (ReconcileResponse);
