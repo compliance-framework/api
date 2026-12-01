@@ -2,3 +2,6 @@ lisa-design:
 - Stack 2 split of the plan's PR 12/13: PR 12 has the CEL environment, the subject document types and the source description; the database builder of subject documents moves to PR 13 with evaluation, so PR 12 stays under 1000 lines.
 - Compiled programs are cached by (kind, text), not (rule ID, updated_at) as the LLD says: the same text compiles the same, and the cache needs no invalidation. The cache is bounded (1024) and starts over when full.
 - sources.go keeps describing the evidence source for the future GET /api/rules/sources route (stack 3); comments avoid naming routes that don't exist yet.
+
+lisa-selfreview:
+PR 12 self-review pass 1: ccf-review packs core,go,repo/api. Finding (CORE-TEST-001, fixed before commit): cache bound and unknown expression kind were untested; added TestCompileUnknownKindAndCacheBound. No other findings.
