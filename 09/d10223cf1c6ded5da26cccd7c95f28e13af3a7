@@ -1,0 +1,3 @@
+lisa-design:
+- Docs are ported verbatim from the PoC branch effectors-phase1 (prose unchanged). The README "Documents" index lists only the docs present in each PR; PRs 2 and 3 add their rows. Inline prose links to docs added later in the stack (wire-interface, effector-interface, action-parameters, operations) resolve once the stack merges in order.
+- "Status: draft for discussion. Nothing here is implemented." is kept: it is true when this PR merges.
