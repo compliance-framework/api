@@ -1,0 +1,2 @@
+lisa-selfreview:
+- pass 1 (agentconfig actions, 8a): finding CORE-VERIFY-001 swag diff (RemoteConfig is in the swagger docs; the new overridable_action_config_flags field changed docs/) -> fixed by committing the regenerated docs. Finding CORE-DOC-001 agent-remote-config.md lacked the action rows and the new remote_config setting -> added. Otherwise approve.
