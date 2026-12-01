@@ -1,0 +1,21 @@
+lisa-addressed:
+---
+Comment (docs/effectors/README.md:77):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+Design principle 4 ends with "Rules pick an action and a target, nothing more." The action parameters design added later in this stack (`action-parameters.md`, #593) lets a rule action also set `params` within the plugin's schema, minus what the operator locks, and that is implemented in `pkg/effector/params` (#596, #597). The principle as written now contradicts the design.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Reword the principle so it keeps the operator's last word but includes parameters, e.g. "Rules pick an action, a target and, within what the plugin declares and the operator leaves unlocked, its parameters."
+
+<sub>ccf-review · f9ee1e800ad4 · rules@a2047481e6e9</sub>
+---
+Comment (docs/effectors/user-interface.md:724):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+Decision 3 reads "Per-rule parameters. None. Two rules that need different behaviour use two effector actions." The action parameters design (#593, `action-parameters.md`) replaced this decision, and the Actions table earlier in this same document already has a `params` row. A reader of the Decisions list gets the opposite answer.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Rewrite decision 3 to point at action parameters: rules set `params` within the plugin's schema; operators lock or default them per action (see action-parameters.md).
+
+<sub>ccf-review · 1e73a90ae56b · rules@a2047481e6e9</sub>
