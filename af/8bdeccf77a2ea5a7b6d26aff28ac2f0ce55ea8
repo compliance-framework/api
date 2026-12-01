@@ -1,0 +1,3 @@
+lisa-design:
+- Plan PR 22 (rules and rule actions) is split three ways to stay under 1000 counted lines without a size exception: 22b create and read (with all the validation, authz and the lifecycle accessor), 22c listing, changes and the rule action routes, 23 the rule editor's routes (sources, preview, effector actions).
+- New authz resource rule (read, create, update, delete); read also covers effects, previews and the effector action listing. Saving or changing a rule also needs type-level read on its source's resource (checked in the handler, fail closed).
