@@ -41534,13 +41534,12 @@ const docTemplate = `{
             ],
             "properties": {
                 "badge": {
-                    "description": "Badge changes the filter's public badge (docs/filter-badges.md) and needs the\nfilter:publish permission unless it leaves the settings unchanged. Omitted keeps the\ncurrent settings (POST: unpublished defaults); null resets them to the defaults.",
+                    "description": "Badge changes the filter's public badge (docs/filter-badges.md) and needs the\nfilter:publish permission unless it leaves the settings unchanged. Omitted keeps the\ncurrent settings (POST: unpublished defaults); a supplied object replaces them.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handler.filterBadgeRequest"
                         }
-                    ],
-                    "x-nullable": true
+                    ]
                 },
                 "components": {
                     "type": "array",
@@ -41818,9 +41817,8 @@ const docTemplate = `{
                     "example": "compliance"
                 },
                 "slug": {
-                    "description": "Slug is the public identifier: lowercase letters, digits and single hyphens, at\nmost 63 characters, unique across filters. null clears it and unpublishes.",
+                    "description": "Slug is the public identifier: lowercase letters, digits and single hyphens, at\nmost 63 characters, unique across filters.",
                     "type": "string",
-                    "x-nullable": true,
                     "example": "payments-production"
                 }
             }

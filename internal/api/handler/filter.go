@@ -249,7 +249,7 @@ func (h *FilterHandler) Create(ctx *echo.Context) error {
 		)
 	}
 
-	badgeSettings, err := resolveFilterBadge(relational.DefaultFilterBadge(), req.Badge, req.badgeSet)
+	badgeSettings, err := resolveFilterBadge(relational.DefaultFilterBadge(), req.Badge)
 	if err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
 	}
@@ -261,7 +261,7 @@ func (h *FilterHandler) Create(ctx *echo.Context) error {
 
 	filter := relational.Filter{
 		Name:   req.Name,
-		SSPID:  req.SSPID,
+		SSPID:  req.sspID(),
 		Filter: datatypes.NewJSONType(req.Filter),
 		Origin: relational.FilterOriginManual,
 		Badge:  badgeSettings,
@@ -364,7 +364,7 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 	// conflict leaves nothing changed.
 	var filter relational.Filter
 	update := func(tx *gorm.DB) error {
-		seenSSP, err := lockFilterScopes(tx, id, req.SSPID)
+		seenSSP, err := lockFilterScopes(tx, id, req.sspID())
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return &filterHTTPError{status: http.StatusNotFound, err: err}
@@ -388,7 +388,7 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 
 		filter.Name = req.Name
 		// PUT is full replacement: omitted or null sspId intentionally clears the SSP binding.
-		filter.SSPID = req.SSPID
+		filter.SSPID = req.sspID()
 		// followSspScope: true follows (filter is the new base), false stops following and
 		// keeps the current effective filter, omitted keeps the filter's current state.
 		following := filter.ScopeBase != nil
@@ -485,7 +485,7 @@ func (h *FilterHandler) Update(ctx *echo.Context) error {
 			}
 		}
 
-		badgeSettings, err := resolveFilterBadge(currentBadge, req.Badge, req.badgeSet)
+		badgeSettings, err := resolveFilterBadge(currentBadge, req.Badge)
 		if err != nil {
 			return badRequest(err)
 		}

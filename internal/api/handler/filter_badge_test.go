@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +18,7 @@ func resolveBody(t *testing.T, current relational.FilterBadge, body string) (rel
 	t.Helper()
 	var req createFilterRequest
 	require.NoError(t, json.Unmarshal([]byte(body), &req))
-	return resolveFilterBadge(current, req.Badge, req.badgeSet)
+	return resolveFilterBadge(current, req.Badge)
 }
 
 func TestResolveFilterBadge(t *testing.T) {
@@ -32,14 +33,13 @@ func TestResolveFilterBadge(t *testing.T) {
 		wantErr bool
 	}{
 		{"omitted keeps settings", published, `{}`, published, false},
-		{"null resets to defaults", published, `{"badge":null}`, relational.DefaultFilterBadge(), false},
-		{"empty object keeps settings", published, `{"badge":{}}`, published, false},
-		{"disable keeps slug", published, `{"badge":{"enabled":false}}`, unpublished, false},
-		{"slug null clears and unpublishes, keeps label", published, `{"badge":{"slug":null}}`, relational.FilterBadge{Label: "payments"}, false},
+		{"empty object replaces settings with defaults", published, `{"badge":{}}`, relational.DefaultFilterBadge(), false},
+		{"disable without slug clears it", published, `{"badge":{"enabled":false}}`, relational.DefaultFilterBadge(), false},
+		{"explicit slug keeps reservation", published, `{"badge":{"enabled":false,"slug":"payments","label":"payments"}}`, unpublished, false},
+		{"label replaces other fields", published, `{"badge":{"label":"new"}}`, relational.FilterBadge{Label: "new"}, false},
 		{"enable with slug", relational.DefaultFilterBadge(), `{"badge":{"enabled":true,"slug":"a-1"}}`, relational.FilterBadge{Enabled: true, Label: "compliance", Slug: strPtr("a-1")}, false},
 		{"label trimmed", relational.DefaultFilterBadge(), `{"badge":{"label":"  ok  "}}`, relational.FilterBadge{Label: "ok"}, false},
 		{"enable without slug", relational.DefaultFilterBadge(), `{"badge":{"enabled":true}}`, relational.FilterBadge{}, true},
-		{"enable with null slug", published, `{"badge":{"enabled":true,"slug":null}}`, relational.FilterBadge{}, true},
 		{"empty slug", relational.DefaultFilterBadge(), `{"badge":{"slug":""}}`, relational.FilterBadge{}, true},
 		{"uppercase slug not lowercased", relational.DefaultFilterBadge(), `{"badge":{"slug":"Payments"}}`, relational.FilterBadge{}, true},
 		{"double hyphen", relational.DefaultFilterBadge(), `{"badge":{"slug":"a--b"}}`, relational.FilterBadge{}, true},
@@ -71,12 +71,28 @@ func TestFilterBadgeRequestRejectsMalformed(t *testing.T) {
 	for _, body := range []string{
 		`{"badge":[]}`,
 		`{"badge":"x"}`,
-		`{"badge":{"enabled":null}}`,
 		`{"badge":{"enabled":"yes"}}`,
-		`{"badge":{"label":null}}`,
 		`{"badge":{"slug":1}}`,
 	} {
 		var req createFilterRequest
 		assert.Errorf(t, json.Unmarshal([]byte(body), &req), "body %s", body)
+	}
+}
+
+func TestFilterRequestSSPIDSpelling(t *testing.T) {
+	camel := uuid.New()
+	kebab := uuid.New()
+	for _, tc := range []struct {
+		body string
+		want *uuid.UUID
+	}{
+		{`{}`, nil},
+		{`{"sspId":"` + camel.String() + `"}`, &camel},
+		{`{"ssp-id":"` + kebab.String() + `"}`, &kebab},
+		{`{"sspId":"` + camel.String() + `","ssp-id":"` + kebab.String() + `"}`, &camel},
+	} {
+		var req createFilterRequest
+		require.NoError(t, json.Unmarshal([]byte(tc.body), &req))
+		assert.Equal(t, tc.want, req.sspID())
 	}
 }

@@ -88,14 +88,12 @@ Add a database check that an enabled badge has a non-null slug.
 - `POST /api/filters` without `badge` creates an unpublished filter.
 - `PUT /api/filters/:id` without `badge` preserves all existing badge settings,
   so older clients do not accidentally publish or unpublish.
-- Within a supplied `badge` object, omitted fields retain their current values
-  on update and use their defaults on creation.
-- An explicit `badge: null` resets settings to disabled, label `compliance`,
-  and no slug. An explicit `slug: null` disables publication while retaining
-  the label. Reject `enabled: true` combined with `slug: null`.
-- `enabled: false` alone disables publication but retains the slug reservation
-  and label. Re-enabling the same retained slug intentionally restores its
-  existing embeds.
+- A supplied `badge` object replaces all badge settings. Missing fields take
+  their defaults on both POST and PUT: `enabled` is false, `label` is
+  `compliance`, and `slug` is absent. An empty object resets to those defaults.
+- `enabled: false` unpublishes. Include `slug` in the replacement object to
+  keep its reservation; omitting it releases the slug. Re-enabling a reserved
+  slug intentionally restores its existing embeds.
 - A new slug can be reserved while disabled, allowing preview and review before
   publication. Never enable implicitly just because a slug is present.
 - Settings, any affected filter fields, and slug reservations are committed
@@ -117,8 +115,8 @@ redirects an existing embed to its replacement.
 
 A slug is reserved only while a filter holds it, published or not. Changing or
 clearing the slug, or deleting its filter, frees it; a later claim by any filter
-is allowed. Disabling without clearing retains the slug. The partial unique
-index on `filters.badge_slug` protects these reservations; no tombstone table
+is allowed. Disabling with the slug explicitly included retains it. The partial
+unique index on `filters.badge_slug` protects these reservations; no tombstone table
 is needed.
 
 Revocation removes the current mapping, not the URL forever. If a freed slug is

@@ -72,20 +72,12 @@ func validBadgeSlug(slug string) bool {
 	return len(slug) <= maxBadgeSlugLen && badgeSlugPattern.MatchString(slug)
 }
 
-// resolveFilterBadge applies a request's badge settings to the current ones. set reports
-// whether the body had a badge key at all; a nil req with set means badge: null.
-func resolveFilterBadge(current relational.FilterBadge, req *filterBadgeRequest, set bool) (relational.FilterBadge, error) {
-	if !set {
+// resolveFilterBadge preserves settings when omitted and replaces them when supplied.
+func resolveFilterBadge(current relational.FilterBadge, req *filterBadgeRequest) (relational.FilterBadge, error) {
+	if req == nil {
 		return current, nil
 	}
-	if req == nil {
-		return relational.DefaultFilterBadge(), nil
-	}
-	next := current
-	if current.Slug != nil {
-		slug := *current.Slug
-		next.Slug = &slug
-	}
+	next := relational.DefaultFilterBadge()
 	if req.Label != nil {
 		label, err := normalizeBadgeLabel(*req.Label)
 		if err != nil {
@@ -93,23 +85,14 @@ func resolveFilterBadge(current relational.FilterBadge, req *filterBadgeRequest,
 		}
 		next.Label = label
 	}
-	if req.slugSet {
-		if req.Slug == nil {
-			// Clearing the slug unpublishes; only an explicit enabled: true below can
-			// contradict that, and is rejected.
-			next.Slug = nil
-			next.Enabled = false
-		} else {
-			if !validBadgeSlug(*req.Slug) {
-				return current, errBadgeSlugFormat
-			}
-			slug := *req.Slug
-			next.Slug = &slug
+	if req.Slug != nil {
+		if !validBadgeSlug(*req.Slug) {
+			return current, errBadgeSlugFormat
 		}
+		slug := *req.Slug
+		next.Slug = &slug
 	}
-	if req.Enabled != nil {
-		next.Enabled = *req.Enabled
-	}
+	next.Enabled = req.Enabled
 	if next.Enabled && next.Slug == nil {
 		return current, errBadgeNeedsSlug
 	}

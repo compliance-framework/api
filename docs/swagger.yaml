@@ -3311,8 +3311,7 @@ definitions:
         description: |-
           Badge changes the filter's public badge (docs/filter-badges.md) and needs the
           filter:publish permission unless it leaves the settings unchanged. Omitted keeps the
-          current settings (POST: unpublished defaults); null resets them to the defaults.
-        x-nullable: true
+          current settings (POST: unpublished defaults); a supplied object replaces them.
       components:
         items:
           type: string
@@ -3516,10 +3515,9 @@ definitions:
       slug:
         description: |-
           Slug is the public identifier: lowercase letters, digits and single hyphens, at
-          most 63 characters, unique across filters. null clears it and unpublishes.
+          most 63 characters, unique across filters.
         example: payments-production
         type: string
-        x-nullable: true
     type: object
   handler.filteredSearchRequest:
     properties:

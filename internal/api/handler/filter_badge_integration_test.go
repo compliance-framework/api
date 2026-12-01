@@ -235,8 +235,8 @@ func (s *FilterBadgeIntegrationSuite) TestDefaultsAndOlderClients() {
 	s.Equal(pub.Badge, s.stored(*pub.ID).Badge)
 	s.assertBadge(s.public(s.builtin, "pub.svg"), "payments", "no evidence", "public, no-cache, max-age=0, must-revalidate")
 
-	// badge: null resets everything.
-	rec = s.do(s.builtin, http.MethodPut, path, s.admin, filterBody("renamed", "aws", map[string]any{"badge": nil}))
+	// An empty badge object replaces the settings with defaults.
+	rec = s.do(s.builtin, http.MethodPut, path, s.admin, filterBody("renamed", "aws", map[string]any{"badge": map[string]any{}}))
 	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
 	s.Equal(relational.DefaultFilterBadge(), s.stored(*pub.ID).Badge)
 	s.assertPublicNotFound("pub.svg")
@@ -245,7 +245,6 @@ func (s *FilterBadgeIntegrationSuite) TestDefaultsAndOlderClients() {
 func (s *FilterBadgeIntegrationSuite) TestInvalidSettingsRejected() {
 	for _, badge := range []any{
 		map[string]any{"enabled": true},
-		map[string]any{"enabled": true, "slug": nil},
 		map[string]any{"slug": ""},
 		map[string]any{"slug": "Upper"},
 		map[string]any{"slug": "a_b"},
@@ -288,9 +287,9 @@ func (s *FilterBadgeIntegrationSuite) TestSlugReservationAndRollback() {
 	s.Len(kept.Controls, 1)
 	s.Nil(kept.Badge.Slug)
 
-	// A disabled filter keeps its slug reserved.
+	// A disabled filter keeps its slug reserved when the replacement includes it.
 	aPath := "/api/filters/" + a.ID.String()
-	rec = s.do(s.builtin, http.MethodPut, aPath, s.admin, filterBody("a", "aws", map[string]any{"badge": map[string]any{"enabled": false}}))
+	rec = s.do(s.builtin, http.MethodPut, aPath, s.admin, filterBody("a", "aws", map[string]any{"badge": map[string]any{"enabled": false, "slug": "shared"}}))
 	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
 	s.assertPublicNotFound("shared.svg")
 	rec = s.do(s.builtin, http.MethodPut, bPath, s.admin, filterBody("b", "aws", map[string]any{"badge": published("shared")}))
@@ -305,8 +304,8 @@ func (s *FilterBadgeIntegrationSuite) TestSlugReservationAndRollback() {
 	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
 	s.assertPublic(s.builtin, "shared", "no evidence")
 
-	// Clearing a slug, or deleting its filter, frees it too.
-	rec = s.do(s.builtin, http.MethodPut, bPath, s.admin, filterBody("b", "aws", map[string]any{"badge": map[string]any{"slug": nil}}))
+	// Omitting the slug from a replacement, or deleting its filter, frees it.
+	rec = s.do(s.builtin, http.MethodPut, bPath, s.admin, filterBody("b", "aws", map[string]any{"badge": map[string]any{"enabled": false}}))
 	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
 	s.assertPublicNotFound("shared.svg")
 	s.Require().Equal(http.StatusNoContent, s.do(s.builtin, http.MethodDelete, aPath, s.admin, nil).Code)
