@@ -74,8 +74,8 @@ flowchart TB
 3. **Credentials stay with the customer.** The API never holds Slack, GitHub or AWS
    credentials for effects.
 4. **The operator has the last word.** An effector only runs the effector actions its
-   operator defined, with the config they wrote. Rules pick an action and a target, nothing
-   more.
+   operator defined, with the config they wrote. Rules pick an action, a target and, within
+   what the plugin declares and the operator leaves unlocked, its parameters.
 5. **Effectors are agents.** An effector is the agent with effector plugins: identity,
    keys, heartbeats, remote configuration and the plugin model come from the agent.
 6. **One rule action, one effector.** Each rule action names the effector that receives its

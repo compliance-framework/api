@@ -721,8 +721,8 @@ Questions raised while writing this document, and how they were answered.
    if needed. Subject templates aren't required to declare identities.
 2. **Writing CEL.** Start with an expression editor with completion from
    `GET /api/rules/sources`, and experiment from there. No condition forms for now.
-3. **Per-rule parameters.** None. Two rules that need different behaviour use two effector
-   actions.
+3. **Per-rule parameters.** Rules set `params` within the plugin's schema; operators lock
+   or default them per effector action (see [action parameters](action-parameters.md)).
 4. **Agent references.** Rules store the agent's ID, because agent names aren't unique in
    the code. That makes the earlier "renaming is forbidden" rule unnecessary: renaming no
    longer affects rules. Deleting an agent warns, then deletes every rule that uses it.
