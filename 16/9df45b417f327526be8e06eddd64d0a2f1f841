@@ -1,0 +1,2 @@
+lisa-selfreview:
+- pass 1 (models): finding CORE-TEST-001 (must-fix) the params helpers (DecodeParams, EncodeParams, Locked, Schema) and Models/ModelsReversed had no tests -> added models_test.go. Deferred (should-fix, CORE-ERR-001): EffectorAction.Locked() ignores a decode error of the stored locked list (PoC behaviour; the column is written by the API from a validated registration). Kept as ported.
