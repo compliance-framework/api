@@ -257,6 +257,7 @@ func (suite *RulesApiIntegrationSuite) TestCreateAndGet() {
 }
 
 func (suite *RulesApiIntegrationSuite) TestValidation() {
+	// The target checks themselves (grammar, allowlist) are covered by rules.TestCheckTarget.
 	cases := []struct {
 		name  string
 		edit  func(r map[string]any)
@@ -281,8 +282,6 @@ func (suite *RulesApiIntegrationSuite) TestValidation() {
 		}, "actions[1].effector.action", "only registered event rules"},
 		{"identity format", func(r map[string]any) { ruleAction(r, 1)["target"] = map[string]any{"identity": "slack-user:alice"} }, "actions[1].target.identity", "must match U[A-Z0-9]+ (Slack user ID)"},
 		{"identity scheme", func(r map[string]any) { ruleAction(r, 1)["target"] = map[string]any{"identity": "github-repo:x"} }, "actions[1].target.identity", "isn't one of the schemes"},
-		{"identity excluded", func(r map[string]any) { ruleAction(r, 1)["target"] = map[string]any{"identity": "slack-user:UBOT"} }, "actions[1].target.identity", "isn't allowed"},
-		{"identity grammar", func(r map[string]any) { ruleAction(r, 1)["target"] = map[string]any{"identity": "no-colon"} }, "actions[1].target.identity", "missing ':'"},
 		{"both targets", func(r map[string]any) {
 			ruleAction(r, 1)["target"] = map[string]any{"identity": "slack-channel:#platform", "expr": `"x"`}
 		}, "actions[1].target", "not both"},
