@@ -1,0 +1,3 @@
+lisa-design:
+- The preview route uses rules.Preview (#607) instead of the PoC's inline evaluation loop; the response shape is the PoC's. A previewed effect document also carries the action's max-repeats.
+- GET /api/effector-actions shows a stored lock list that doesn't decode as ["*"], as the rule-save check treats it (review thread on #602), and logs it.
