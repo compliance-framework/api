@@ -231,6 +231,19 @@ type Action struct {
 	TargetsRefresh string         `json:"targets_refresh,omitempty" mapstructure:"targets_refresh"`
 	PublishTargets bool           `json:"publish_targets,omitempty" mapstructure:"publish_targets"`
 	Config         map[string]any `json:"config,omitempty" mapstructure:"config"`
+	// Params is the operator's control over the rule parameters the plugin declares for the
+	// action's effect (docs/effectors/action-parameters.md#operator-controls).
+	Params *ActionParams `json:"params,omitempty" mapstructure:"params"`
+}
+
+// ActionParams is plugins.<p>.actions.<a>.params: defaults over the plugin schema's, and the
+// parameters rules can't set, by dotted path (on.repeated.text) or "*" for every parameter.
+// Only the agent knows the plugin's schema, so it checks both against it; this package checks
+// their shape. Parameter names are kept as written (lowercase snake_case by plugin
+// convention, since viper lowercases keys read from the config file).
+type ActionParams struct {
+	Defaults map[string]any `json:"defaults,omitempty" mapstructure:"defaults"`
+	Locked   []string       `json:"locked,omitempty" mapstructure:"locked"`
 }
 
 // ActionTargets is an action's target allowlist: patterns in the grammar of

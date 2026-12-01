@@ -37,7 +37,8 @@ import (
 //	O12 effector plugin fields: type in {"", collector, effector}; action names match
 //	    ActionNamePattern; effect a slug; target patterns parse (pkg/effector/targets);
 //	    rule_kinds, on_clear and on_stale in their vocabularies; durations positive;
-//	    publish_targets bool; config an object; max_concurrency an integer >= 0
+//	    publish_targets bool; config an object; params an object of defaults (an object)
+//	    and locked ("*" or dotted paths, no duplicates); max_concurrency an integer >= 0
 //	O10 no string value equals MaskedValue
 //	O11 no key or string value contains a NUL character (Postgres cannot store it)
 func ValidateOverlay(overlay json.RawMessage) error {

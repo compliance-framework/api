@@ -45,7 +45,8 @@ const effectorExampleJSON = `{
           "targets": {"include": ["slack-channel:#platform", "slack-channel:#platform-*"], "exclude": ["slack-channel:#platform-exec"]},
           "on_clear": "resolve",
           "publish_targets": true,
-          "config": {"template": "short", "max_lines": 12345678901234567890}
+          "config": {"template": "short", "max_lines": 12345678901234567890},
+          "params": {"defaults": {"layout": "short", "max-subjects": 3}, "locked": ["layout", "on.repeated.text"]}
         },
         "notify-person": {
           "description": "Detailed direct message",
@@ -203,6 +204,15 @@ func TestEffectorValidate(t *testing.T) {
 		{"forbidden env in action config", func(c *Config) {
 			setAction(c, "slack", "notify-person", func(a *Action) { a.Config["nested"] = map[string]any{"k": "${env:CCF_API_AUTH_CLIENT_SECRET}"} })
 		}, "/plugins/slack/actions/notify-person/config/nested/k", FieldCodeForbiddenEnv},
+		{"bad locked param", func(c *Config) {
+			setAction(c, "slack", "notify-platform", func(a *Action) { a.Params.Locked = []string{"layout", "on..text"} })
+		}, "/plugins/slack/actions/notify-platform/params/locked/1", FieldCodeInvalidValue},
+		{"duplicate locked param", func(c *Config) {
+			setAction(c, "slack", "notify-platform", func(a *Action) { a.Params.Locked = []string{"layout", "layout"} })
+		}, "/plugins/slack/actions/notify-platform/params/locked/1", FieldCodeInvalidValue},
+		{"env in params defaults", func(c *Config) {
+			setAction(c, "slack", "notify-platform", func(a *Action) { a.Params.Defaults["layout"] = "${env:LAYOUT}" })
+		}, "/plugins/slack/actions/notify-platform/params/defaults/layout", FieldCodeEnvLocation},
 		{"missing effector block", func(c *Config) { c.Effector = nil }, "/effector", FieldCodeRequired},
 		{"not a daemon", func(c *Config) { c.Daemon = false }, "/daemon", FieldCodeInvalidValue},
 		{"missing listen", func(c *Config) { c.Effector.Listen = "" }, "/effector/listen", FieldCodeRequired},
@@ -258,6 +268,9 @@ func TestEffectorValidateOverlay(t *testing.T) {
 		`{"plugins": {"slack": {"type": "effector", "reconcile_interval": "5m", "targets_refresh": "1h", "on_stale": "fail-closed", "apply_timeout": "30s", "reconcile_timeout": "5m", "max_concurrency": 2}}}`,
 		`{"plugins": {"slack": {"actions": {"notify-person": {"description": "d", "effect": "notify", "targets": {"include": ["slack-user:*"], "exclude": null}, "rule_kinds": ["state"], "on_clear": "none", "on_stale": "keep", "targets_refresh": "5m", "publish_targets": false, "config": {"template": "${env:TPL}", "nested": {"list": ["${env:A}"]}}}}}}}`,
 		`{"plugins": {"slack": {"actions": {"notify-person": null}}}}`,
+		`{"plugins": {"slack": {"actions": {"notify-person": {"params": {"defaults": {"layout": "short", "on": {"repeated": {"text": "t"}}}, "locked": ["*", "on.repeated.text"]}}}}}}`,
+		`{"plugins": {"slack": {"actions": {"notify-person": {"params": {"defaults": null, "locked": null}}}}}}`,
+		`{"plugins": {"slack": {"actions": {"notify-person": {"params": null}}}}}`,
 		`{"plugins": {"slack": {"type": null, "actions": null, "max_concurrency": null}}}`,
 	}
 	for _, o := range ok {
@@ -290,7 +303,13 @@ func TestEffectorValidateOverlay(t *testing.T) {
 		{`{"plugins": {"slack": {"actions": {"a": {"description": "${env:X}"}}}}}`, "/plugins/slack/actions/a/description", FieldCodeEnvLocation},
 		{`{"plugins": {"slack": {"actions": {"a": {"config": {"k": ["${env:CCF_API_AUTH_CLIENT_ID}"]}}}}}}`, "/plugins/slack/actions/a/config/k/0", FieldCodeForbiddenEnv},
 		{`{"plugins": {"slack": {"actions": {"a": {"config": {"k": "••••"}}}}}}`, "/plugins/slack/actions/a/config/k", FieldCodeMaskedValue},
-		{`{"plugins": {"slack": {"actions": {"a": {"params": {}}}}}}`, "/plugins/slack/actions/a/params", FieldCodeUnknownField},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": "x"}}}}}`, "/plugins/slack/actions/a/params", FieldCodeInvalidType},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": {"lock": []}}}}}}`, "/plugins/slack/actions/a/params/lock", FieldCodeUnknownField},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": {"defaults": []}}}}}}`, "/plugins/slack/actions/a/params/defaults", FieldCodeInvalidType},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": {"locked": "*"}}}}}}`, "/plugins/slack/actions/a/params/locked", FieldCodeInvalidType},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": {"locked": ["a.", "b"]}}}}}}`, "/plugins/slack/actions/a/params/locked/0", FieldCodeInvalidValue},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": {"locked": ["b", "b"]}}}}}}`, "/plugins/slack/actions/a/params/locked/1", FieldCodeInvalidValue},
+		{`{"plugins": {"slack": {"actions": {"a": {"params": {"defaults": {"text": "${env:X}"}}}}}}}`, "/plugins/slack/actions/a/params/defaults/text", FieldCodeEnvLocation},
 	}
 	for _, tt := range bad {
 		t.Run(tt.overlay, func(t *testing.T) {
@@ -579,4 +598,74 @@ func TestEffectorResolveEnv(t *testing.T) {
 	_, err = ResolveEnv(c, lookup)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrEnvForbidden))
+}
+
+func TestEffectorActionParams(t *testing.T) {
+	c := effectorExample(t)
+	p := c.Plugins["slack"].Actions["notify-platform"].Params
+	require.NotNil(t, p)
+	assert.Equal(t, "short", p.Defaults["layout"])
+	// Free-form defaults keep exact numbers.
+	assert.Equal(t, json.Number("3"), p.Defaults["max-subjects"])
+	assert.Equal(t, []string{"layout", "on.repeated.text"}, p.Locked)
+	assert.Nil(t, c.Plugins["slack"].Actions["notify-person"].Params)
+
+	// The clone is deep.
+	cp := c.clone()
+	cp.Plugins["slack"].Actions["notify-platform"].Params.Defaults["layout"] = "detailed"
+	cp.Plugins["slack"].Actions["notify-platform"].Params.Locked[0] = "*"
+	assert.Equal(t, "short", p.Defaults["layout"])
+	assert.Equal(t, "layout", p.Locked[0])
+
+	// Params are rule-facing (registered with the API): Redact keeps them.
+	r := Redact(c)
+	assert.Equal(t, p, r.Plugins["slack"].Actions["notify-platform"].Params)
+
+	// Mis-cased keys are dropped.
+	c, err := DecodeConfig([]byte(`{"plugins": {"p": {"source": "s", "type": "effector", "actions": {"a": {"Params": {"locked": ["x"]}, "params": {"Locked": ["y"], "defaults": {"K": 1}}}}}}}`))
+	require.NoError(t, err)
+	a := c.Plugins["p"].Actions["a"]
+	require.NotNil(t, a.Params)
+	assert.Empty(t, a.Params.Locked)
+	assert.Equal(t, map[string]any{"K": json.Number("1")}, a.Params.Defaults, "parameter names are kept as written")
+}
+
+func TestClassifyEffectorActionParams(t *testing.T) {
+	const np = "/plugins/slack/actions/notify-platform"
+	tests := []struct {
+		name    string
+		overlay string
+		want    []Change
+	}{
+		{"change a default", `{"plugins": {"slack": {"actions": {"notify-platform": {"params": {"defaults": {"layout": "detailed"}}}}}}}`,
+			[]Change{{Path: np + "/params/defaults/layout", Safety: Unsafe, Reason: ChangeReasonActionParams}}},
+		{"add a default", `{"plugins": {"slack": {"actions": {"notify-person": {"params": {"defaults": {"layout": "short"}}}}}}}`,
+			[]Change{{Path: "/plugins/slack/actions/notify-person/params/defaults/layout", Safety: Unsafe, Reason: ChangeReasonActionParams}}},
+		{"add a lock", `{"plugins": {"slack": {"actions": {"notify-platform": {"params": {"locked": ["layout", "on.repeated.text", "*"]}}}}}}`,
+			[]Change{{Path: np + "/params/locked", Safety: Safe, Reason: ChangeReasonReducesScope, Value: "*"}}},
+		{"remove a lock", `{"plugins": {"slack": {"actions": {"notify-platform": {"params": {"locked": ["layout"]}}}}}}`,
+			[]Change{{Path: np + "/params/locked", Safety: Unsafe, Reason: ChangeReasonActionParams, Value: "on.repeated.text"}}},
+		{"remove params", `{"plugins": {"slack": {"actions": {"notify-platform": {"params": null}}}}}`,
+			[]Change{
+				{Path: np + "/params/defaults/layout", Safety: Unsafe, Reason: ChangeReasonActionParams},
+				{Path: np + "/params/defaults/max-subjects", Safety: Unsafe, Reason: ChangeReasonActionParams},
+				{Path: np + "/params/locked", Safety: Unsafe, Reason: ChangeReasonActionParams, Value: "layout"},
+				{Path: np + "/params/locked", Safety: Unsafe, Reason: ChangeReasonActionParams, Value: "on.repeated.text"},
+			}},
+		{"same params", `{"plugins": {"slack": {"actions": {"notify-platform": {"params": {"defaults": {"layout": "short", "max-subjects": 3}}}}}}}`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := classifyEffector(t, effectorExample(t), tt.overlay, testRC(ModeApplyAll, func(rc *RemoteConfig) {
+				rc.OverridableActionConfigFlags = []string{"*:*:*"}
+			}))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	// Removing a lock is unsafe: apply_all only.
+	changes := classifyEffector(t, effectorExample(t), `{"plugins": {"slack": {"actions": {"notify-platform": {"params": {"locked": null}}}}}}`, testRC(ModeApplySafe))
+	ok, reason := WillApply(testRC(ModeApplySafe), changes)
+	assert.False(t, ok)
+	assert.Equal(t, ReasonUnsafeChanges, reason)
 }
