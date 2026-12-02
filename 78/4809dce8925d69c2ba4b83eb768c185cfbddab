@@ -1,0 +1,2 @@
+lisa-addressed:
+#630 review 6152243429: dropped duplicate event-rule if case; compile collects guards for every bool-returning kind (not only ExprWhen) so a future if kind is covered by construction; test comment explains if has no kind yet. Added dotted-lookup cases to TestTargetWarningsGivenCondition.
