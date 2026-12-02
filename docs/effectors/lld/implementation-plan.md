@@ -32,8 +32,9 @@ redesign it, except where [PoC follow-ups](poc-followups.md) say to fix somethin
 | 2 (Slack posting by `#name`) | Not ported: the plugin resolves names (needs `channels:read`, `groups:read`, `im:write`) |
 | 3 (stale refs: `channel_not_found`) | Slack plugin re-posts when the stored conversation is gone |
 | 1 (GitHub collector `null` lists) | Separate fix PR on `plugin-github-repositories`, outside this plan's stacks |
-| 9–11 (silent streams, per-subject repeats, generation churn) | Open questions, not implemented |
-| `/admin/rules` effect link, finished + raised `max_repeats` | Ported (link); the resume-on-raise behaviour is **not** implemented (open question) |
+| 9 (silent streams) | Decided: a stream closes when its latest evidence expires. api #627 (`status` `closed`, `reported_status`, an evaluation at `expires`) |
+| 10–11 (per-subject repeats, generation churn) | Open questions, not implemented |
+| `/admin/rules` effect link, finished + raised `max_repeats` (12) | Ported (link). Decided: raising repeats resumes finished effects, api #628 |
 
 ## Order and dependencies
 
@@ -91,7 +92,7 @@ As built (#605–#618); counted lines are the PRs'.
 | 15b | `feat(effects): state machine` (#610) | `machine.go`, the engine's evaluation and ticks + integration tests (activated/updated/repeated/finished/cleared, finished + left) | SE (one package: machine and tests) 1120 |
 | 16a | `feat(effects): timers, backfill and prune` (#611) | backfill, now sweep, retention + tests | 555 |
 | 16b | `feat(effects): rule and rule action changes` (#612) | rule lifecycle (apply, clear, redeliver) and backfill jobs + tests | 558 |
-| 17a | `feat(effector): registration` (#613) | registration (actions, params, degraded rule actions) + tests | 845 |
+| 17a | `feat(effector): registration` (#613) | registration (actions, params, degraded rule actions) + tests | 895 |
 | 17b | `feat(effector): base URL verification` (#614) | delivery client (no redirects), `effector.verify` + tests | 344 |
 | 18 | `feat(effector): webhook delivery` (#615) | `effects.deliver`, retries, give-up + tests | 524 |
 | 19 | `feat(effector): status reports and held set` (#616) | status merge (refs, links; follow-up 8), held set, heartbeat + tests | 634 |
@@ -106,12 +107,25 @@ worker accessors `EffectsEngine()` and `EffectorJobs()`; and the heartbeat handl
 
 ### Stack 3: routes
 
-| # | PR | Contents | ~Lines |
+As built (#619–#626), then two decided follow-ups (#627, #628) and this plan refresh; counted
+lines are the PRs'.
+
+| # | PR | Contents | Lines |
 | --- | --- | --- | --- |
-| 21 | `feat(api): agent-facing effector routes` | registration, effects fetch, status; middleware + authz + tests | ~900 |
-| 22 | `feat(api): rules and rule actions` | rule CRUD, actions, params (422 paths), preview route + authz manifest + tests | ~1000 (SE if over) |
-| 23 | `feat(api): effects, effector actions and agent effector admin` | effect views, `/api/effector-actions` (accepted schemes, params), base URL admin + tests | ~950 |
-| 24 | `feat(api): swagger for effectors` | `make swag` output only if not already per PR (generated, not counted) | — |
+| 21 | `feat(api): agent-facing effector routes` (#619) | registration, held effects, status reports, the heartbeat's `effector` answer + tests | 749 |
+| 22a | `feat(rules): agent references, rule kinds and durations` (#620) | `ResolveAgent`, `SupportsKind`, `ClearErrors`, rule durations + tests | 225 |
+| 22b | `feat(api): create and read rules` (#621) | `POST`/`GET /api/rules/{id}`, authz resource `rule` + manifest + tests | 999 |
+| 22c | `feat(api): change rules and rule actions` (#622) | list, update, enable, delete; rule action routes, each through the rule lifecycle + tests | 810 |
+| 23 | `feat(api): rule sources, preview and effector actions` (#623) | `/api/rules/sources`, `/api/rules/preview`, `/api/effector-actions` + tests | 701 |
+| 24 | `feat(api): effect views and redeliver` (#624) | effect list, detail (document, history, deliveries), redeliver + tests | 674 |
+| 25 | `feat(api): agent effector admin` (#625) | base URL, view, resync, agent delete with its rules + tests | 786 |
+| 26 | `test(effectors): end to end through the routes` (#626) | the PoC's end-to-end test through the routes | 391 |
+| 27 | `feat(rules): closed evidence streams` (#627) | follow-up 9: `closed` status and `reported_status`, `rules.evaluate-expiry` (one per stream) + tests, docs | 776 |
+| 28 | `feat(effects): resume reminders when repeats are raised` (#628) | raised `repeat`/`max_repeats` resume finished effects + tests, docs | 230 |
+| 29 | `docs(effectors): refresh the implementation plan` | this table | — |
+
+Swagger is regenerated in each route PR (generated, not counted), so the planned swagger-only
+PR isn't needed. Numbers follow the branch names (`effectors/21-…` to `effectors/29-…`).
 
 ## agent (one gh stack, ~9 PRs, after the api rc)
 
