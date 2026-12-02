@@ -1,0 +1,2 @@
+lisa-design:
+- The end-to-end test lives in package worker_test: handler imports worker, so package worker can't import handler. export_integration_test.go (integration builds only) exposes StartEffectorsForTest, which keeps the effector runtime unexported (20b design note) and hands out the real EffectsEngine/EffectorJobs accessors.
