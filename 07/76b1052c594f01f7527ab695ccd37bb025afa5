@@ -1,0 +1,2 @@
+lisa-design:
+- ResolveAgent, SupportsKind, ClearErrors and the duration format land in their own PR, ahead of the rule routes that use them, so the rule PRs stay under 1000 counted lines.
