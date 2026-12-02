@@ -1,0 +1,2 @@
+lisa-addressed:
+#627 review 6152236973: ReportedStatus JSON tag is reported-status (CEL reported_status); comment restores snake_case CEL / kebab-case JSON split; test asserts the JSON key. Reviewer follow-up (via coordinator): stream status value renamed closed -> expired (StatusExpired), code/tests/docs updated, closed_integration_test.go -> expired_integration_test.go.
