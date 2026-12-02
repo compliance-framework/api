@@ -1,0 +1,2 @@
+lisa-addressed:
+Subject URL fix (end-to-end validation): internal/service/effects/document.go built trigger.subjects[].url as {web}/evidence/{stream-uuid}; the UI route /evidence/:id loads GET /api/evidence/:id by evidence record id, so the link 404ed ('Error loading evidence'). Now {web}/evidence/history/{stream-uuid}, the UI's evidence:history route (ui src/router/index.ts; EffectDetail.vue links subjects there too). document_test.go and load_integration_test.go pin the new path; the e2e assertion on #626 is updated to match.
