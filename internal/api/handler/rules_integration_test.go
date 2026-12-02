@@ -287,6 +287,19 @@ func (suite *RulesApiIntegrationSuite) TestTargetWarningsCountTheConditionsGuard
 	suite.Require().Len(warnings, 1)
 	suite.Contains(warnings[0], `"team" in subject.labels`)
 
+	// Changing the when so it no longer guards owner shows the saved targets' warnings.
+	update := suite.validRule()
+	update["trigger"].(map[string]any)["when"] = `subject.status == "not-satisfied"`
+	rec = suite.do("PUT", "/api/rules/"+rule.ID.String(), update)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	warnings = targetWarnings(decodeData[ruleResponse](suite, rec).Warnings)
+	suite.Len(warnings, 3, "two owner targets and the team target")
+	rec = suite.do("PUT", "/api/rules/"+rule.ID.String(), suite.validRule())
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	warnings = targetWarnings(decodeData[ruleResponse](suite, rec).Warnings)
+	suite.Require().Len(warnings, 1, "only the team target")
+	suite.Contains(warnings[0], `"team" in subject.labels`)
+
 	// A guard under || may not hold when the rule matches, so the target still warns.
 	body := suite.validRule()
 	body["trigger"].(map[string]any)["when"] = `"owner" in subject.labels || subject.status == "not-satisfied"`
