@@ -1,0 +1,2 @@
+lisa-addressed:
+e2e assertion on the evidence subject url updated to /evidence/history/{stream-uuid}, following the subject-URL fix on #610 (the old /evidence/{stream-uuid} link 404ed in the UI).
