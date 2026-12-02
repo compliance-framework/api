@@ -1,0 +1,2 @@
+lisa-addressed:
+Subject URL example in wire-interface.md now uses the UI's stream route /evidence/history/{id} (end-to-end validation found /evidence/{stream-uuid} 404s in the UI, which loads GET /api/evidence/:id by record id). Code fix is on #610.
