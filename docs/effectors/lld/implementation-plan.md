@@ -32,7 +32,7 @@ redesign it, except where [PoC follow-ups](poc-followups.md) say to fix somethin
 | 2 (Slack posting by `#name`) | Not ported: the plugin resolves names (needs `channels:read`, `groups:read`, `im:write`) |
 | 3 (stale refs: `channel_not_found`) | Slack plugin re-posts when the stored conversation is gone |
 | 1 (GitHub collector `null` lists) | Separate fix PR on `plugin-github-repositories`, outside this plan's stacks |
-| 9 (silent streams) | Decided: a stream closes when its latest evidence expires. api #627 (`status` `closed`, `reported_status`, an evaluation at `expires`) |
+| 9 (silent streams) | Decided: a stream expires when its latest evidence expires. api #627 (`status` `expired`, `reported_status`, an evaluation at `expires`) |
 | 10–11 (per-subject repeats, generation churn) | Open questions, not implemented |
 | `/admin/rules` effect link, finished + raised `max_repeats` (12) | Ported (link). Decided: raising repeats resumes finished effects, api #628 |
 
@@ -120,7 +120,7 @@ lines are the PRs'.
 | 24 | `feat(api): effect views and redeliver` (#624) | effect list, detail (document, history, deliveries), redeliver + tests | 674 |
 | 25 | `feat(api): agent effector admin` (#625) | base URL, view, resync, agent delete with its rules + tests | 786 |
 | 26 | `test(effectors): end to end through the routes` (#626) | the PoC's end-to-end test through the routes | 391 |
-| 27 | `feat(rules): closed evidence streams` (#627) | follow-up 9: `closed` status and `reported_status`, `rules.evaluate-expiry` (one per stream) + tests, docs | 776 |
+| 27 | `feat(rules): expired evidence streams` (#627) | follow-up 9: `expired` status and `reported_status`, `rules.evaluate-expiry` (one per stream) + tests, docs | 776 |
 | 28 | `feat(effects): resume reminders when repeats are raised` (#628) | raised `repeat`/`max_repeats` resume finished effects + tests, docs | 230 |
 | 29 | `docs(effectors): refresh the implementation plan` | this table | — |
 
