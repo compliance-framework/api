@@ -183,9 +183,9 @@ func TestTargetWarningsGivenCondition(t *testing.T) {
 		{"guarded in when", `"owner" in subject.labels && subject.status == "not-satisfied"`, false},
 		{"guarded deep in a conjunction", `subject.status == "x" && (subject.title != "" && "owner" in subject.labels)`, false},
 		{"has() guard", `has(subject.labels.owner)`, false},
-		// An event rule's if gates its targets the same way (event rules aren't accepted by
-		// any source yet; their if compiles as a bool expression like when).
-		{"guarded in an event rule's if", `"owner" in subject.labels && subject.status == "not-satisfied"`, false},
+		// An event rule's if isn't covered separately: there is no if kind yet (no source
+		// accepts event rules, so if is never compiled). compile collects guards for every
+		// kind that returns bool, so an if kind will get them the same way when it's added.
 		{"guard only under ||", `"owner" in subject.labels || subject.status == "not-satisfied"`, true},
 		{"guard under !", `!("owner" in subject.labels) && subject.status == "x"`, true},
 		{"guard in a ternary", `("owner" in subject.labels ? true : false) && subject.status == "x"`, true},
@@ -203,6 +203,22 @@ func TestTargetWarningsGivenCondition(t *testing.T) {
 			assert.Empty(t, got, tc.name)
 		}
 	}
+
+	// A dotted lookup is the same lookup: a guard in the condition covers it too.
+	dotted, err := env.Compile(ExprTarget, `"slack-handle:" + subject.labels.owner`)
+	require.NoError(t, err)
+	require.Len(t, dotted.Warnings, 1, "on its own, the dotted lookup is unguarded")
+	for _, condition := range []string{
+		`"owner" in subject.labels && subject.status == "not-satisfied"`,
+		`has(subject.labels.owner) && subject.status == "not-satisfied"`,
+	} {
+		cond, err := env.Compile(ExprWhen, condition)
+		require.NoError(t, err, condition)
+		assert.Empty(t, dotted.WarningsGiven(cond), condition)
+	}
+	unrelated, err := env.Compile(ExprWhen, `"team" in subject.labels`)
+	require.NoError(t, err)
+	assert.Equal(t, dotted.Warnings, dotted.WarningsGiven(unrelated))
 
 	// Only the keys the condition guards are dropped: the others still warn.
 	both, err := env.Compile(ExprTarget, `["slack-handle:" + subject.labels["owner"], "slack-channel:" + subject.labels["team"]]`)

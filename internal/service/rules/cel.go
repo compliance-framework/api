@@ -81,7 +81,7 @@ type Compiled struct {
 	// lookups are the unguarded map lookups behind Warnings, keyed for WarningsGiven.
 	lookups []lookupWarning
 	// guards are the map keys that are present whenever the expression is true: the guards
-	// of its top-level conjunction (when expressions only).
+	// of its top-level conjunction (conditions only: kinds that return bool).
 	guards map[mapKey]bool
 }
 
@@ -214,7 +214,9 @@ func (e *Env) compile(kind, expr string) (*Compiled, error) {
 	for _, l := range c.lookups {
 		c.Warnings = append(c.Warnings, l.issue)
 	}
-	if kind == ExprWhen {
+	// Every condition kind (one that returns bool) collects its guards, not just when: a
+	// later kind for event rules' if gets them without a change here.
+	if out.IsExactType(types.BoolType) {
 		c.guards = map[mapKey]bool{}
 		conjunctGuards(native.Expr(), c.guards)
 	}
