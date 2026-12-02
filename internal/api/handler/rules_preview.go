@@ -106,7 +106,7 @@ func (h *RulesHandler) Preview(ctx *echo.Context) error {
 	}
 	var validated []*validatedAction
 	for i, a := range req.Actions {
-		if v := h.validateAction(ctx.Request().Context(), fmt.Sprintf("actions[%d].", i), a, effectors.RuleKindState, fe); v != nil {
+		if v := h.validateAction(ctx.Request().Context(), fmt.Sprintf("actions[%d].", i), a, effectors.RuleKindState, trigger.condition(), fe); v != nil {
 			validated = append(validated, v)
 		}
 	}

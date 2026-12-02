@@ -194,6 +194,25 @@ type validatedTrigger struct {
 	warnings   []string
 }
 
+// condition is the trigger's compiled condition, or nil when it didn't validate.
+func (t *validatedTrigger) condition() *rules.Compiled {
+	if t == nil {
+		return nil
+	}
+	return t.compiled
+}
+
+// ruleCondition compiles a saved rule's condition, whose guards count for its target
+// expressions (its when: only state rules are accepted today; an event rule's would be its
+// if). nil when it doesn't compile.
+func (h *RulesHandler) ruleCondition(rule *effectors.Rule) *rules.Compiled {
+	c, err := h.env.Compile(rules.ExprWhen, rule.WhenExpr)
+	if err != nil {
+		return nil
+	}
+	return c
+}
+
 func (h *RulesHandler) validateTrigger(t ruleTrigger, fe fieldErrors) (*validatedTrigger, bool) {
 	out := &validatedTrigger{kind: effectors.RuleKindState}
 	src, ok := rules.SourceByName(strings.TrimSpace(t.Source))
@@ -232,7 +251,10 @@ type validatedAction struct {
 	warnings   []string
 }
 
-func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ruleActionRequest, kind string, fe fieldErrors) *validatedAction {
+// validateAction validates one action of a rule of the given kind. condition is the rule's
+// compiled condition (nil when it doesn't compile): the target expression only runs for
+// subjects it holds for, so the map keys it guards don't warn in the target.
+func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ruleActionRequest, kind string, condition *rules.Compiled, fe fieldErrors) *validatedAction {
 	out := &validatedAction{}
 	failed := false
 	fail := func(field, msg string) {
@@ -294,7 +316,7 @@ func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ru
 			fail("target.expr", err.Error())
 		} else {
 			out.target = compiled
-			for _, w := range compiled.Warnings {
+			for _, w := range compiled.WarningsGiven(condition) {
 				out.warnings = append(out.warnings, prefix+"target.expr: "+w.String())
 			}
 		}
@@ -625,7 +647,7 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 	kind := effectors.RuleKindState
 	var actions []*validatedAction
 	for i, a := range req.Actions {
-		if v := h.validateAction(ctx.Request().Context(), fmt.Sprintf("actions[%d].", i), a, kind, fe); v != nil {
+		if v := h.validateAction(ctx.Request().Context(), fmt.Sprintf("actions[%d].", i), a, kind, trigger.condition(), fe); v != nil {
 			actions = append(actions, v)
 		}
 	}

@@ -76,8 +76,30 @@ type Compiled struct {
 	UsesNow bool
 	// partial evaluates with `now` unknown (UsesNow only), for DependsOnNow.
 	partial cel.Program
-	// Warnings are non-fatal findings, such as unguarded map lookups.
+	// Warnings are non-fatal findings: the expression's unguarded map lookups.
 	Warnings []Issue
+	// lookups are the unguarded map lookups behind Warnings, keyed for WarningsGiven.
+	lookups []lookupWarning
+	// guards are the map keys that are present whenever the expression is true: the guards
+	// of its top-level conjunction (when expressions only).
+	guards map[mapKey]bool
+}
+
+// WarningsGiven is Warnings for an expression only evaluated for subjects the condition
+// holds for, such as a target expression under its rule's condition (`when` for state rules,
+// `if` for event rules): a lookup whose key the condition guards at its top level doesn't
+// warn. A nil condition gives Warnings.
+func (c *Compiled) WarningsGiven(condition *Compiled) []Issue {
+	if condition == nil || len(condition.guards) == 0 {
+		return c.Warnings
+	}
+	var out []Issue
+	for _, l := range c.lookups {
+		if !condition.guards[l.key] {
+			out = append(out, l.issue)
+		}
+	}
+	return out
 }
 
 // Env is the CEL environment of a source, with a compiled-program cache.
@@ -182,12 +204,19 @@ func (e *Env) compile(kind, expr string) (*Compiled, error) {
 	}
 	native := checked.NativeRep()
 	c := &Compiled{
-		Expr:     expr,
-		Kind:     kind,
-		Program:  prg,
-		Cost:     cost,
-		UsesNow:  referencesVariable(native, "now"),
-		Warnings: unguardedMapLookups(native),
+		Expr:    expr,
+		Kind:    kind,
+		Program: prg,
+		Cost:    cost,
+		UsesNow: referencesVariable(native, "now"),
+		lookups: unguardedMapLookups(native),
+	}
+	for _, l := range c.lookups {
+		c.Warnings = append(c.Warnings, l.issue)
+	}
+	if kind == ExprWhen {
+		c.guards = map[mapKey]bool{}
+		conjunctGuards(native.Expr(), c.guards)
 	}
 	if c.UsesNow {
 		partial, err := e.env.Program(checked, cel.CostLimit(e.costLimit), cel.EvalOptions(cel.OptPartialEval))
@@ -328,73 +357,111 @@ func referencesVariable(a *ast.AST, name string) bool {
 	return found
 }
 
-// unguardedMapLookups warns about map lookups with a literal key, `map["key"]` or the dotted
+// mapKey is a literal key of a map operand (subject.labels, "owner").
+type mapKey struct{ operand, key string }
+
+// lookupWarning is an unguarded map lookup and the warning it gives.
+type lookupWarning struct {
+	key   mapKey
+	issue Issue
+}
+
+// unguardedMapLookups finds map lookups with a literal key, `map["key"]` or the dotted
 // `map.key`, that the expression never guards with `key in map` (or has(map.key)): they fail
 // on subjects without the key.
-func unguardedMapLookups(a *ast.AST) []Issue {
-	type lookup struct{ operand, key string }
+func unguardedMapLookups(a *ast.AST) []lookupWarning {
 	type found struct {
-		lookup
+		key  mapKey
 		text string // the lookup as written: subject.labels["team"] or subject.labels.team
 		pos  int64
 	}
 	var lookups []found
-	guards := map[lookup]bool{}
+	guards := map[mapKey]bool{}
 
 	ast.PostOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if g, ok := guardOf(e); ok {
+			guards[g] = true
+			return
+		}
 		switch e.Kind() {
 		case ast.CallKind:
-			call := e.AsCall()
-			args := call.Args()
-			switch call.FunctionName() {
-			case "_[_]":
-				if len(args) != 2 || args[1].Kind() != ast.LiteralKind {
-					return
-				}
-				key, ok := args[1].AsLiteral().Value().(string)
-				if !ok || a.GetType(args[0].ID()).Kind() != types.MapKind {
-					return
-				}
-				operand := renderOperand(args[0])
-				lookups = append(lookups, found{lookup{operand, key}, fmt.Sprintf("%s[%q]", operand, key), e.ID()})
-			case "@in":
-				if len(args) != 2 || args[0].Kind() != ast.LiteralKind {
-					return
-				}
-				if key, ok := args[0].AsLiteral().Value().(string); ok {
-					guards[lookup{operand: renderOperand(args[1]), key: key}] = true
-				}
-			}
-		case ast.SelectKind:
-			sel := e.AsSelect()
-			operand := renderOperand(sel.Operand())
-			if sel.IsTestOnly() {
-				guards[lookup{operand: operand, key: sel.FieldName()}] = true
+			if e.AsCall().FunctionName() != "_[_]" {
 				return
 			}
-			// A field selection on a map reads a key: subject.labels.owner.
-			if a.GetType(sel.Operand().ID()).Kind() == types.MapKind {
-				lookups = append(lookups, found{lookup{operand, sel.FieldName()}, operand + "." + sel.FieldName(), e.ID()})
+			args := e.AsCall().Args()
+			if len(args) != 2 || args[1].Kind() != ast.LiteralKind {
+				return
 			}
+			key, ok := args[1].AsLiteral().Value().(string)
+			if !ok || a.GetType(args[0].ID()).Kind() != types.MapKind {
+				return
+			}
+			operand := renderOperand(args[0])
+			lookups = append(lookups, found{mapKey{operand, key}, fmt.Sprintf("%s[%q]", operand, key), e.ID()})
+		case ast.SelectKind:
+			// A field selection on a map reads a key: subject.labels.owner. (has(map.key),
+			// the test-only form, is a guard and returned above.)
+			sel := e.AsSelect()
+			if a.GetType(sel.Operand().ID()).Kind() != types.MapKind {
+				return
+			}
+			operand := renderOperand(sel.Operand())
+			lookups = append(lookups, found{mapKey{operand, sel.FieldName()}, operand + "." + sel.FieldName(), e.ID()})
 		}
 	}))
 
-	var out []Issue
-	seen := map[lookup]bool{}
+	var out []lookupWarning
+	seen := map[mapKey]bool{}
 	for _, l := range lookups {
-		if guards[l.lookup] || seen[l.lookup] || l.operand == "" {
+		if guards[l.key] || seen[l.key] || l.key.operand == "" {
 			continue
 		}
-		seen[l.lookup] = true
-		issue := Issue{Message: fmt.Sprintf("%s fails on subjects without the key %q: guard it with %q in %s", l.text, l.key, l.key, l.operand)}
+		seen[l.key] = true
+		issue := Issue{Message: fmt.Sprintf("%s fails on subjects without the key %q: guard it with %q in %s", l.text, l.key.key, l.key.key, l.key.operand)}
 		if loc := a.SourceInfo().GetStartLocation(l.pos); loc.Line() > 0 {
 			issue.Line = loc.Line()
 			issue.Column = loc.Column() + 1
 		}
-		out = append(out, issue)
+		out = append(out, lookupWarning{key: l.key, issue: issue})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Message < out[j].Message })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].issue.Message < out[j].issue.Message })
 	return out
+}
+
+// guardOf reports the map key e checks for: `"key" in map` or has(map.key).
+func guardOf(e ast.Expr) (mapKey, bool) {
+	switch e.Kind() {
+	case ast.CallKind:
+		call := e.AsCall()
+		args := call.Args()
+		if call.FunctionName() != "@in" || len(args) != 2 || args[0].Kind() != ast.LiteralKind {
+			return mapKey{}, false
+		}
+		if key, ok := args[0].AsLiteral().Value().(string); ok {
+			return mapKey{operand: renderOperand(args[1]), key: key}, true
+		}
+	case ast.SelectKind:
+		if sel := e.AsSelect(); sel.IsTestOnly() {
+			return mapKey{operand: renderOperand(sel.Operand()), key: sel.FieldName()}, true
+		}
+	}
+	return mapKey{}, false
+}
+
+// conjunctGuards collects the guards that hold whenever e is true. It is conservative: it
+// only descends through `&&`, so `a && "k" in m` counts, while a guard under `||`, `!`, a
+// ternary, a macro or any other call doesn't (it may be false while e is true).
+func conjunctGuards(e ast.Expr, into map[mapKey]bool) {
+	if g, ok := guardOf(e); ok {
+		into[g] = true
+		return
+	}
+	if e.Kind() != ast.CallKind || e.AsCall().FunctionName() != "_&&_" {
+		return
+	}
+	for _, arg := range e.AsCall().Args() {
+		conjunctGuards(arg, into)
+	}
 }
 
 // renderOperand renders an identifier or field selection chain (subject.labels, c.labels);

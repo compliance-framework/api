@@ -169,6 +169,52 @@ func TestUnguardedMapLookupWarnings(t *testing.T) {
 	}
 }
 
+func TestTargetWarningsGivenCondition(t *testing.T) {
+	env := testEnv(t)
+	target, err := env.Compile(ExprTarget, `"slack-handle:" + subject.labels["owner"]`)
+	require.NoError(t, err)
+	require.Len(t, target.Warnings, 1, "on its own, the lookup is unguarded")
+	assert.Equal(t, target.Warnings, target.WarningsGiven(nil))
+
+	cases := []struct {
+		name, condition string
+		warns           bool
+	}{
+		{"guarded in when", `"owner" in subject.labels && subject.status == "not-satisfied"`, false},
+		{"guarded deep in a conjunction", `subject.status == "x" && (subject.title != "" && "owner" in subject.labels)`, false},
+		{"has() guard", `has(subject.labels.owner)`, false},
+		// An event rule's if gates its targets the same way (event rules aren't accepted by
+		// any source yet; their if compiles as a bool expression like when).
+		{"guarded in an event rule's if", `"owner" in subject.labels && subject.status == "not-satisfied"`, false},
+		{"guard only under ||", `"owner" in subject.labels || subject.status == "not-satisfied"`, true},
+		{"guard under !", `!("owner" in subject.labels) && subject.status == "x"`, true},
+		{"guard in a ternary", `("owner" in subject.labels ? true : false) && subject.status == "x"`, true},
+		{"another key guarded", `"team" in subject.labels && subject.status == "x"`, true},
+		{"another map guarded", `subject.components.exists(c, "owner" in c.labels)`, true},
+		{"no guard", `subject.status == "not-satisfied"`, true},
+	}
+	for _, tc := range cases {
+		cond, err := env.Compile(ExprWhen, tc.condition)
+		require.NoError(t, err, tc.condition)
+		got := target.WarningsGiven(cond)
+		if tc.warns {
+			assert.Equal(t, target.Warnings, got, tc.name)
+		} else {
+			assert.Empty(t, got, tc.name)
+		}
+	}
+
+	// Only the keys the condition guards are dropped: the others still warn.
+	both, err := env.Compile(ExprTarget, `["slack-handle:" + subject.labels["owner"], "slack-channel:" + subject.labels["team"]]`)
+	require.NoError(t, err)
+	cond, err := env.Compile(ExprWhen, `"owner" in subject.labels`)
+	require.NoError(t, err)
+	got := both.WarningsGiven(cond)
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0].Message, `subject.labels["team"]`)
+	require.Len(t, both.Warnings, 2, "the cached target keeps its own warnings")
+}
+
 func TestUsesNow(t *testing.T) {
 	env := testEnv(t)
 	c, err := env.Compile(ExprWhen, `has(subject.expires) && subject.expires < now`)

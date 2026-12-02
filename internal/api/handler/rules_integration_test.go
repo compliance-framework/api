@@ -230,8 +230,7 @@ func (suite *RulesApiIntegrationSuite) TestCreateAndGet() {
 	suite.Equal(3, rule.Actions[0].MaxRepeats)
 	suite.Equal("7d", rule.Actions[1].Delay)
 	suite.Equal("ok", rule.Actions[0].Status)
-	suite.Require().Len(rule.Warnings, 1, "the target's owner lookup is unguarded")
-	suite.Contains(rule.Warnings[0], `"owner" in subject.labels`)
+	suite.Empty(rule.Warnings, "the when guards the target's owner lookup")
 	suite.Equal([]rules.ChangeKind{rules.RuleCreated}, suite.lifecycle.kinds())
 	suite.Equal(1, suite.lifecycle.after)
 
@@ -254,6 +253,48 @@ func (suite *RulesApiIntegrationSuite) TestCreateAndGet() {
 	suite.Equal(int64(2), counts[false])
 	suite.Equal(int64(1), counts[true])
 
+}
+
+// targetWarnings are the warnings about action target expressions.
+func targetWarnings(warnings []string) []string {
+	out := []string{}
+	for _, w := range warnings {
+		if strings.Contains(w, "target.expr") {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func (suite *RulesApiIntegrationSuite) TestTargetWarningsCountTheConditionsGuards() {
+	// validRule's when guards owner at its top level: neither saving nor previewing warns.
+	rule := suite.createRule()
+	suite.Empty(targetWarnings(rule.Warnings))
+	rec := suite.do("POST", "/api/rules/preview", suite.validRule())
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	suite.Empty(targetWarnings(decodeData[rulePreviewResponse](suite, rec).Warnings))
+
+	// An action added to the saved rule counts its when too; a key the when doesn't guard warns.
+	base := "/api/rules/" + rule.ID.String() + "/actions"
+	rec = suite.do("POST", base, ruleAction(suite.validRule(), 0))
+	suite.Require().Equal(201, rec.Code, rec.Body.String())
+	suite.Empty(decodeData[ruleActionResponse](suite, rec).Warnings)
+	team := ruleAction(suite.validRule(), 0)
+	team["target"] = map[string]any{"expr": `"slack-channel:#platform-" + subject.labels["team"]`}
+	rec = suite.do("POST", base, team)
+	suite.Require().Equal(201, rec.Code, rec.Body.String())
+	warnings := decodeData[ruleActionResponse](suite, rec).Warnings
+	suite.Require().Len(warnings, 1)
+	suite.Contains(warnings[0], `"team" in subject.labels`)
+
+	// A guard under || may not hold when the rule matches, so the target still warns.
+	body := suite.validRule()
+	body["trigger"].(map[string]any)["when"] = `"owner" in subject.labels || subject.status == "not-satisfied"`
+	rec = suite.do("POST", "/api/rules/preview", body)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	warnings = targetWarnings(decodeData[rulePreviewResponse](suite, rec).Warnings)
+	suite.Require().Len(warnings, 1)
+	suite.Contains(warnings[0], `actions[0].target.expr: `)
 }
 
 func (suite *RulesApiIntegrationSuite) TestValidation() {

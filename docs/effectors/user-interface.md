@@ -509,7 +509,12 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
   `POST /api/rules/preview` shows them for the current subjects, so a rule that silently
   matches nothing, or loses a DM because a label is missing, is visible.
 - The validator **warns** about unguarded map lookups when the rule is saved, and suggests a
-  guard (`"owner" in subject.labels && …`).
+  guard (`"owner" in subject.labels && …`). A target expression only runs for subjects the
+  rule's condition holds for, so the condition's guards count for it: with `when:
+  '"owner" in subject.labels && …'`, the target `"slack-handle:" + subject.labels["owner"]`
+  doesn't warn. Only guards that hold whenever the condition is true count: guards joined
+  with `&&` at the top of `when` (state rules) or `if` (event rules), not ones under `||`, `!`
+  or a ternary.
 
 ## Examples
 
@@ -626,7 +631,7 @@ Validation on save (`422` with field errors):
 | A fixed `identity` is within the action's targets | `slack-channel:#random` isn't allowed by `notify-platform` |
 | `delay` and `repeat` are only used on state rules | `repeat` needs a state rule |
 | `max_repeats` is only used with `repeat` | `max_repeats` needs `repeat` |
-| Map lookups in expressions are guarded (a warning, not an error) | `subject.labels["owner"]` fails on streams without the label: use `"owner" in subject.labels` first |
+| Map lookups in expressions are guarded (a warning, not an error); a target expression also counts the guards `&&`-joined at the top of the rule's `when` or `if` | `subject.labels["owner"]` fails on streams without the label: use `"owner" in subject.labels` first |
 | The user saving can read the whole source | `403`: no type-level read permission on `risk` |
 
 An effector that's offline when the rule is saved isn't an error: the rule is saved with
