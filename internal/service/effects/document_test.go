@@ -38,7 +38,7 @@ func TestDocument(t *testing.T) {
 	assert.Equal(t, "github-repo", doc.Target.Scheme)
 	assert.Equal(t, "github.com/acme/repo-1", doc.Target.Value)
 	assert.Equal(t, "remediate-apply", doc.Action.Effect)
-	assert.Equal(t, "https://ccf.acme/evidence/4d1a", doc.Trigger.Subjects[0].URL)
+	assert.Equal(t, "https://ccf.acme/evidence/history/4d1a", doc.Trigger.Subjects[0].URL)
 	assert.Equal(t, []string{"4d1a"}, doc.Trigger.Changes.Entered)
 	assert.Equal(t, []string{}, doc.Trigger.Changes.Left)
 	assert.Equal(t, "https://ccf.acme/admin/rules/"+rule.ID.String()+"/effects/"+effect.ID.String(), doc.Links["ui"])

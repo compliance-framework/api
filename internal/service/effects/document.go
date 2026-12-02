@@ -115,7 +115,9 @@ func Document(in DocumentInput) types.Effect {
 			Document:     s.Document,
 		}
 		if base != "" && in.Rule.Source == effectors.SourceEvidence {
-			subject.URL = base + "/evidence/" + s.ID
+			// An evidence subject's ID is its stream UUID; the UI's /evidence/:id page
+			// loads a single evidence record by record id, so link the stream's history.
+			subject.URL = base + "/evidence/history/" + s.ID
 		}
 		doc.Trigger.Subjects = append(doc.Trigger.Subjects, subject)
 	}

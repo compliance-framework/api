@@ -76,7 +76,7 @@ func (s *LoadSuite) TestBuildsTheDocumentFromTheDatabase() {
 	s.Equal(a.String(), doc.Trigger.Subjects[0].ID, "ordered by entry")
 	s.Equal("stream "+a.String(), doc.Trigger.Subjects[0].Title)
 	s.JSONEq(`{"title":"stream `+a.String()+`","status":"not-satisfied"}`, string(doc.Trigger.Subjects[0].Document))
-	s.Equal("https://ccf.example/evidence/"+b.String(), doc.Trigger.Subjects[1].URL)
+	s.Equal("https://ccf.example/evidence/history/"+b.String(), doc.Trigger.Subjects[1].URL, "the UI's stream page: the subject id is a stream UUID")
 	s.Equal([]string{b.String()}, doc.Trigger.Changes.Entered, "the changes of the current generation")
 	s.Equal([]string{}, doc.Trigger.Changes.Left)
 	s.Equal("https://ccf.example/admin/rules/"+rule.ID.String()+"/effects/"+effect.ID.String(), doc.Links["ui"])
