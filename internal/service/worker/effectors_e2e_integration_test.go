@@ -276,7 +276,7 @@ func (s *EffectorsEndToEndSuite) TestEvidenceToSignedDeliveries() {
 	subject := doc.Trigger.Subjects[0]
 	s.Equal(stream.String(), subject.ID)
 	s.Equal("Branch protection on main", subject.Title)
-	s.Equal("https://ccf.example/evidence/"+stream.String(), subject.URL)
+	s.Equal("https://ccf.example/evidence/history/"+stream.String(), subject.URL, "the UI's page for the stream, not an evidence record")
 	var subjectDoc struct {
 		Status string            `json:"status"`
 		Labels map[string]string `json:"labels"`
