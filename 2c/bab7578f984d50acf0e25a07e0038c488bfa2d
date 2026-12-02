@@ -4,3 +4,6 @@ pass 1: [note] the event-rule `if` case is a rules-package test only: no source 
 
 lisa-addressed:
 Rule update reports target warnings under the new when (2cbab75).
+
+lisa-design:
+Target warnings count the rule's condition guards conservatively: only `"k" in m` / has(m.k) conjoined through top-level && in when (state) or if (event). Guards under ||, !, ternaries or macros don't count. Implemented as Compiled.WarningsGiven(condition) so cached Compiled values stay condition-independent; a target compiled alone keeps its own Warnings unchanged.
