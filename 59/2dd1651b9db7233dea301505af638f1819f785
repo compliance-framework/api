@@ -1,0 +1,21 @@
+lisa-addressed:
+---
+Comment (docs/effectors/lld/implementation-plan.md:72):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+Row 8 is "`feat(agentconfig): effector actions and params`" (~750 lines). It came out at 1219 counted lines and the stack has it as #599 (actions and targets, 995) and #600 (action params, 234). Later stacks and reviewers use this table to find which PR does what.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Split row 8 into 8a (actions and targets) and 8b (action params, follow-up 6) with their sizes, matching #599 and #600.
+
+<sub>ccf-review · 6a09eeac56e7 · rules@a2047481e6e9</sub>
+---
+Comment (docs/effectors/lld/ui.md:60):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+`RuleActionForm.vue` is described with "fixed identity (free text with the scheme's description and example as hint …)". `action-parameters.md` (#593, "Targets in the rule builder") decided the scheme is a dropdown of the schemes the chosen action accepts, so a rule can't pick a scheme its action would reject, and the parameters form isn't mentioned here either. The UI stack will be built from this LLD and the implementation plan.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Describe the target editor as: scheme dropdown from the action's `accepted-schemes`, value input with the scheme's format/example and the action's include patterns; and add the parameters form (schema-driven, one panel per transition) to the components table, or point at the phase 1b section of implementation-order.md.
+
+<sub>ccf-review · 4a0a4d1870da · rules@a2047481e6e9</sub>
