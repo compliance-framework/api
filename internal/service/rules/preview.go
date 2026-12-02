@@ -127,7 +127,7 @@ func Preview(ctx context.Context, db *gorm.DB, when *Compiled, plans []ActionPla
 			break
 		}
 		after = page[len(page)-1]
-		docs, err := EvidenceSubjects(ctx, db, page)
+		docs, err := EvidenceSubjects(ctx, db, page, now)
 		if err != nil {
 			return nil, err
 		}

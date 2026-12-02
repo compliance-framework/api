@@ -42,6 +42,9 @@ func (r *recordingScheduler) EnqueueTick(context.Context, uuid.UUID, time.Time) 
 func (r *recordingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID) error {
 	return nil
 }
+func (r *recordingScheduler) EnqueueExpiry(context.Context, string, uuid.UUID, time.Time) error {
+	return nil
+}
 func (r *recordingScheduler) EnqueueDeliver(_ context.Context, id uuid.UUID, gen int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

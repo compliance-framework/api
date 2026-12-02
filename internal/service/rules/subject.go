@@ -7,18 +7,30 @@ import (
 
 // EvidenceSubject is the subject document of the evidence source: one evidence stream as of
 // its latest evidence (docs/effectors/triggers.md, Sources). It's part of the rules
-// contract: fields are only ever added. CEL sees the `cel` names (snake_case), JSON the
-// `json` names (kebab-case); every field here is one word, so they're the same.
+// contract: fields are only ever added. CEL sees the `cel` names, JSON the `json` names;
+// they're the same.
 type EvidenceSubject struct {
-	ID         string               `cel:"id" json:"id"`
-	Title      string               `cel:"title" json:"title"`
-	Status     string               `cel:"status" json:"status"`
-	Labels     map[string]string    `cel:"labels" json:"labels"`
-	Start      time.Time            `cel:"start" json:"start"`
-	End        time.Time            `cel:"end" json:"end"`
-	Expires    time.Time            `cel:"expires" json:"expires,omitzero"`
-	Subjects   []EvidenceSubjectRef `cel:"subjects" json:"subjects"`
-	Components []EvidenceComponent  `cel:"components" json:"components"`
+	ID    string `cel:"id" json:"id"`
+	Title string `cel:"title" json:"title"`
+	// Status is the latest evidence's state, or StatusClosed once it has expired.
+	Status string `cel:"status" json:"status"`
+	// ReportedStatus is always the latest evidence's own state, expired or not.
+	ReportedStatus string               `cel:"reported_status" json:"reported_status"`
+	Labels         map[string]string    `cel:"labels" json:"labels"`
+	Start          time.Time            `cel:"start" json:"start"`
+	End            time.Time            `cel:"end" json:"end"`
+	Expires        time.Time            `cel:"expires" json:"expires,omitzero"`
+	Subjects       []EvidenceSubjectRef `cel:"subjects" json:"subjects"`
+	Components     []EvidenceComponent  `cel:"components" json:"components"`
+}
+
+// StatusClosed is the status of a stream whose latest evidence has expired: it stays closed
+// until new evidence arrives.
+const StatusClosed = "closed"
+
+// Expired reports whether the latest evidence has an expiry and it has passed at now.
+func (s *EvidenceSubject) Expired(now time.Time) bool {
+	return !s.Expires.IsZero() && !now.Before(s.Expires)
 }
 
 // EvidenceSubjectRef is one subject the evidence is about.

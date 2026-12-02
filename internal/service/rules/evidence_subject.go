@@ -4,16 +4,17 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-// EvidenceSubjectFor builds the subject document of one evidence stream, or nil when the
-// stream has no evidence.
-func EvidenceSubjectFor(ctx context.Context, db *gorm.DB, streamID uuid.UUID) (*EvidenceSubject, error) {
-	docs, err := EvidenceSubjects(ctx, db, []uuid.UUID{streamID})
+// EvidenceSubjectFor builds the subject document of one evidence stream as of now, or nil
+// when the stream has no evidence.
+func EvidenceSubjectFor(ctx context.Context, db *gorm.DB, streamID uuid.UUID, now time.Time) (*EvidenceSubject, error) {
+	docs, err := EvidenceSubjects(ctx, db, []uuid.UUID{streamID}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -21,9 +22,10 @@ func EvidenceSubjectFor(ctx context.Context, db *gorm.DB, streamID uuid.UUID) (*
 }
 
 // EvidenceSubjects builds the subject documents of the given streams from each stream's
-// latest evidence (greatest end), with a fixed number of queries. Streams without evidence
-// are absent from the result.
-func EvidenceSubjects(ctx context.Context, db *gorm.DB, streamIDs []uuid.UUID) (map[uuid.UUID]*EvidenceSubject, error) {
+// latest evidence (greatest end) as of now, with a fixed number of queries: a stream whose
+// latest evidence expired at or before now is closed. Streams without evidence are absent
+// from the result.
+func EvidenceSubjects(ctx context.Context, db *gorm.DB, streamIDs []uuid.UUID, now time.Time) (map[uuid.UUID]*EvidenceSubject, error) {
 	out := make(map[uuid.UUID]*EvidenceSubject, len(streamIDs))
 	if len(streamIDs) == 0 {
 		return out, nil
@@ -70,7 +72,7 @@ func EvidenceSubjects(ctx context.Context, db *gorm.DB, streamIDs []uuid.UUID) (
 	}
 
 	for i := range evidences {
-		doc := buildEvidenceSubject(&evidences[i], identity)
+		doc := buildEvidenceSubject(&evidences[i], identity, now)
 		out[evidences[i].UUID] = doc
 	}
 	return out, nil
@@ -100,19 +102,24 @@ func definedComponentLabels(db *gorm.DB, ids []uuid.UUID) (map[uuid.UUID]map[str
 	return out, nil
 }
 
-func buildEvidenceSubject(ev *relational.Evidence, identity map[uuid.UUID]map[string]string) *EvidenceSubject {
+func buildEvidenceSubject(ev *relational.Evidence, identity map[uuid.UUID]map[string]string, now time.Time) *EvidenceSubject {
+	state := ev.Status.Data().State
 	doc := &EvidenceSubject{
-		ID:         ev.UUID.String(),
-		Title:      ev.Title,
-		Status:     ev.Status.Data().State,
-		Labels:     map[string]string{},
-		Start:      ev.Start.UTC(),
-		End:        ev.End.UTC(),
-		Subjects:   []EvidenceSubjectRef{},
-		Components: []EvidenceComponent{},
+		ID:             ev.UUID.String(),
+		Title:          ev.Title,
+		Status:         state,
+		ReportedStatus: state,
+		Labels:         map[string]string{},
+		Start:          ev.Start.UTC(),
+		End:            ev.End.UTC(),
+		Subjects:       []EvidenceSubjectRef{},
+		Components:     []EvidenceComponent{},
 	}
 	if ev.Expires != nil {
 		doc.Expires = ev.Expires.UTC()
+	}
+	if doc.Expired(now) {
+		doc.Status = StatusClosed
 	}
 	for _, l := range ev.Labels {
 		doc.Labels[l.Name] = l.Value
@@ -205,4 +212,19 @@ func EvidenceStreamPage(ctx context.Context, db *gorm.DB, after uuid.UUID, limit
 		return nil, fmt.Errorf("list evidence streams: %w", err)
 	}
 	return ids, nil
+}
+
+// LatestExpiry is when a stream's latest evidence expires: nil without evidence or expiry.
+func LatestExpiry(ctx context.Context, db *gorm.DB, streamID uuid.UUID) (*time.Time, error) {
+	var rows []struct{ Expires *time.Time }
+	if err := db.WithContext(ctx).Raw(`
+		SELECT expires FROM evidences WHERE uuid = ?
+		ORDER BY "end" DESC, id LIMIT 1`, streamID).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("latest evidence expiry: %w", err)
+	}
+	if len(rows) == 0 || rows[0].Expires == nil {
+		return nil, nil
+	}
+	at := rows[0].Expires.UTC()
+	return &at, nil
 }

@@ -110,6 +110,7 @@ func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool,
 	river.AddWorker(workers, NewEffectsPruneWorker(db, logger))
 	river.AddWorker(workers, &RulesSweepWorker{engine: engine, db: db, logger: logger})
 	river.AddWorker(workers, &RulesEvaluateSubjectWorker{engine: engine})
+	river.AddWorker(workers, &RulesEvaluateExpiryWorker{engine: engine})
 	river.AddWorker(workers, &RulesBackfillWorker{engine: engine})
 	river.AddWorker(workers, &EffectsTickWorker{engine: engine})
 	river.AddWorker(workers, &EffectsDeliverWorker{deliverer: deliverer})

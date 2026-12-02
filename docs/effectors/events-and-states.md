@@ -49,12 +49,21 @@ latest evidence, the one with the greatest `end`.
 
 | Field | Values | Computed from |
 | --- | --- | --- |
-| `status` | `satisfied`, `not-satisfied` | `Status.Data().State` (OSCAL objective status) of the stream's latest evidence |
+| `status` | `satisfied`, `not-satisfied`, `closed` | `Status.Data().State` (OSCAL objective status) of the stream's latest evidence, or `closed` when that evidence has an `expires` and the evaluation time is at or past it |
+| `reported_status` | `satisfied`, `not-satisfied` | `Status.Data().State` of the stream's latest evidence, expired or not |
 | `expires` | timestamp, optional | The latest evidence's `expires` |
 | `end` | timestamp | The latest evidence's `end`. `now - subject.end` is how long since the stream last reported |
 
-There's no stored "stale" state: rules compare `expires` or `end` with `now`, and the timer
-mechanism re-evaluates them ([timers](triggers.md#timers)).
+**Closed streams.** A stream whose latest evidence expired is closed: the evidence is no
+longer worth what it said, so rules on `status == "not-satisfied"` stop matching it and its
+effects clear (or update) as usual, while rules on `status == "closed"` can act on it. Nothing
+is stored: the subject document is computed as of each evaluation, and the engine schedules an
+evaluation of the stream at its `expires` ([timers](triggers.md#timers)). New evidence reopens
+the stream with its own status (or keeps it closed, if it arrives already expired). Ingest
+gives evidence without `expires` a default one (`end` plus `CCF_EVIDENCE_DEFAULT_EXPIRY_MONTHS`,
+1 by default), so a stream that stops reporting closes a month after its last evidence unless
+its plugin sets a shorter `expires`. A stream whose evidence has no `expires` at all is never
+closed and keeps its last status; rules can still compare `end` with `now` for those.
 
 ### Events
 

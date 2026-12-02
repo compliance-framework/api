@@ -93,11 +93,11 @@ func (e *Engine) evaluateRules(ctx context.Context, source string, subjectID uui
 		if err := subjectLock(tx, source, subjectID); err != nil {
 			return err
 		}
-		doc, err := rules.EvidenceSubjectFor(ctx, tx, subjectID)
+		ev := newEvaluator(ctx, e, tx, out)
+		doc, err := ev.subject(source, subjectID)
 		if err != nil {
 			return err
 		}
-		ev := newEvaluator(ctx, e, tx, out)
 		for i := range list {
 			if err := ev.ruleSubject(&list[i], list[i].Actions, subjectID, doc); err != nil {
 				return err
@@ -110,6 +110,21 @@ func (e *Engine) evaluateRules(ctx context.Context, source string, subjectID uui
 	}
 	e.flush(ctx, out)
 	return nil
+}
+
+// EvaluateExpiry evaluates a subject whose latest evidence has expired, so rules see it
+// closed (the rules.evaluate-expiry job). When that evidence expires later than now (newer
+// evidence replaced the one the job was scheduled for, or the job runs early), it evaluates
+// nothing and returns how long to wait. A subject without evidence or expiry needs nothing.
+func (e *Engine) EvaluateExpiry(ctx context.Context, source string, subjectID uuid.UUID) (time.Duration, error) {
+	expires, err := rules.LatestExpiry(ctx, e.db, subjectID)
+	if err != nil || expires == nil {
+		return 0, err
+	}
+	if wait := expires.Sub(e.now()); wait > 0 {
+		return wait, nil
+	}
+	return 0, e.EvaluateSubject(ctx, source, subjectID)
 }
 
 // flush enqueues an outcome after commit; a failure is logged, since the outbox rows the
@@ -191,11 +206,11 @@ func (e *Engine) backfillSubject(ctx context.Context, ruleID uuid.UUID, actionID
 		if err := subjectLock(tx, rule.Source, subjectID); err != nil {
 			return err
 		}
-		doc, err := rules.EvidenceSubjectFor(ctx, tx, subjectID)
+		ev := newEvaluator(ctx, e, tx, out)
+		doc, err := ev.subject(rule.Source, subjectID)
 		if err != nil {
 			return err
 		}
-		ev := newEvaluator(ctx, e, tx, out)
 		if err := ev.ruleSubject(rule, actions, subjectID, doc); err != nil {
 			return err
 		}
@@ -335,6 +350,20 @@ type evaluator struct {
 func newEvaluator(ctx context.Context, e *Engine, tx *gorm.DB, out *Outcome) *evaluator {
 	now := e.now()
 	return &evaluator{ctx: ctx, e: e, tx: tx, m: NewMachine(tx, now, out), now: now.UTC(), registered: map[string]*effectors.EffectorAction{}}
+}
+
+// subject builds a subject's document as of the evaluation. While its latest evidence has an
+// expiry still ahead, an evaluation is scheduled for then: from that time the stream is
+// closed, which changes what rules see without any write.
+func (ev *evaluator) subject(source string, subjectID uuid.UUID) (*rules.EvidenceSubject, error) {
+	doc, err := rules.EvidenceSubjectFor(ev.ctx, ev.tx, subjectID, ev.now)
+	if err != nil {
+		return nil, err
+	}
+	if doc != nil && !doc.Expires.IsZero() && !doc.Expired(ev.now) {
+		ev.m.out.expireAt(source, subjectID, doc.Expires)
+	}
+	return doc, nil
 }
 
 func (ev *evaluator) registeredAction(a *effectors.RuleAction) (*effectors.EffectorAction, error) {

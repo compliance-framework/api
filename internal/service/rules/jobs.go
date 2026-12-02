@@ -1,11 +1,16 @@
 package rules
 
-import "github.com/google/uuid"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // Job kinds of the rule engine.
 const (
 	JobKindEvaluateSubject = "rules.evaluate-subject"
 	JobKindBackfill        = "rules.backfill"
+	JobKindEvaluateExpiry  = "rules.evaluate-expiry"
 )
 
 // EvaluateSubjectArgs evaluates every enabled rule of a source against one subject.
@@ -26,3 +31,16 @@ type BackfillArgs struct {
 
 // Kind implements river.JobArgs.
 func (BackfillArgs) Kind() string { return JobKindBackfill }
+
+// EvaluateExpiryArgs evaluates a subject when its latest evidence expires, so the stream
+// turns closed on time. There is at most one per subject (the unique fields): the job runs at
+// the earliest expiry it was asked for and, when the subject's latest evidence expires later
+// by then, waits for that instead. At is the expiry it was scheduled for.
+type EvaluateExpiryArgs struct {
+	Source    string    `json:"source" river:"unique"`
+	SubjectID uuid.UUID `json:"subject_id" river:"unique"`
+	At        time.Time `json:"at"`
+}
+
+// Kind implements river.JobArgs.
+func (EvaluateExpiryArgs) Kind() string { return JobKindEvaluateExpiry }

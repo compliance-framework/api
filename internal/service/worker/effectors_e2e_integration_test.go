@@ -167,7 +167,7 @@ func (s *EffectorsEndToEndSuite) TestEvidenceToSignedDeliveries() {
 	s.Require().NotNil(scheduler)
 
 	// The API.
-	evidence := evidencesvc.NewEvidenceService(s.DB, logger, &config.Config{}, nil, evidencesvc.WithDomainEvents())
+	evidence := evidencesvc.NewEvidenceService(s.DB, logger, &config.Config{EvidenceDefaultExpiryMonths: 1}, nil, evidencesvc.WithDomainEvents())
 	metrics := api.NewMetricsHandler(context.Background(), logger)
 	server := api.NewServer(context.Background(), logger, &cfg, metrics)
 	handler.RegisterHandlers(server, logger, s.DB, &cfg, &handler.APIServices{
