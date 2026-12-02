@@ -1,3 +1,6 @@
 lisa-selfreview:
 pass 1: [should-fix CORE-TEST-001/scope] PUT /rules/{id} could change `when` so it no longer guards a key the saved targets look up, without reporting target warnings (the update response only carried trigger warnings). Fixed: Update re-derives the saved actions' target warnings under the new condition.
 pass 1: [note] the event-rule `if` case is a rules-package test only: no source accepts event rules yet and Rule stores only WhenExpr; ruleCondition documents where an event rule's if would plug in.
+
+lisa-addressed:
+Rule update reports target warnings under the new when (2cbab75).
