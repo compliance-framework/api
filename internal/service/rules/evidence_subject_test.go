@@ -62,5 +62,6 @@ func TestEvidenceSubjectClosedInCEL(t *testing.T) {
 	raw, err := doc.Document()
 	assert.NoError(t, err)
 	assert.Contains(t, string(raw), `"status":"closed"`)
-	assert.Contains(t, string(raw), `"reported_status":"not-satisfied"`)
+	assert.Contains(t, string(raw), `"reported-status":"not-satisfied"`, "JSON keys are kebab-case")
+	assert.NotContains(t, string(raw), `reported_status`)
 }

@@ -7,15 +7,15 @@ import (
 
 // EvidenceSubject is the subject document of the evidence source: one evidence stream as of
 // its latest evidence (docs/effectors/triggers.md, Sources). It's part of the rules
-// contract: fields are only ever added. CEL sees the `cel` names, JSON the `json` names;
-// they're the same.
+// contract: fields are only ever added. CEL sees the `cel` names (snake_case), JSON the
+// `json` names (kebab-case): reported_status in an expression is reported-status in JSON.
 type EvidenceSubject struct {
 	ID    string `cel:"id" json:"id"`
 	Title string `cel:"title" json:"title"`
 	// Status is the latest evidence's state, or StatusClosed once it has expired.
 	Status string `cel:"status" json:"status"`
 	// ReportedStatus is always the latest evidence's own state, expired or not.
-	ReportedStatus string               `cel:"reported_status" json:"reported_status"`
+	ReportedStatus string               `cel:"reported_status" json:"reported-status"`
 	Labels         map[string]string    `cel:"labels" json:"labels"`
 	Start          time.Time            `cel:"start" json:"start"`
 	End            time.Time            `cel:"end" json:"end"`
