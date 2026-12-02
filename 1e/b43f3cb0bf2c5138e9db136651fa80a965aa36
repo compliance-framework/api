@@ -1,0 +1,13 @@
+lisa-addressed:
+---
+Comment (pkg/effector/targets/targets.go:318):
+**[Must-fix] CORE-INPUT-001 · Malformed input accepted silently**
+
+`CompileValuePattern` wraps the expression as `^(?:` + expr + `)$` and compiles only the wrapped string. An expression that isn't valid RE2 on its own but balances inside the wrapper is accepted and breaks out of the anchors: `CompileValuePattern("a)|(.*")` compiles to `^(?:a)|(.*)$`, and `MatchValue("anything at all")` returns true (checked against this branch). The doc comment promises the whole value must match. Value patterns come from plugin manifests through registration, so a buggy or hostile plugin can make its scheme's format check accept any value on both the API and the agent.
+
+**Why:** Input that is wrong but accepted produces a wrong result instead of an error, and the
+person who supplied it never learns why: a crash later, a check that never matches,
+or a setting that quietly does nothing.
+**Fix:** Compile `expr` on its own first (`regexp.Compile(expr)`) and return `ErrInvalidValuePattern` if that fails, then compile the anchored form. Add a table case for `a)|(.*` (and `)(`) being rejected.
+
+<sub>ccf-review · b435828e95ee · rules@a2047481e6e9</sub>
