@@ -1,0 +1,2 @@
+lisa-addressed:
+#605 review 6152234072: (must-fix) unguardedMapLookups now treats a non-test-only select on a map operand (subject.labels.owner) as a lookup (key=field, position=select id); has(m.k) stays a guard; TestUnguardedMapLookupWarnings covers the dotted form. (should-fix) sources.go uses authz.ResourceEvidence.
