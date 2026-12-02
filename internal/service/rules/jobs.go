@@ -33,7 +33,7 @@ type BackfillArgs struct {
 func (BackfillArgs) Kind() string { return JobKindBackfill }
 
 // EvaluateExpiryArgs evaluates a subject when its latest evidence expires, so the stream
-// turns closed on time. There is at most one per subject (the unique fields): the job runs at
+// turns expired on time. There is at most one per subject (the unique fields): the job runs at
 // the earliest expiry it was asked for and, when the subject's latest evidence expires later
 // by then, waits for that instead. At is the expiry it was scheduled for.
 type EvaluateExpiryArgs struct {

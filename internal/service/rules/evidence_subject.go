@@ -23,7 +23,7 @@ func EvidenceSubjectFor(ctx context.Context, db *gorm.DB, streamID uuid.UUID, no
 
 // EvidenceSubjects builds the subject documents of the given streams from each stream's
 // latest evidence (greatest end) as of now, with a fixed number of queries: a stream whose
-// latest evidence expired at or before now is closed. Streams without evidence are absent
+// latest evidence expired at or before now is expired. Streams without evidence are absent
 // from the result.
 func EvidenceSubjects(ctx context.Context, db *gorm.DB, streamIDs []uuid.UUID, now time.Time) (map[uuid.UUID]*EvidenceSubject, error) {
 	out := make(map[uuid.UUID]*EvidenceSubject, len(streamIDs))
@@ -119,7 +119,7 @@ func buildEvidenceSubject(ev *relational.Evidence, identity map[uuid.UUID]map[st
 		doc.Expires = ev.Expires.UTC()
 	}
 	if doc.Expired(now) {
-		doc.Status = StatusClosed
+		doc.Status = StatusExpired
 	}
 	for _, l := range ev.Labels {
 		doc.Labels[l.Name] = l.Value

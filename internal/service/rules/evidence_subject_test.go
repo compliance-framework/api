@@ -19,9 +19,9 @@ func evidenceWith(state string, expires *time.Time) *relational.Evidence {
 	}
 }
 
-// A stream is closed from its latest evidence's expiry on; reported_status keeps what the
+// A stream is expired from its latest evidence's expiry on; reported_status keeps what the
 // evidence said.
-func TestEvidenceSubjectClosesOnExpiry(t *testing.T) {
+func TestEvidenceSubjectExpiresOnExpiry(t *testing.T) {
 	expires := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	ev := evidenceWith("not-satisfied", &expires)
 
@@ -32,14 +32,14 @@ func TestEvidenceSubjectClosesOnExpiry(t *testing.T) {
 
 	for _, now := range []time.Time{expires, expires.Add(time.Hour)} {
 		after := buildEvidenceSubject(ev, nil, now)
-		assert.Equal(t, StatusClosed, after.Status, "at %s", now)
+		assert.Equal(t, StatusExpired, after.Status, "at %s", now)
 		assert.Equal(t, "not-satisfied", after.ReportedStatus)
 		assert.True(t, after.Expires.Equal(expires), "expires is kept")
 	}
 }
 
 // Without expires a stream keeps its last status however old it is.
-func TestEvidenceSubjectWithoutExpiresNeverCloses(t *testing.T) {
+func TestEvidenceSubjectWithoutExpiresNeverExpires(t *testing.T) {
 	doc := buildEvidenceSubject(evidenceWith("satisfied", nil), nil, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
 	assert.Equal(t, "satisfied", doc.Status)
 	assert.Equal(t, "satisfied", doc.ReportedStatus)
@@ -47,21 +47,21 @@ func TestEvidenceSubjectWithoutExpiresNeverCloses(t *testing.T) {
 }
 
 // Rules see both fields, and the JSON document carries them.
-func TestEvidenceSubjectClosedInCEL(t *testing.T) {
+func TestEvidenceSubjectExpiredInCEL(t *testing.T) {
 	env, err := NewEvidenceEnv(0)
 	assert.NoError(t, err)
 	expires := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	doc := buildEvidenceSubject(evidenceWith("not-satisfied", &expires), nil, expires)
 
-	closed, err := env.Compile(ExprWhen, `subject.status == "closed" && subject.reported_status == "not-satisfied"`)
+	expired, err := env.Compile(ExprWhen, `subject.status == "expired" && subject.reported_status == "not-satisfied"`)
 	assert.NoError(t, err)
-	matched, err := closed.EvalBool(Activation{Subject: doc, Now: expires})
+	matched, err := expired.EvalBool(Activation{Subject: doc, Now: expires})
 	assert.NoError(t, err)
 	assert.True(t, matched)
 
 	raw, err := doc.Document()
 	assert.NoError(t, err)
-	assert.Contains(t, string(raw), `"status":"closed"`)
+	assert.Contains(t, string(raw), `"status":"expired"`)
 	assert.Contains(t, string(raw), `"reported-status":"not-satisfied"`, "JSON keys are kebab-case")
 	assert.NotContains(t, string(raw), `reported_status`)
 }

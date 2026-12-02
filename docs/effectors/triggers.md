@@ -168,11 +168,11 @@ Subject: an evidence **stream** (all evidence sharing a stream UUID), as of its 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id`, `title` | string | |
-| `status` | string | OSCAL objective status of the latest evidence (`satisfied`, `not-satisfied`, or another state the plugin reports), or `closed` once that evidence has expired (`now` is at or past `expires`). A closed stream stays closed until new evidence arrives, which reopens it with its own status |
-| `reported_status` | string | OSCAL objective status the latest evidence reported, also after it expired. `subject.status == "closed" && subject.reported_status == "not-satisfied"` is a stream that stopped reporting while failing |
+| `status` | string | OSCAL objective status of the latest evidence (`satisfied`, `not-satisfied`, or another state the plugin reports), or `expired` once that evidence has expired (`now` is at or past `expires`). An expired stream stays expired until new evidence arrives, which gives it back its own status |
+| `reported_status` | string | OSCAL objective status the latest evidence reported, also after it expired. `subject.status == "expired" && subject.reported_status == "not-satisfied"` is a stream that stopped reporting while failing. In JSON (subject documents in previews and effect documents) the field is `reported-status` |
 | `labels` | map(string, string) | |
 | `start`, `end` | timestamp | Of the latest evidence |
-| `expires` | timestamp, optional | When the latest evidence expires: from then on `status` is `closed`. Ingest gives evidence without one `end` + `CCF_EVIDENCE_DEFAULT_EXPIRY_MONTHS` (1 by default); streams without `expires` keep their last status |
+| `expires` | timestamp, optional | When the latest evidence expires: from then on `status` is `expired`. Ingest gives evidence without one `end` + `CCF_EVIDENCE_DEFAULT_EXPIRY_MONTHS` (1 by default); streams without `expires` keep their last status |
 | `subjects` | list(Subject) | `{id, type, title, props: list({name, ns?, value}), links: list({href, rel?})}`. No identity field: targets are built from these, see [user interface](user-interface.md#targets) |
 | `components` | list(Component) | `{id, title, labels: map(string, string)}`. A component's identity in CCF is its set of identity labels |
 | `matches_filter(id)` | bool | The stream's latest evidence matches the saved filter, evaluated live ([Filters](#filters)). `id` must be a literal |
@@ -303,7 +303,7 @@ action's `delay`, an exception's expiry.
   `rules.evaluate-expiry` job per stream, asked for whenever the stream is evaluated before
   it expires: it runs at the earliest expiry asked for and, if newer evidence expires later,
   waits for that instead. When it runs at or past the latest evidence's `expires`, it
-  evaluates the stream, which is now `closed`.
+  evaluates the stream, which is now `expired`.
 - For `now` in expressions, the engine evaluates `when` with `now` as an **unknown** (cel-go
   partial evaluation). Subjects whose result doesn't depend on `now` need no timer. For the
   others, the engine adds them to a time-dependent set that a sweep re-evaluates (default

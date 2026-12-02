@@ -51,19 +51,19 @@ func (s *EngineSuite) expire(stream uuid.UUID) time.Duration {
 	return wait
 }
 
-// A failing stream whose evidence expires is closed from then on: the evaluation scheduled
-// at the expiry clears the failing rule's effect and activates a rule on closed streams; new
-// evidence reopens the stream with its real status.
-func (s *EngineSuite) TestExpiredStreamCloses() {
+// A failing stream whose evidence expires is expired from then on: the evaluation scheduled
+// at the expiry clears the failing rule's effect and activates a rule on expired streams; new
+// evidence gives the stream back its real status.
+func (s *EngineSuite) TestStreamExpires() {
 	failing := s.rule.Actions[0].ID
 	target := `"slack-user:" + subject.labels["owner"]`
-	closedRule := effectors.Rule{
-		Name: "closed streams", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState,
-		WhenExpr: `subject.status == "closed" && subject.reported_status == "not-satisfied"`, Enabled: true,
+	expiredRule := effectors.Rule{
+		Name: "expired streams", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState,
+		WhenExpr: `subject.status == "expired" && subject.reported_status == "not-satisfied"`, Enabled: true,
 		Actions: []effectors.RuleAction{{AgentID: *s.agent.ID, EffectorAction: "notify-owner", TargetExpr: &target, Status: effectors.RuleActionStatusOK}},
 	}
-	s.Require().NoError(s.DB.Create(&closedRule).Error)
-	closed := closedRule.Actions[0].ID
+	s.Require().NoError(s.DB.Create(&expiredRule).Error)
+	expired := expiredRule.Actions[0].ID
 	a := uuid.New()
 	expires := s.t0.Add(30 * time.Minute)
 
@@ -83,33 +83,33 @@ func (s *EngineSuite) TestExpiredStreamCloses() {
 	// Run early, the job evaluates nothing and waits for the expiry.
 	s.Equal(20*time.Minute, s.expire(a))
 	var none effectors.Effect
-	s.Require().Error(s.DB.First(&none, "rule_action_id = ?", closed).Error, "not closed yet: no effect")
+	s.Require().Error(s.DB.First(&none, "rule_action_id = ?", expired).Error, "not expired yet: no effect")
 
-	// At the expiry the stream is closed.
+	// At the expiry the stream is expired.
 	s.at(30 * time.Minute)
 	s.Zero(s.expire(a))
 	e := s.actionEffect(failing)
 	s.Equal(effectors.EffectStateInactive, e.State)
 	s.Equal(effects.TransitionCleared, e.Transition)
-	c := s.actionEffect(closed)
+	c := s.actionEffect(expired)
 	s.Equal(effectors.EffectStateActive, c.State)
 	s.Equal(effects.TransitionActivated, c.Transition)
 	s.Len(s.expiriesOf(a), 2, "expired: nothing more to schedule")
 
 	var match effectors.RuleSubjectMatch
-	s.Require().NoError(s.DB.First(&match, "rule_id = ? AND subject_id = ?", closedRule.ID, a).Error)
+	s.Require().NoError(s.DB.First(&match, "rule_id = ? AND subject_id = ?", expiredRule.ID, a).Error)
 	var doc rules.EvidenceSubject
 	s.Require().NoError(json.Unmarshal(match.Document, &doc))
-	s.Equal(rules.StatusClosed, doc.Status)
+	s.Equal(rules.StatusExpired, doc.Status)
 	s.Equal("not-satisfied", doc.ReportedStatus)
 
-	// New evidence reopens the stream with its real status: the closed effect clears and the
+	// New evidence gives the stream back its real status: the expired effect clears and the
 	// failing rule matches again (pending for `for`). Its expiry is asked for.
 	s.at(40 * time.Minute)
 	s.collectExpiring(a, "UALICE", "not-satisfied", s.t0.Add(2*time.Hour))
 	s.evaluate(a)
-	s.Equal(effectors.EffectStateInactive, s.actionEffect(closed).State)
-	s.Equal(effects.TransitionCleared, s.actionEffect(closed).Transition)
+	s.Equal(effectors.EffectStateInactive, s.actionEffect(expired).State)
+	s.Equal(effects.TransitionCleared, s.actionEffect(expired).Transition)
 	s.Equal(effectors.EffectStatePending, s.actionEffect(failing).State)
 	s.Require().Len(s.expiriesOf(a), 3)
 	s.True(s.expiriesOf(a)[2].Equal(s.t0.Add(2 * time.Hour)))
@@ -118,8 +118,8 @@ func (s *EngineSuite) TestExpiredStreamCloses() {
 	s.Equal(80*time.Minute, s.expire(a))
 }
 
-// Evidence that is already expired when it arrives closes the stream at once, and nothing is
-// scheduled; a stream without expires is never closed, and its expiry job does nothing.
+// Evidence that is already expired when it arrives expires the stream at once, and nothing is
+// scheduled; a stream without expires never expires, and its expiry job does nothing.
 func (s *EngineSuite) TestAlreadyExpiredEvidenceAndNoExpiry() {
 	a, b := uuid.New(), uuid.New()
 	s.collectExpiring(a, "UALICE", "not-satisfied", s.t0.Add(-time.Minute))
@@ -133,7 +133,7 @@ func (s *EngineSuite) TestAlreadyExpiredEvidenceAndNoExpiry() {
 
 	var count int64
 	s.Require().NoError(s.DB.Model(&effectors.RuleSubjectMatch{}).Where("subject_id = ?", a).Count(&count).Error)
-	s.Zero(count, "closed: the failing rule doesn't match")
+	s.Zero(count, "expired: the failing rule doesn't match")
 	s.Require().NoError(s.DB.Model(&effectors.RuleSubjectMatch{}).Where("subject_id = ?", b).Count(&count).Error)
 	s.Equal(int64(1), count, "no expires: the last status holds")
 }

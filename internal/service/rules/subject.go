@@ -12,7 +12,7 @@ import (
 type EvidenceSubject struct {
 	ID    string `cel:"id" json:"id"`
 	Title string `cel:"title" json:"title"`
-	// Status is the latest evidence's state, or StatusClosed once it has expired.
+	// Status is the latest evidence's state, or StatusExpired once it has expired.
 	Status string `cel:"status" json:"status"`
 	// ReportedStatus is always the latest evidence's own state, expired or not.
 	ReportedStatus string               `cel:"reported_status" json:"reported-status"`
@@ -24,9 +24,9 @@ type EvidenceSubject struct {
 	Components     []EvidenceComponent  `cel:"components" json:"components"`
 }
 
-// StatusClosed is the status of a stream whose latest evidence has expired: it stays closed
-// until new evidence arrives.
-const StatusClosed = "closed"
+// StatusExpired is the status of a stream whose latest evidence has expired: it stays
+// expired until new evidence arrives.
+const StatusExpired = "expired"
 
 // Expired reports whether the latest evidence has an expiry and it has passed at now.
 func (s *EvidenceSubject) Expired(now time.Time) bool {

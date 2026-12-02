@@ -113,7 +113,7 @@ func (e *Engine) evaluateRules(ctx context.Context, source string, subjectID uui
 }
 
 // EvaluateExpiry evaluates a subject whose latest evidence has expired, so rules see it
-// closed (the rules.evaluate-expiry job). When that evidence expires later than now (newer
+// expired (the rules.evaluate-expiry job). When that evidence expires later than now (newer
 // evidence replaced the one the job was scheduled for, or the job runs early), it evaluates
 // nothing and returns how long to wait. A subject without evidence or expiry needs nothing.
 func (e *Engine) EvaluateExpiry(ctx context.Context, source string, subjectID uuid.UUID) (time.Duration, error) {
@@ -354,7 +354,7 @@ func newEvaluator(ctx context.Context, e *Engine, tx *gorm.DB, out *Outcome) *ev
 
 // subject builds a subject's document as of the evaluation. While its latest evidence has an
 // expiry still ahead, an evaluation is scheduled for then: from that time the stream is
-// closed, which changes what rules see without any write.
+// expired, which changes what rules see without any write.
 func (ev *evaluator) subject(source string, subjectID uuid.UUID) (*rules.EvidenceSubject, error) {
 	doc, err := rules.EvidenceSubjectFor(ev.ctx, ev.tx, subjectID, ev.now)
 	if err != nil {
