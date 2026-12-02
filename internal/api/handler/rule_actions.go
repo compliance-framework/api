@@ -142,7 +142,7 @@ func (h *RulesHandler) GetAction(ctx *echo.Context) error {
 // UpdateAction godoc
 //
 //	@Summary		Change a rule action
-//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
+//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left (active again, repeat count kept, next repeat one interval after the last). Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json
@@ -184,7 +184,8 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 
 	repointed := next.AgentID != current.AgentID || next.EffectorAction != current.EffectorAction
 	targetChanged := strPtrValue(next.TargetIdentity) != strPtrValue(current.TargetIdentity) || strPtrValue(next.TargetExpr) != strPtrValue(current.TargetExpr)
-	timingChanged := next.DelaySeconds != current.DelaySeconds || next.RepeatSeconds != current.RepeatSeconds || next.MaxRepeats != current.MaxRepeats
+	repeatsChanged := next.RepeatSeconds != current.RepeatSeconds || next.MaxRepeats != current.MaxRepeats
+	timingChanged := next.DelaySeconds != current.DelaySeconds || repeatsChanged
 	paramsChanged := paramsDiffer(current.Params, next.Params)
 
 	var after rules.AfterCommit
@@ -217,7 +218,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 			return nil
 		}
 		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged})
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged, RepeatsChanged: repeatsChanged})
 		return err
 	})
 	if err != nil {

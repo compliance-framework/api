@@ -370,3 +370,54 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 	}
 	return nil
 }
+
+// ResumeAction resumes the reminders of a rule action whose repeat or max repeats changed:
+// every finished effect on its current agent and effector action that has repeats left
+// (repeat set, and max repeats unset or above its repeat count) is active again, its repeat
+// count kept. Nothing is delivered now: its next repeat is scheduled at last repeat + repeat
+// (at once when that has passed) and delivers repeated, or finished when it reaches the new
+// max repeats.
+func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
+	if action.RepeatSeconds <= 0 {
+		return nil
+	}
+	q := m.tx.Model(&effectors.Effect{}).
+		Where("rule_action_id = ? AND agent_id = ? AND effector_action = ? AND state = ?", action.ID, action.AgentID, action.EffectorAction, effectors.EffectStateFinished)
+	if action.MaxRepeats > 0 {
+		q = q.Where("repeat_count < ?", action.MaxRepeats)
+	}
+	var ids []uuid.UUID
+	if err := q.Order("id").Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("list the action's finished effects: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	effects, err := m.lockEffects(ids)
+	if err != nil {
+		return err
+	}
+	repeat := time.Duration(action.RepeatSeconds) * time.Second
+	for i := range effects {
+		e := &effects[i]
+		if e.State != effectors.EffectStateFinished || (action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats) {
+			continue // changed since it was listed
+		}
+		e.State = effectors.EffectStateActive
+		if e.LastRepeatAt == nil {
+			now := m.now
+			e.LastRepeatAt = &now
+		}
+		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+			"state": e.State, "last_repeat_at": e.LastRepeatAt, "updated_at": m.now,
+		}).Error; err != nil {
+			return fmt.Errorf("resume effect: %w", err)
+		}
+		next := e.LastRepeatAt.Add(repeat)
+		if next.Before(m.now) {
+			next = m.now
+		}
+		m.out.tick(e.ID, next)
+	}
+	return nil
+}

@@ -34583,7 +34583,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. Changed params are checked against the registered parameter schema and the operator's locks (422 with params.\u003cpath\u003e fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.",
+                "description": "Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left (active again, repeat count kept, next repeat one interval after the last). Changed params are checked against the registered parameter schema and the operator's locks (422 with params.\u003cpath\u003e fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.",
                 "consumes": [
                     "application/json"
                 ],

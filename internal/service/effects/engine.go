@@ -299,6 +299,11 @@ func (e *Engine) Apply(_ context.Context, tx *gorm.DB, change rules.Change) (rul
 				return nil, err
 			}
 		}
+		if change.Kind == rules.ActionChanged && change.RepeatsChanged {
+			if err := m.ResumeAction(change.Action); err != nil {
+				return nil, err
+			}
+		}
 	case rules.ActionParamsChanged:
 		if err := m.RedeliverAction(change.Action); err != nil {
 			return nil, err

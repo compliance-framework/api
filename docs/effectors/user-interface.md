@@ -249,7 +249,15 @@ stopped reporting. A finished effect:
 - **triggers again on a new condition**: if a new subject enters it, it's active again, with
   its repeat count back to 0;
 - clears as usual if nothing matches any more (a block is still lifted when the problem is
-  fixed).
+  fixed);
+- **resumes when its repeats are raised**: changing the action's `repeat` or `max_repeats` so
+  that the effect has repeats left (`max_repeats` above its repeat count, or removed) makes it
+  active again with its repeat count kept. Nothing is delivered at that moment: the next
+  repeat comes one `repeat` after the last one (at once if that time has passed) and is
+  delivered as `repeated`, or as `finished` if it reaches the new `max_repeats`.
+
+Lowering `max_repeats` to or below an active effect's repeat count doesn't deliver anything
+either: its next repeat is delivered as `finished`, with the repeat count it reached.
 
 No source has to define when its subjects are "alive", so this works the same for evidence,
 risks, workflows and every other source.
@@ -283,7 +291,7 @@ by (action ID, target), what happens to them on an edit is well defined:
 | --- | --- |
 | The rule's name or description | Nothing |
 | The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted |
-| An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way |
+| An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way. Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
 | An action's agent or effector action | Its effects are cleared on the old agent (transition `removed`), and the action is evaluated from scratch on the new one |
 | Deleting an action | Its effects are cleared (`removed`) |
 
