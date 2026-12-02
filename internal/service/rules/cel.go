@@ -328,12 +328,17 @@ func referencesVariable(a *ast.AST, name string) bool {
 	return found
 }
 
-// unguardedMapLookups warns about map[key] lookups with a literal key that the expression
-// never guards with `key in map` (or has(map.key)): they fail on subjects without the key.
+// unguardedMapLookups warns about map lookups with a literal key, `map["key"]` or the dotted
+// `map.key`, that the expression never guards with `key in map` (or has(map.key)): they fail
+// on subjects without the key.
 func unguardedMapLookups(a *ast.AST) []Issue {
 	type lookup struct{ operand, key string }
-	var lookups []lookup
-	var positions []int64
+	type found struct {
+		lookup
+		text string // the lookup as written: subject.labels["team"] or subject.labels.team
+		pos  int64
+	}
+	var lookups []found
 	guards := map[lookup]bool{}
 
 	ast.PostOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
@@ -350,8 +355,8 @@ func unguardedMapLookups(a *ast.AST) []Issue {
 				if !ok || a.GetType(args[0].ID()).Kind() != types.MapKind {
 					return
 				}
-				lookups = append(lookups, lookup{operand: renderOperand(args[0]), key: key})
-				positions = append(positions, e.ID())
+				operand := renderOperand(args[0])
+				lookups = append(lookups, found{lookup{operand, key}, fmt.Sprintf("%s[%q]", operand, key), e.ID()})
 			case "@in":
 				if len(args) != 2 || args[0].Kind() != ast.LiteralKind {
 					return
@@ -362,21 +367,27 @@ func unguardedMapLookups(a *ast.AST) []Issue {
 			}
 		case ast.SelectKind:
 			sel := e.AsSelect()
+			operand := renderOperand(sel.Operand())
 			if sel.IsTestOnly() {
-				guards[lookup{operand: renderOperand(sel.Operand()), key: sel.FieldName()}] = true
+				guards[lookup{operand: operand, key: sel.FieldName()}] = true
+				return
+			}
+			// A field selection on a map reads a key: subject.labels.owner.
+			if a.GetType(sel.Operand().ID()).Kind() == types.MapKind {
+				lookups = append(lookups, found{lookup{operand, sel.FieldName()}, operand + "." + sel.FieldName(), e.ID()})
 			}
 		}
 	}))
 
 	var out []Issue
 	seen := map[lookup]bool{}
-	for i, l := range lookups {
-		if guards[l] || seen[l] || l.operand == "" {
+	for _, l := range lookups {
+		if guards[l.lookup] || seen[l.lookup] || l.operand == "" {
 			continue
 		}
-		seen[l] = true
-		issue := Issue{Message: fmt.Sprintf("%s[%q] fails on subjects without the key %q: guard it with %q in %s", l.operand, l.key, l.key, l.key, l.operand)}
-		if loc := a.SourceInfo().GetStartLocation(positions[i]); loc.Line() > 0 {
+		seen[l.lookup] = true
+		issue := Issue{Message: fmt.Sprintf("%s fails on subjects without the key %q: guard it with %q in %s", l.text, l.key, l.key, l.operand)}
+		if loc := a.SourceInfo().GetStartLocation(l.pos); loc.Line() > 0 {
 			issue.Line = loc.Line()
 			issue.Column = loc.Column() + 1
 		}

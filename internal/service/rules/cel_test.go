@@ -145,6 +145,28 @@ func TestUnguardedMapLookupWarnings(t *testing.T) {
 	guarded, err := env.Compile(ExprWhen, `"team" in subject.labels && subject.labels["team"] == "payments"`)
 	require.NoError(t, err)
 	assert.Empty(t, guarded.Warnings)
+
+	// The dotted form reads the key too, and fails the same way at runtime.
+	dotted, err := env.Compile(ExprTarget, `"slack-handle:" + subject.labels.owner`)
+	require.NoError(t, err)
+	require.Len(t, dotted.Warnings, 1)
+	assert.Contains(t, dotted.Warnings[0].Message, `subject.labels.owner`)
+	assert.Contains(t, dotted.Warnings[0].Message, `"owner" in subject.labels`)
+	assert.Equal(t, 1, dotted.Warnings[0].Line)
+	_, err = dotted.EvalTargets(Activation{Subject: &EvidenceSubject{Labels: map[string]string{"team": "payments"}}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no such key")
+
+	for _, expr := range []string{
+		`has(subject.labels.owner) && subject.labels.owner == "payments"`,
+		`"owner" in subject.labels && subject.labels.owner == "payments"`,
+		`has(subject.labels.owner) && subject.labels["owner"] == "payments"`,
+		`has(subject.labels.owner)`,
+	} {
+		c, err := env.Compile(ExprWhen, expr)
+		require.NoError(t, err, expr)
+		assert.Empty(t, c.Warnings, "%s: has() and in are guards, not lookups", expr)
+	}
 }
 
 func TestUsesNow(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compliance-framework/api/internal/authz"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 )
 
@@ -132,7 +133,7 @@ func evidenceSource() Source {
 		Name:          effectors.SourceEvidence,
 		Description:   "Evidence streams. A stream changes on every collection run; each change re-evaluates the source's rules for that stream.",
 		Kinds:         []string{effectors.RuleKindState},
-		AuthzResource: "evidence",
+		AuthzResource: authz.ResourceEvidence,
 		Subject:       "Subject",
 		Variables: []Field{
 			{Name: "subject", Type: "Subject", Description: "The subject being evaluated."},
