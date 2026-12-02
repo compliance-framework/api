@@ -1,0 +1,2 @@
+lisa-addressed:
+- #602 thread (Locked swallowed its decode error): Locked returns ([]string, error) on 10-models; CheckParams (introduced here, 17) treats a decode error as '*' (fail closed); tests added.
