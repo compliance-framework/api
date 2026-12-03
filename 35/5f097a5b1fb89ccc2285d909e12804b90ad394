@@ -1,0 +1,5 @@
+lisa-selfreview:
+pass 1 (strict):
+- [must-fix CORE-XREPO-002] rules_preview.go rulePreviewResponse: error-count / errors-truncated not tracked for the UI. The UI effectors work follows the api stack; tracked in docs/effectors/lld/ui.md (RulePreview.vue).
+- [should-fix CORE-DUP-001] agent_delete_race_integration_test.go sendAs copied doAs's request building: doAs now waits on sendAs.
+- [nit CORE-STYLE-001] machine.go ReconcileSubject lock-order comment bullet overlong after the ResumeAction edit: reflowed.
