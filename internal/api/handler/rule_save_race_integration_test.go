@@ -5,6 +5,7 @@ package handler
 import (
 	"net/http"
 
+	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
@@ -149,4 +150,27 @@ func (suite *RulesApiIntegrationSuite) TestSaveRacingRuleEnable() {
 			suite.True(suite.lifecycle.changes[0].Rule.Enabled, "the change carries the enabled rule")
 		})
 	}
+}
+
+// A deactivated agent named by its ID is accepted, as validation accepts it: a rule and a
+// target-only change of an action on it save. A deleted agent is unknown (422).
+func (suite *RulesApiIntegrationSuite) TestSaveOnDeactivatedAgent() {
+	rule := suite.createRule()
+	suite.Require().NoError(suite.DB.Model(&relational.Agent{}).Where("id = ?", *suite.agent.ID).Update("is_active", false).Error)
+
+	byID := suite.validRule()
+	byID["actions"] = []any{ruleAction(byID, 1)}
+	rec := suite.do(http.MethodPost, "/api/rules", byID)
+	suite.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+
+	change := ruleAction(suite.validRule(), 1)
+	change["target"] = map[string]any{"identity": "slack-channel:#platform-ops"}
+	rec = suite.do(http.MethodPut, "/api/rules/"+rule.ID.String()+"/actions/"+rule.Actions[1].ID.String(), change)
+	suite.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+	suite.Equal("slack-channel:#platform-ops", decodeData[ruleActionResponse](suite, rec).Target.Identity)
+
+	suite.Require().NoError(suite.DB.Delete(&relational.Agent{}, "id = ?", *suite.agent.ID).Error)
+	rec = suite.do(http.MethodPost, "/api/rules", byID)
+	suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	suite.Contains(suite.errorsOf(rec)["actions[0].effector.agent"], "no agent with ID "+suite.agent.ID.String())
 }

@@ -89,8 +89,8 @@ func (suite *RulesApiIntegrationSuite) TestRuleSaveRacingAgentDelete() {
 	rec := <-sent
 	suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	errs := suite.errorsOf(rec)
-	suite.Contains(errs["actions[0].effector.agent"], "no active agent with ID "+suite.agent.ID.String())
-	suite.Contains(errs["actions[1].effector.agent"], "no active agent with ID "+suite.agent.ID.String())
+	suite.Contains(errs["actions[0].effector.agent"], "no agent with ID "+suite.agent.ID.String())
+	suite.Contains(errs["actions[1].effector.agent"], "no agent with ID "+suite.agent.ID.String())
 	var count int64
 	suite.Require().NoError(suite.DB.Model(&effectors.Rule{}).Count(&count).Error)
 	suite.Zero(count)
@@ -125,7 +125,7 @@ func (suite *RulesApiIntegrationSuite) TestActionSaveRacingAgentDelete() {
 
 			rec := <-sent
 			suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-			suite.Contains(suite.errorsOf(rec)["effector.agent"], "no active agent with ID "+other.ID.String())
+			suite.Contains(suite.errorsOf(rec)["effector.agent"], "no agent with ID "+other.ID.String())
 		})
 	}
 	var after []effectors.RuleAction

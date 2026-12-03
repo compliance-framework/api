@@ -383,15 +383,15 @@ func (h *RulesHandler) canReadSource(ctx *echo.Context, src rules.Source) bool {
 	return decision.Allow
 }
 
-// agentsGoneError fails a rule or rule action save whose agent was deleted or deactivated
-// after validation.
+// agentsGoneError fails a rule or rule action save whose agent was deleted after
+// validation.
 type agentsGoneError struct{ ids map[uuid.UUID]bool }
 
-func (e *agentsGoneError) Error() string { return "agent deleted or deactivated" }
+func (e *agentsGoneError) Error() string { return "agent deleted" }
 
-// message is the field error for a gone agent, as for an unknown one.
+// message is the field error for a deleted agent, as for an unknown one (rules.ResolveAgent).
 func (e *agentsGoneError) message(id uuid.UUID) string {
-	return fmt.Errorf("%w: no active agent with ID %s", rules.ErrAgentNotFound, id).Error()
+	return fmt.Errorf("%w: no agent with ID %s", rules.ErrAgentNotFound, id).Error()
 }
 
 // lockAgents share-locks, in id order and for the rest of the save transaction, the agents
@@ -399,7 +399,8 @@ func (e *agentsGoneError) message(id uuid.UUID) string {
 // order only). Deleting an agent locks its row first, then lists the rules using it, so a
 // save either commits before that list is read or waits and finds the agent gone. A save
 // takes these locks before any rule or rule action row. It fails with *agentsGoneError when
-// an agent of set is gone or inactive.
+// an agent of set is deleted. A deactivated agent is kept, as rules.ResolveAgent accepts it
+// by ID.
 func lockAgents(tx *gorm.DB, set, others []uuid.UUID) error {
 	all := append(append([]uuid.UUID{}, set...), others...)
 	if len(all) == 0 {
@@ -407,7 +408,7 @@ func lockAgents(tx *gorm.DB, set, others []uuid.UUID) error {
 	}
 	var live []uuid.UUID
 	if err := tx.Model(&relational.Agent{}).Clauses(clause.Locking{Strength: "SHARE"}).
-		Where("id IN ? AND is_active", all).Order("id").Pluck("id", &live).Error; err != nil {
+		Where("id IN ?", all).Order("id").Pluck("id", &live).Error; err != nil {
 		return fmt.Errorf("lock agents: %w", err)
 	}
 	gone := map[uuid.UUID]bool{}

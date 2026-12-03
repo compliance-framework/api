@@ -306,8 +306,8 @@ returned as-is. Every handler gets swag annotations; run `make swag`.
 `?confirm=delete-rules`; then delete those rules (clearing their other effects first). The
 delete locks the agent's row first and lists its rules in the same transaction; a rule or
 rule action save that sets an agent share-locks that row in its own transaction (before the
-rule's rows) and fails `422` if the agent is gone or inactive, so no rule is left on a
-deleted agent.
+rule's rows) and fails `422` if the agent is gone, so no rule is left on a deleted agent. A
+deactivated agent can still be saved by its ID, as validation accepts it.
 
 A rule or rule action save locks the rule's row in its transaction (after the agents, before
 the rule's actions) and judges the change against the rule as it is then, not as the route
