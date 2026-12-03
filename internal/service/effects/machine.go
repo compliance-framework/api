@@ -42,10 +42,10 @@ func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
 // by id). The other lockers of effect rows can't close a cycle with it either:
 //   - Tick, Redeliver and the agent's status report lock a single effect and wait for nothing
 //     else while they hold it;
-//   - rule and rule action changes (Clear, DropPending, RedeliverAction; ResumeAction
-//     locks none) update the rule's row before they touch its effects, which waits for every evaluation
-//     holding the rule's share lock, and new evaluations wait for the change: they never
-//     work on the same rule's effects at once;
+//   - rule and rule action changes (Clear, DropPending, RedeliverAction; ResumeAction locks
+//     none) update the rule's row before they touch its effects, which waits for every
+//     evaluation holding the rule's share lock, and new evaluations wait for the change:
+//     they never work on the same rule's effects at once;
 //   - deleting an agent locks its rules the same way before dropping its effects;
 //   - Prune skips effect rows locked by anyone (SKIP LOCKED), so it never waits for one.
 func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleAction, subjectID uuid.UUID, targets []string, matchedSince time.Time) error {

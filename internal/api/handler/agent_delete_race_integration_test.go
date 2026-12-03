@@ -19,12 +19,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// sendAs sends an authenticated user request to server in the background.
+// sendAs sends an authenticated user request to server in the background (the body, when
+// not nil, as JSON).
 func sendAs(s *tests.IntegrationTestSuite, server *api.Server, method, path string, body any) <-chan *httptest.ResponseRecorder {
 	token, err := s.GetAuthToken()
 	s.Require().NoError(err)
-	raw, err := json.Marshal(body)
-	s.Require().NoError(err)
+	var raw []byte
+	if body != nil {
+		raw, err = json.Marshal(body)
+		s.Require().NoError(err)
+	}
 	out := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
