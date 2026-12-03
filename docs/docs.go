@@ -34127,7 +34127,7 @@ const docTemplate = `{
         },
         "/rules/preview": {
             "post": {
-                "description": "Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action.",
+                "description": "Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action. error-count counts every evaluation error and errors-truncated says some aren't listed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -45145,11 +45145,19 @@ const docTemplate = `{
                 "duration-ms": {
                     "type": "integer"
                 },
+                "error-count": {
+                    "description": "ErrorCount counts every evaluation error; Errors lists the first 100.",
+                    "type": "integer"
+                },
                 "errors": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.previewError"
                     }
+                },
+                "errors-truncated": {
+                    "description": "ErrorsTruncated: more errors than Errors lists.",
+                    "type": "boolean"
                 },
                 "evaluated": {
                     "description": "Evaluated is how many subjects were evaluated; Matched how many match now.",

@@ -56,6 +56,10 @@ type PreviewResult struct {
 	Actions []PreviewAction
 	// Errors are evaluation errors, up to MaxErrors.
 	Errors []PreviewError
+	// ErrorCount counts every evaluation error, listed or not.
+	ErrorCount int
+	// ErrorsTruncated: more errors than listed (ErrorCount > len(Errors)).
+	ErrorsTruncated bool
 }
 
 // PreviewAction is what one action resolves the matching subjects to.
@@ -112,9 +116,12 @@ func Preview(ctx context.Context, db *gorm.DB, when *Compiled, plans []ActionPla
 		t.Subjects = append(t.Subjects, subjectID)
 	}
 	addError := func(subjectID string, actionIndex *int, expr string, err error) {
+		res.ErrorCount++
 		if len(res.Errors) < opts.MaxErrors {
 			res.Errors = append(res.Errors, PreviewError{SubjectID: subjectID, ActionIndex: actionIndex, Expression: expr, Error: err.Error()})
+			return
 		}
+		res.ErrorsTruncated = true
 	}
 
 	after := uuid.Nil

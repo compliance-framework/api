@@ -614,6 +614,8 @@ flowchart TD
   fall outside the effector action's targets;
 - expression cost estimates, and how long evaluation took;
 - each named effector's status;
+- evaluation errors (the first 100), with `error-count`, every error counted, and
+  `errors-truncated` when some aren't listed;
 - warnings, such as target expressions that returned nothing for some subjects.
 
 Validation on save (`422` with field errors):
