@@ -212,10 +212,18 @@ func (w *DomainEventsDispatchWorker) Work(ctx context.Context, _ *river.Job[Doma
 // evaluation is already running keeps its newest outbox row, since that evaluation may have
 // read the subject before the change; queued duplicates are fine (they read it later). An
 // engine job row with a bad payload is logged and dropped.
+//
+// Engine job rows with the same unique key are folded into one job: River's unique insert
+// fails the whole statement when two of its rows share a key (SQLSTATE 21000), which would
+// fail every later dispatch the same way. Identical tick rows are the normal case: every
+// transaction that settles an effect writes its next tick. Expiries are folded per subject,
+// the others by their args (River's unique key); a folded row is marked processed with the
+// batch.
 func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outbox.Batch, logger *zap.SugaredLogger) ([]int64, error) {
 	params := make([]river.InsertManyParams, 0, len(batch.Subjects)+len(batch.Jobs))
 	jobAt := map[int]outbox.Job{}                  // param index -> its engine job row
 	expiryAt := map[rules.EvaluateExpiryArgs]int{} // (source, subject) -> param index of its earliest expiry
+	seen := map[string]struct{}{}                  // kind and args of the other engine jobs in params
 	for _, s := range batch.Subjects {
 		params = append(params, river.InsertManyParams{
 			Args:       rules.EvaluateSubjectArgs{Source: s.Source, SubjectID: s.SubjectID},
@@ -240,6 +248,11 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 				continue
 			}
 			expiryAt[key] = len(params)
+		} else if key, ok := uniqueKey(p.Args); ok {
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
 		}
 		jobAt[len(params)] = j
 		params = append(params, p)
@@ -277,6 +290,15 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 		}
 	}
 	return keep, nil
+}
+
+// uniqueKey is a job's kind and encoded args, what River's ByArgs uniqueness compares.
+func uniqueKey(args river.JobArgs) (string, bool) {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "", false
+	}
+	return args.Kind() + " " + string(raw), true
 }
 
 func (w *DomainEventsDispatchWorker) dispatchOnce(ctx context.Context, enqueue outbox.EnqueueFunc) (int, error) {

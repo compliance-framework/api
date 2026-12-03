@@ -168,6 +168,32 @@ func (s *DomainEventsDispatchSuite) TestDispatchEnqueuesEngineJobs() {
 	s.Zero(s.unprocessed())
 }
 
+// Identical engine job rows in one batch (a tick of one effect at one time, a delivery of one
+// generation) are one job. Inserted together, River's unique insert would fail the whole
+// statement (SQLSTATE 21000) and with it every later dispatch.
+func (s *DomainEventsDispatchSuite) TestDispatchFoldsIdenticalEngineJobs() {
+	w := s.newWorker()
+	s.Require().NoError(s.DB.Create(&effectors.Rule{Name: "r", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true}).Error)
+	effectID, subject := uuid.New(), uuid.New()
+	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	for range 2 {
+		_, err := outbox.WriteJob(s.DB, effectors.DomainEventEffectTick, effectID, effects.TickPayload{At: at}, time.Now())
+		s.Require().NoError(err)
+		_, err = outbox.WriteJob(s.DB, effectors.DomainEventEffectDeliver, effectID, effects.DeliverPayload{Generation: 4}, time.Now())
+		s.Require().NoError(err)
+	}
+	s.Require().NoError(outbox.SubjectChanged(s.DB, effectors.SourceEvidence, subject))
+
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+
+	s.Zero(s.unprocessed(), "every row processed, folded ones included")
+	kinds := map[string]int{}
+	for _, j := range s.jobs() {
+		kinds[j.Kind]++
+	}
+	s.Equal(map[string]int{effects.JobKindTick: 1, effects.JobKindDeliver: 1, rules.JobKindEvaluateSubject: 1}, kinds)
+}
+
 func (s *DomainEventsDispatchSuite) writeExpiry(subject uuid.UUID, at time.Time) {
 	_, err := outbox.WriteJob(s.DB, effectors.DomainEventSubjectExpiry, subject, effects.ExpiryPayload{Source: effectors.SourceEvidence, At: at}, time.Now())
 	s.Require().NoError(err)

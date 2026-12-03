@@ -186,7 +186,9 @@ durable delivery.
 - River periodic job `domain-events.dispatch`, every 2s: in one transaction, select up to 500
   unprocessed rows `FOR UPDATE SKIP LOCKED`, group by (source, subject), enqueue one
   `rules.evaluate-subject` job per distinct subject, and the job of each `engine` row, and set
-  `processed_at`.
+  `processed_at`. Engine rows with the same job (a tick of one effect at one time, a delivery
+  of one generation; every transaction that settles an effect writes its next tick) are one
+  job: River's unique insert fails the whole batch when two of its jobs share a key.
 - `rules.evaluate-subject` is unique by args while available, scheduled, retryable or
   running (River requires running), so a burst of changes is one queued evaluation. When the
   duplicate is a **running** evaluation, which may have read the subject before the change,
