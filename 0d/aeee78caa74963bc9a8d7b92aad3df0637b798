@@ -1,0 +1,5 @@
+lisa-selfreview:
+Round 2 self-review (pass 1, diff 72759dc..HEAD):
+- [should-fix CORE-DUP-001] handler tests: waitLockedOut duplicated the polling of the new waitLockedOrDone: now calls it (fixed).
+- [nit] the effector package's prune race tests keep their own pauseAtActionDelete/waitLockedOrDone (different test package from handler's); no shared integration helper package for them yet. Deferred.
+Pass 2: no blocker/must-fix; approve.
