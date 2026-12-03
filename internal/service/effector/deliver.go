@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational"
@@ -127,7 +126,7 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 		code := resp.StatusCode
 		row.StatusCode = &code
 		if code >= 300 {
-			msg := truncateUTF8(strings.TrimSpace(string(resp.Body)), maxRecordedResponseBytes)
+			msg := effectors.StorableText(strings.TrimSpace(string(resp.Body)), maxRecordedResponseBytes)
 			if msg != "" {
 				row.Error = &msg
 			}
@@ -181,9 +180,9 @@ func rejectionReason(body []byte) string {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(body, &rejection) == nil && rejection.Error != "" {
-		return rejection.Error
+		return effectors.StorableText(rejection.Error, 200)
 	}
-	msg := truncateUTF8(strings.TrimSpace(string(body)), 200)
+	msg := effectors.StorableText(strings.TrimSpace(string(body)), 200)
 	if msg == "" {
 		msg = "forbidden"
 	}
@@ -247,16 +246,3 @@ func (d *Deliverer) setAgentStatus(ctx context.Context, agentID uuid.UUID, from,
 
 // maxRecordedResponseBytes bounds the response body recorded with a failed delivery.
 const maxRecordedResponseBytes = 1024
-
-// truncateUTF8 cuts s to at most n bytes without splitting a UTF-8 sequence (Postgres rejects
-// invalid UTF-8 in text columns).
-func truncateUTF8(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for len(s) > 0 && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
-}

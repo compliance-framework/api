@@ -20,9 +20,7 @@ func TestRejectionReason(t *testing.T) {
 	long := rejectionReason([]byte(strings.Repeat("é", 150)))
 	assert.LessOrEqual(t, len(long), 200)
 	assert.Equal(t, strings.Repeat("é", 100), long, "cut on a rune boundary")
-}
-
-func TestTruncateUTF8(t *testing.T) {
-	assert.Equal(t, "a", truncateUTF8("aé", 2))
-	assert.Equal(t, "abc", truncateUTF8("abc", 3))
+	// Storable as a rule error: no NUL, valid UTF-8 (Postgres would reject the row).
+	assert.Equal(t, "ab", rejectionReason([]byte(`{"error":"a\u0000b"}`)))
+	assert.Equal(t, "no \uFFFD", rejectionReason([]byte("no \xff")))
 }

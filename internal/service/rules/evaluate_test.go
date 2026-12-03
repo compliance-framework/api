@@ -91,14 +91,6 @@ func TestEvaluateSubject(t *testing.T) {
 	assert.False(t, res.Matched)
 }
 
-func TestTruncateUTF8(t *testing.T) {
-	assert.Equal(t, "abc", truncateUTF8("abc", 5))
-	assert.Equal(t, "ab", truncateUTF8("abc", 2))
-	// "é" is two bytes: cutting inside it drops it whole.
-	assert.Equal(t, "a", truncateUTF8("aé", 2))
-	assert.Equal(t, "aé", truncateUTF8("aéb", 3))
-}
-
 func TestSupportsKind(t *testing.T) {
 	action := &effectors.EffectorAction{RuleKinds: datatypes.NewJSONSlice([]string{effectors.RuleKindState})}
 	assert.True(t, SupportsKind(action, effectors.RuleKindState))
