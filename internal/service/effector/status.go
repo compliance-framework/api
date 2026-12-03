@@ -119,8 +119,22 @@ func (s *Service) hasActions(ctx context.Context, agentID uuid.UUID) (bool, erro
 	return n > 0, err
 }
 
+// wireStates maps each state an effect document shows (types.Effect.State) to the effect
+// states it shows that way: a pending effect is shown as inactive (effects.Document), so the
+// agent's ?state= filter matches what its documents say.
+var wireStates = map[string][]string{
+	types.EffectStateActive:   {effectors.EffectStateActive},
+	types.EffectStateFinished: {effectors.EffectStateFinished},
+	types.EffectStateInactive: {effectors.EffectStateInactive, effectors.EffectStatePending},
+	types.EffectStateOccurred: {types.EffectStateOccurred},
+}
+
+// wireStateNames are the keys of wireStates, for the error message.
+var wireStateNames = []string{types.EffectStateActive, types.EffectStateFinished, types.EffectStateInactive, types.EffectStateOccurred}
+
 // ListEffects returns one page of the effects the agent holds, ordered by ID, with their
-// documents built now. cursor is the previous page's next cursor ("" for the first page);
+// documents built now. state filters by the state the documents show (active, finished,
+// inactive, occurred); any other value is a *ValidationError. cursor is the previous page's next cursor ("" for the first page);
 // the returned cursor is "" on the last page.
 func (s *Service) ListEffects(ctx context.Context, agentID uuid.UUID, plugin, state, cursor string, limit int) ([]types.Effect, string, error) {
 	ok, err := s.hasActions(ctx, agentID)
@@ -142,7 +156,11 @@ func (s *Service) ListEffects(ctx context.Context, agentID uuid.UUID, plugin, st
 		q = q.Where("id > ?", after)
 	}
 	if state != "" {
-		q = q.Where("state = ?", state)
+		states, ok := wireStates[state]
+		if !ok {
+			return nil, "", &ValidationError{Fields: map[string]any{"state": fmt.Sprintf("%q must be one of %s", state, strings.Join(wireStateNames, ", "))}}
+		}
+		q = q.Where("state IN ?", states)
 	}
 	if plugin != "" {
 		q = q.Where("effector_action IN (?)", s.db.Model(&effectors.EffectorAction{}).Distinct("name").Where("agent_id = ? AND plugin = ?", agentID, plugin))

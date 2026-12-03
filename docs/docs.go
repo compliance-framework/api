@@ -4069,7 +4069,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only effects in this state",
+                        "description": "Only effects whose documents show this state: active, finished, inactive (pending included) or occurred; any other value is a 422",
                         "name": "state",
                         "in": "query"
                     },

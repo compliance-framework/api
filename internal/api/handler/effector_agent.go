@@ -120,7 +120,7 @@ func (h *EffectorAgentHandler) RegisterInstance(ctx *echo.Context) error {
 //	@Tags			Effectors
 //	@Produce		json
 //	@Param			plugin	query		string	false	"Only effects of this effector plugin's actions"
-//	@Param			state	query		string	false	"Only effects in this state"
+//	@Param			state	query		string	false	"Only effects whose documents show this state: active, finished, inactive (pending included) or occurred; any other value is a 422"
 //	@Param			cursor	query		string	false	"Cursor from the previous page"
 //	@Success		200		{object}	handler.GenericDataListResponse[types.Effect]
 //	@Failure		401		{object}	api.Error
