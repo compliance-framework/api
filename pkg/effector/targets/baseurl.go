@@ -21,7 +21,8 @@ var defaultPorts = map[string]string{"http": "80", "https": "443"}
 //   - the host is required and lowercased;
 //   - the scheme's default port (:80 for http, :443 for https) is removed;
 //   - trailing slashes are removed from the path;
-//   - a query, fragment or userinfo is rejected.
+//   - a query, fragment or userinfo is rejected;
+//   - an IPv6 zone ("[fe80::1%25en0]") is rejected: the canonical form could not be parsed back.
 //
 // Whether http is acceptable (CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS) is the caller's policy.
 func NormalizeBaseURL(raw string) (string, error) {
@@ -51,6 +52,10 @@ func NormalizeBaseURL(raw string) (string, error) {
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return "", fmt.Errorf("%w %q: host is required", ErrInvalidBaseURL, raw)
+	}
+	if strings.Contains(host, "%") {
+		// url.Parse unescapes "%25" in an IPv6 zone; written back unescaped, the URL no longer parses.
+		return "", fmt.Errorf("%w %q: an IPv6 zone is not allowed", ErrInvalidBaseURL, raw)
 	}
 	port := u.Port()
 	if port == defaultPorts[scheme] {
