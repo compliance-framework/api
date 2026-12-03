@@ -290,8 +290,8 @@ by (action ID, target), what happens to them on an edit is well defined:
 | Edit | Effects |
 | --- | --- |
 | The rule's name or description | Nothing |
-| The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted |
-| An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way. Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
+| The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted. Subjects still inside `for` (not entered yet) are dropped at once and added back, with the time they started matching, if they still match: until the re-evaluation reaches them, none enters on the old condition |
+| An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way (a target change drops the subjects not entered yet, as for a trigger change). Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
 | An action's agent or effector action | Its effects are cleared on the old agent (transition `removed`), and the action is evaluated from scratch on the new one |
 | Deleting an action | Its effects are cleared (`removed`) |
 

@@ -47,6 +47,9 @@ type Change struct {
 	// RepeatsChanged: the action's repeat or max repeats changed (ActionChanged): its
 	// finished effects with repeats left resume.
 	RepeatsChanged bool
+	// TargetChanged: the action's target changed (ActionChanged): subjects that haven't
+	// entered its effects yet are dropped until the backfill re-evaluates them.
+	TargetChanged bool
 }
 
 // AfterCommit is work to run once the transaction that saved a change commits (enqueuing

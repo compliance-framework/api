@@ -218,7 +218,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 			return nil
 		}
 		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged, RepeatsChanged: repeatsChanged})
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged, RepeatsChanged: repeatsChanged, TargetChanged: targetChanged})
 		return err
 	})
 	if err != nil {

@@ -278,3 +278,64 @@ func (s *EngineSuite) TestRedeliver() {
 	s.Equal(effects.TransitionRedelivered, s.effect("slack-user:UALICE").Transition)
 	s.Equal(effectors.EffectStateActive, s.effect("slack-user:UALICE").State)
 }
+
+// A trigger change drops the subjects still inside `for`: a tick before the backfill reaches
+// them must not enter (and deliver) a subject the new condition excludes. The backfill adds
+// back the ones that still match, with the time they started matching.
+func (s *EngineSuite) TestTriggerChangeDropsPendingSubjects() {
+	a, b := uuid.New(), uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.collect(b, "UBOB", "not-satisfied")
+	s.evaluate(a)
+	s.evaluate(b)
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State)
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UBOB").State)
+
+	// Only Alice's stream matches the new condition.
+	rule := s.rule
+	rule.WhenExpr = `subject.status == "not-satisfied" && subject.labels["owner"] == "UALICE"`
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("when_expr", rule.WhenExpr).Error)
+	s.apply(rules.Change{Kind: rules.RuleTriggerChanged, Rule: rule})
+	s.Equal(effectors.EffectStateInactive, s.effect("slack-user:UBOB").State, "never delivered: inactive silently")
+	s.Equal(effectors.EffectStateInactive, s.effect("slack-user:UALICE").State)
+
+	// Ticks past `for`, before the backfill: nobody enters, nothing is delivered.
+	s.at(11 * time.Minute)
+	s.tick("slack-user:UBOB")
+	s.tick("slack-user:UALICE")
+	s.Zero(s.effect("slack-user:UBOB").Generation)
+	s.Zero(s.effect("slack-user:UALICE").Generation)
+	s.Empty(s.sched.deliveries)
+
+	// The backfill adds Alice back; she has matched since t0, so she's past `for` already.
+	s.Require().NoError(s.engine.Backfill(context.Background(), rule.ID, nil))
+	alice := s.effect("slack-user:UALICE")
+	s.Equal(effectors.EffectStateActive, alice.State)
+	s.Equal(effects.TransitionActivated, alice.Transition)
+	s.Equal(effectors.EffectStateInactive, s.effect("slack-user:UBOB").State)
+	s.Zero(s.effect("slack-user:UBOB").Generation)
+}
+
+// A target change drops the action's subjects still inside `for` the same way; entered
+// subjects stay until the backfill re-evaluates them.
+func (s *EngineSuite) TestTargetChangeDropsPendingSubjects() {
+	a, b := uuid.New(), uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick("slack-user:UALICE") // Alice's stream entered: active
+	s.collect(b, "UBOB", "not-satisfied")
+	s.evaluate(b) // Bob's stream is pending
+
+	action := s.rule.Actions[0]
+	target := `"slack-user:UTEAM"`
+	action.TargetExpr = &target
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("id = ?", action.ID).Update("target_expr", target).Error)
+	s.apply(rules.Change{Kind: rules.ActionChanged, Rule: s.rule, Action: &action, TargetChanged: true})
+	s.Equal(effectors.EffectStateInactive, s.effect("slack-user:UBOB").State)
+	s.Equal(effectors.EffectStateActive, s.effect("slack-user:UALICE").State, "an entered subject stays until re-evaluated")
+
+	s.at(30 * time.Minute)
+	s.tick("slack-user:UBOB")
+	s.Zero(s.effect("slack-user:UBOB").Generation, "no activated delivery on the old target")
+}

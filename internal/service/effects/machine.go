@@ -42,10 +42,10 @@ func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
 // by id). The other lockers of effect rows can't close a cycle with it either:
 //   - Tick, Redeliver and the agent's status report lock a single effect and wait for nothing
 //     else while they hold it;
-//   - rule and rule action changes (Clear, RedeliverAction, ResumeAction) update the rule's
-//     row before they touch its effects, which waits for every evaluation holding the rule's
-//     share lock, and new evaluations wait for the change: they never work on the same
-//     rule's effects at once;
+//   - rule and rule action changes (Clear, DropPending, RedeliverAction, ResumeAction)
+//     update the rule's row before they touch its effects, which waits for every evaluation
+//     holding the rule's share lock, and new evaluations wait for the change: they never
+//     work on the same rule's effects at once;
 //   - deleting an agent locks its rules the same way before dropping its effects;
 //   - Prune skips effect rows locked by anyone (SKIP LOCKED), so it never waits for one.
 func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleAction, subjectID uuid.UUID, targets []string, matchedSince time.Time) error {
@@ -347,6 +347,53 @@ func (m *Machine) Clear(effectIDs []uuid.UUID, transition string) error {
 		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
 			"state": e.State, "generation": e.Generation, "transition": e.Transition,
 			"repeat_count": 0, "active_since": nil, "last_repeat_at": nil, "held": e.Held, "updated_at": m.now,
+		}).Error; err != nil {
+			return fmt.Errorf("save effect: %w", err)
+		}
+	}
+	return nil
+}
+
+// DropPending removes the subjects that haven't entered yet from the effects of a rule (or of
+// one of its actions, when actionID is set) whose condition or target just changed: until the
+// backfill reaches them they were evaluated against the old one, and a tick must not enter
+// them meanwhile. A pending effect left without subjects turns inactive silently (nothing was
+// delivered for it). The backfill adds back the subjects that still match, with the
+// matched_since their match kept; subjects that entered stay until it re-evaluates them.
+func (m *Machine) DropPending(ruleID uuid.UUID, actionID *uuid.UUID) error {
+	q := m.tx.Model(&effectors.Effect{}).Where("rule_id = ?", ruleID).
+		Where("EXISTS (SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = ccf_effects.id AND s.entered_at IS NULL)")
+	if actionID != nil {
+		q = q.Where("rule_action_id = ?", *actionID)
+	}
+	var ids []uuid.UUID
+	if err := q.Order("id").Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("list effects with pending subjects: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	effects, err := m.lockEffects(ids)
+	if err != nil {
+		return err
+	}
+	for i := range effects {
+		e := &effects[i]
+		if err := m.tx.Where("effect_id = ? AND entered_at IS NULL", e.ID).Delete(&effectors.EffectSubject{}).Error; err != nil {
+			return fmt.Errorf("drop pending subjects: %w", err)
+		}
+		if e.State != effectors.EffectStatePending {
+			continue // active or finished: its entered subjects hold it
+		}
+		var left int64
+		if err := m.tx.Model(&effectors.EffectSubject{}).Where("effect_id = ?", e.ID).Count(&left).Error; err != nil {
+			return fmt.Errorf("count effect subjects: %w", err)
+		}
+		if left > 0 {
+			continue
+		}
+		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+			"state": effectors.EffectStateInactive, "updated_at": m.now,
 		}).Error; err != nil {
 			return fmt.Errorf("save effect: %w", err)
 		}

@@ -176,6 +176,14 @@ func (suite *RulesApiIntegrationSuite) TestActions() {
 	suite.Equal(created.ID, updated.ID)
 	suite.Equal("1d", updated.Repeat)
 	suite.True(suite.lastChange().RepeatsChanged, "finished effects with repeats left resume")
+	suite.False(suite.lastChange().TargetChanged)
+
+	// A target change: flagged, so subjects not entered yet are dropped until re-evaluated.
+	rec = suite.do("PUT", one, fixed("platform-notify", "slack-channel:#platform-ops", map[string]any{"repeat": "24h"}))
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	suite.Equal(rules.ActionChanged, suite.lastChange().Kind)
+	suite.True(suite.lastChange().TargetChanged)
+	suite.False(suite.lastChange().RepeatsChanged)
 
 	// Repointing to another agent.
 	other := suite.registerAgent("eu-notify", time.Now())
@@ -189,7 +197,7 @@ func (suite *RulesApiIntegrationSuite) TestActions() {
 
 	suite.Require().Equal(204, suite.do("DELETE", one, nil).Code)
 	suite.Equal(404, suite.do("GET", one, nil).Code)
-	suite.Equal([]rules.ChangeKind{rules.ActionCreated, rules.ActionChanged, rules.ActionRepointed, rules.ActionDeleted}, suite.lifecycle.kinds())
+	suite.Equal([]rules.ChangeKind{rules.ActionCreated, rules.ActionChanged, rules.ActionChanged, rules.ActionRepointed, rules.ActionDeleted}, suite.lifecycle.kinds())
 	suite.Equal(404, suite.do("GET", base+"/"+uuid.NewString(), nil).Code)
 	suite.Equal(400, suite.do("GET", base+"/not-a-uuid", nil).Code)
 }

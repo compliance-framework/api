@@ -272,6 +272,11 @@ func (e *Engine) Apply(_ context.Context, tx *gorm.DB, change rules.Change) (rul
 	rule := change.Rule
 	switch change.Kind {
 	case rules.RuleCreated, rules.RuleTriggerChanged, rules.RuleEnabled:
+		if change.Kind == rules.RuleTriggerChanged {
+			if err := m.DropPending(rule.ID, nil); err != nil {
+				return nil, err
+			}
+		}
 		out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID})
 	case rules.RuleDisabled, rules.RuleDeleted:
 		transition := TransitionDisabled
@@ -293,6 +298,11 @@ func (e *Engine) Apply(_ context.Context, tx *gorm.DB, change rules.Change) (rul
 		}
 	case rules.ActionCreated, rules.ActionChanged:
 		id := change.Action.ID
+		if change.Kind == rules.ActionChanged && change.TargetChanged {
+			if err := m.DropPending(rule.ID, &id); err != nil {
+				return nil, err
+			}
+		}
 		out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID, ActionID: &id})
 		if change.Kind == rules.ActionChanged && change.ParamsChanged {
 			if err := m.RedeliverAction(change.Action); err != nil {
