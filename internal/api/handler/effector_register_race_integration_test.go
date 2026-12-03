@@ -11,7 +11,6 @@ import (
 
 	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
-	"github.com/compliance-framework/api/internal/tests"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -35,26 +34,6 @@ func (s *EffectorAgentApiSuite) pauseAtFirstActionDelete(name string) (reached <
 		_ = s.DB.Callback().Delete().Remove(name)
 	})
 	return paused, release
-}
-
-// waitLockedOrDone waits until a background call waits for a row lock (false), or finished
-// without waiting (its result, true).
-func waitLockedOrDone[T any](s *tests.IntegrationTestSuite, done <-chan T) (T, bool) {
-	var out T
-	finished := false
-	s.Require().Eventually(func() bool {
-		select {
-		case out = <-done:
-			finished = true
-			return true
-		default:
-		}
-		var waiting int64
-		err := s.DB.Raw(`SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting).Error
-		return err == nil && waiting > 0
-	}, 10*time.Second, 10*time.Millisecond)
-	return out, finished
 }
 
 func (s *EffectorAgentApiSuite) effectorRows(agentID uuid.UUID) (instances, actions int64) {

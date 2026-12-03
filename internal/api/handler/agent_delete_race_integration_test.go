@@ -41,13 +41,15 @@ func sendAs(s *tests.IntegrationTestSuite, server *api.Server, method, path stri
 	return out
 }
 
-// waitLockedOut waits until a request sent with sendAs waits for a row lock, and returns
-// nil; or returns its response when it finished without waiting.
-func waitLockedOut(s *tests.IntegrationTestSuite, sent <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
-	var done *httptest.ResponseRecorder
+// waitLockedOrDone waits until a background call waits for a row lock (false), or finished
+// without waiting (its result, true).
+func waitLockedOrDone[T any](s *tests.IntegrationTestSuite, done <-chan T) (T, bool) {
+	var out T
+	finished := false
 	s.Require().Eventually(func() bool {
 		select {
-		case done = <-sent:
+		case out = <-done:
+			finished = true
 			return true
 		default:
 		}
@@ -56,6 +58,13 @@ func waitLockedOut(s *tests.IntegrationTestSuite, sent <-chan *httptest.Response
 			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting).Error
 		return err == nil && waiting > 0
 	}, 10*time.Second, 10*time.Millisecond)
+	return out, finished
+}
+
+// waitLockedOut waits until a request sent with sendAs waits for a row lock, and returns
+// nil; or returns its response when it finished without waiting.
+func waitLockedOut(s *tests.IntegrationTestSuite, sent <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	done, _ := waitLockedOrDone(s, sent)
 	return done
 }
 
