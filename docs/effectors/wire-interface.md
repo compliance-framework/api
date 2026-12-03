@@ -242,7 +242,7 @@ The set an agent holds, and that `GET /api/agent/effects` returns, is bounded:
 | --- | --- |
 | State effect, active | It's active |
 | State effect, finished | Until the agent reports the `finished` delivery (or a later `updated` while finished) as applied. Then it's dropped; the API still keeps it until it clears |
-| State effect, inactive | Until the agent reports its `cleared` (or `disabled`, `removed`) as applied. Then it's dropped from the set |
+| State effect, inactive | Until the agent reports its `cleared` (or `disabled`, `removed`) as applied. Then it's dropped from the set. An effect a subject matches again inside `for` or `delay` is still inactive to the agent (the API's `pending`, no new generation): the same report drops it |
 | Event effect (`occurred`) | Until the agent reports a final status (`applied`, `failed`, `dismissed`). Then it's dropped |
 
 A target with no effect is **inactive**. Plugins must treat it that way (for example, a

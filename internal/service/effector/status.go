@@ -215,10 +215,14 @@ func MergeRefs(stored, reported map[string]any) map[string]any {
 
 // isFinal reports whether a status for an effect in state ends its time in the held set
 // (wire-interface.md "What the agent holds"): finished and inactive state effects once
-// applied; event effects on any final status.
+// applied; event effects on any final status. The status is for the effect's current
+// generation. A pending effect counts as inactive: it's an inactive one a subject matches
+// again before entering, which changes its state without a new generation, and the agent was
+// given it as inactive (effects.Document). Inactive and pending are the only states an effect
+// moves between without one.
 func isFinal(state, status string) bool {
 	switch state {
-	case effectors.EffectStateFinished, effectors.EffectStateInactive:
+	case effectors.EffectStateFinished, effectors.EffectStateInactive, effectors.EffectStatePending:
 		return status == types.EffectStatusApplied
 	case types.EffectStateOccurred:
 		return status == types.EffectStatusApplied || status == types.EffectStatusFailed || status == types.EffectStatusDismissed
