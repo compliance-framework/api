@@ -306,8 +306,8 @@ action's `delay`, an exception's expiry.
 - `for`, `delay`, `repeat`, exception expiry and evidence `expires` have known times, so the
   engine schedules a River job at that time (`ScheduledAt`). For `expires` it's one
   `rules.evaluate-expiry` job per stream, asked for whenever the stream is evaluated before
-  it expires: it runs at the earliest expiry asked for and, if newer evidence expires later,
-  waits for that instead. When it runs at or past the latest evidence's `expires`, it
+  it expires: it runs at the earliest expiry asked for (up to a second late) and, if newer
+  evidence expires later, waits for that instead. When it runs at or past the latest evidence's `expires`, it
   evaluates the stream, which is now `expired`.
 - For `now` in expressions, the engine evaluates `when` with `now` as an **unknown** (cel-go
   partial evaluation). Subjects whose result doesn't depend on `now` need no timer. For the

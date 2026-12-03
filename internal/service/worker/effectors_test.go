@@ -104,8 +104,12 @@ func TestExpiryDuplicate(t *testing.T) {
 		"scheduled later":            {res: dup(rivertype.JobStateScheduled, at.Add(time.Hour)), retry: true},
 		"scheduled earlier":          {res: dup(rivertype.JobStateScheduled, at.Add(-time.Hour))},
 		"scheduled at the same time": {res: dup(rivertype.JobStateScheduled, at)},
-		"available":                  {res: dup(rivertype.JobStateAvailable, at.Add(time.Hour))},
-		"running":                    {res: dup(rivertype.JobStateRunning, at.Add(-time.Hour)), later: true},
+		// A job that snoozed until this expiry lands just after it, on River's clock.
+		"snoozed for this expiry":  {res: dup(rivertype.JobStateScheduled, at.Add(40*time.Microsecond))},
+		"a second after":           {res: dup(rivertype.JobStateScheduled, at.Add(time.Second))},
+		"more than a second after": {res: dup(rivertype.JobStateScheduled, at.Add(time.Second+time.Millisecond)), retry: true},
+		"available":                {res: dup(rivertype.JobStateAvailable, at.Add(time.Hour))},
+		"running":                  {res: dup(rivertype.JobStateRunning, at.Add(-time.Hour)), later: true},
 	} {
 		retry, later := expiryDuplicate(tc.res, at)
 		assert.Equal(t, tc.retry, retry, name)

@@ -69,10 +69,17 @@ func expiryInsertOpts(at time.Time) *river.InsertOpts {
 		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: activeJobStates}}
 }
 
+// expiryTolerance is how far after an expiry its job may be scheduled and still count as
+// scheduled for it. A job waiting for an expiry snoozes for a wait computed while it ran, and
+// River schedules it with its own clock after Work returns, so the job lands slightly after
+// the expiry it waits for.
+const expiryTolerance = time.Second
+
 // expiryDuplicate decides what an expiry insert does when the subject's job already exists.
-// One scheduled after at is made available now (retry): it runs, finds the expiry ahead and
-// waits for it. A running one may have read the subject before this change, so the insert is
-// tried again later (later). Any other runs by at and waits for the latest expiry itself.
+// One scheduled more than expiryTolerance after at is made available now (retry): it runs,
+// finds the expiry ahead and waits for it. A running one may have read the subject before
+// this change, so the insert is tried again later (later). Any other runs by at (or within
+// expiryTolerance of it) and waits for the latest expiry itself.
 func expiryDuplicate(r *rivertype.JobInsertResult, at time.Time) (retry, later bool) {
 	if r == nil || !r.UniqueSkippedAsDuplicate || r.Job == nil {
 		return false, false
@@ -81,7 +88,7 @@ func expiryDuplicate(r *rivertype.JobInsertResult, at time.Time) (retry, later b
 	case rivertype.JobStateRunning:
 		return false, true
 	case rivertype.JobStateScheduled:
-		return r.Job.ScheduledAt.After(at), false
+		return r.Job.ScheduledAt.After(at.Add(expiryTolerance)), false
 	}
 	return false, false
 }
