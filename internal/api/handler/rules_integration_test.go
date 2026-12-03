@@ -81,6 +81,29 @@ func (d denyEvidenceRead) Evaluations(ctx context.Context, reqs []authz.EvalRequ
 	return out, nil
 }
 
+// failingEvidenceRead allows everything but fails the type-level evidence read with an error
+// (an unreachable decision engine), so the route guard passes and the handler's own check
+// fails.
+type failingEvidenceRead struct{}
+
+func (failingEvidenceRead) Evaluate(_ context.Context, _ authz.Subject, action string, r authz.Resource, _ map[string]any) (authz.Decision, error) {
+	if r.Type == authz.ResourceEvidence && action == authz.ActionRead {
+		return authz.Decision{}, assertErr("decision engine unreachable")
+	}
+	return authz.Decision{Allow: true}, nil
+}
+
+func (d failingEvidenceRead) Evaluations(ctx context.Context, reqs []authz.EvalRequest) ([]authz.Decision, error) {
+	out := make([]authz.Decision, len(reqs))
+	for i, r := range reqs {
+		var err error
+		if out[i], err = d.Evaluate(ctx, r.Subject, r.Action, r.Resource, r.Context); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 type assertErr string
 
 func (e assertErr) Error() string { return string(e) }
@@ -371,6 +394,21 @@ func (suite *RulesApiIntegrationSuite) TestSourceReadIsRequired() {
 	// Reading doesn't need the source.
 	rule := suite.createRule()
 	suite.Equal(200, suite.doOn(server, "GET", "/api/rules/"+rule.ID.String(), nil).Code)
+}
+
+// The source read check fails closed: an error from the PDP is a 403, and nothing is saved.
+func (suite *RulesApiIntegrationSuite) TestSourceReadFailsClosed() {
+	metrics := api.NewMetricsHandler(context.Background(), suite.logger)
+	server := api.NewServer(context.Background(), suite.logger, suite.Config, metrics)
+	pep := middleware.NewPEP(failingEvidenceRead{}, authz.FailClosed, suite.logger)
+	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep})
+
+	rec := suite.doOn(server, "POST", "/api/rules", suite.validRule())
+	suite.Require().Equal(403, rec.Code, rec.Body.String())
+	suite.Contains(rec.Body.String(), "evidence:read", "refused by the handler's source check, not the route guard")
+	var count int64
+	suite.Require().NoError(suite.DB.Model(&effectors.Rule{}).Count(&count).Error)
+	suite.Zero(count)
 }
 
 func (suite *RulesApiIntegrationSuite) TestCreateWithParams() {
