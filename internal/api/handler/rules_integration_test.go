@@ -385,7 +385,7 @@ func (suite *RulesApiIntegrationSuite) TestSourceReadIsRequired() {
 	metrics := api.NewMetricsHandler(context.Background(), suite.logger)
 	server := api.NewServer(context.Background(), suite.logger, suite.Config, metrics)
 	pep := middleware.NewPEP(denyEvidenceRead{}, authz.FailClosed, suite.logger)
-	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep})
+	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep, RulesLifecycle: suite.lifecycle})
 
 	rec := suite.doOn(server, "POST", "/api/rules", suite.validRule())
 	suite.Require().Equal(403, rec.Code, rec.Body.String())
@@ -401,7 +401,7 @@ func (suite *RulesApiIntegrationSuite) TestSourceReadFailsClosed() {
 	metrics := api.NewMetricsHandler(context.Background(), suite.logger)
 	server := api.NewServer(context.Background(), suite.logger, suite.Config, metrics)
 	pep := middleware.NewPEP(failingEvidenceRead{}, authz.FailClosed, suite.logger)
-	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep})
+	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep, RulesLifecycle: suite.lifecycle})
 
 	rec := suite.doOn(server, "POST", "/api/rules", suite.validRule())
 	suite.Require().Equal(403, rec.Code, rec.Body.String())

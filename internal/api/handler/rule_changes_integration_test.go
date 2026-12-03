@@ -83,7 +83,7 @@ func (suite *RulesApiIntegrationSuite) TestChangesNeedSourceRead() {
 	metrics := api.NewMetricsHandler(context.Background(), suite.logger)
 	server := api.NewServer(context.Background(), suite.logger, suite.Config, metrics)
 	pep := middleware.NewPEP(denyEvidenceRead{}, authz.FailClosed, suite.logger)
-	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep})
+	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep, RulesLifecycle: suite.lifecycle})
 
 	rule := suite.createRule()
 	upd := suite.doOn(server, "PUT", "/api/rules/"+rule.ID.String(), map[string]any{"name": "x", "trigger": map[string]any{"when": "true"}})
