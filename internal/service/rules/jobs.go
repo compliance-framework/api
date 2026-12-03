@@ -11,6 +11,9 @@ const (
 	JobKindEvaluateSubject = "rules.evaluate-subject"
 	JobKindBackfill        = "rules.backfill"
 	JobKindEvaluateExpiry  = "rules.evaluate-expiry"
+	// JobKindComponentsChanged re-evaluates the evidence streams linked to changed system
+	// components.
+	JobKindComponentsChanged = "rules.components-changed"
 )
 
 // EvaluateSubjectArgs evaluates every enabled rule of a source against one subject.
@@ -48,3 +51,14 @@ type EvaluateExpiryArgs struct {
 
 // Kind implements river.JobArgs.
 func (EvaluateExpiryArgs) Kind() string { return JobKindEvaluateExpiry }
+
+// ComponentsChangedArgs re-evaluates the evidence streams whose latest evidence links one of
+// the system components (their documents show the components' titles and labels).
+type ComponentsChangedArgs struct {
+	ComponentIDs []uuid.UUID `json:"component_ids"`
+	// EventID is the outbox row that asked for it; the job is unique by its args.
+	EventID int64 `json:"event_id,omitempty"`
+}
+
+// Kind implements river.JobArgs.
+func (ComponentsChangedArgs) Kind() string { return JobKindComponentsChanged }

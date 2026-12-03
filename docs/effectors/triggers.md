@@ -304,6 +304,29 @@ flowchart LR
 Rules are never evaluated in the request that made the change. Batch evidence ingest writes
 one `subject-changed` row per stream it touched, not one per evidence item.
 
+What writes `subject-changed` for `evidence`:
+
+- Evidence ingest, single or batch: the stream it wrote.
+- **System component changes**, because a stream's document shows the components its latest
+  evidence links (`components[].title`, and the labels of each one's defined component). These
+  writers record one `components.changed` row with the components, in their own transaction:
+  - `PUT .../system-implementation/components/{id}`, when the title or the defined component
+    changes;
+  - `DELETE .../system-implementation/components/{id}` (the evidence keeps its link, but the
+    component drops out of the document);
+  - `DELETE /api/oscal/system-security-plans/{id}` (all its components);
+  - `oscal import` of an SSP, new or again (all its components).
+
+  The dispatcher turns that row into a `rules.components-changed` job. The job pages through
+  the streams as a backfill does and writes a `subject-changed` row for each stream whose latest
+  evidence links one of the components, so a component linked to thousands of streams costs one
+  row in the request. Nothing is expanded while no evidence rule is enabled. Writes that can't
+  change an existing component's title or defined component don't record it: creating a
+  component, and `PUT .../system-implementation` (it adds components but doesn't update
+  existing ones).
+- Writes are recorded only where the rule engine runs (effectors on and the worker service
+  enabled).
+
 ### Timers
 
 Some conditions change without any write: anything comparing to `now`, a `for` period, an

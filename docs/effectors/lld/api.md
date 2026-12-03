@@ -48,10 +48,10 @@ All tables get the `ccf_` prefix used elsewhere. Every model goes into both Auto
 | --- | --- | --- |
 | `id` | bigserial | Ordering |
 | `source` | text | `evidence` in phase 1; `engine` for the engine's own jobs |
-| `kind` | text | `subject-changed`; for `engine`: `effect.tick`, `effect.deliver`, `rule.backfill` |
-| `subject_id` | uuid | Evidence stream UUID; for `engine`: the effect or rule |
+| `kind` | text | `subject-changed`; for `engine`: `effect.tick`, `effect.deliver`, `rule.backfill`, `subject.expiry`, `components.changed` |
+| `subject_id` | uuid | Evidence stream UUID; for `engine`: the effect, rule, stream, or the component (the SSP for several) |
 | `occurred_at` | timestamptz | |
-| `payload` | jsonb null | `engine` rows: the job's other arguments (`at`, `generation`, `rule_action_id`) |
+| `payload` | jsonb null | `engine` rows: the job's other arguments (`at`, `generation`, `rule_action_id`, `component_ids`) |
 | `processed_at` | timestamptz null | Set by the dispatcher; index on `(processed_at) WHERE processed_at IS NULL` |
 
 ### `Rule` (`ccf_rules`)
@@ -251,6 +251,12 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   same for that action only. The job carries the id of the outbox row that asked for it and is
   unique by its arguments, so a row enqueued after commit and again by the dispatcher (before
   it was marked processed) is one backfill.
+- `rules.components-changed(component_ids)`: from a `components.changed` row, written by the
+  writers of system components that evidence documents show (component PUT and DELETE, SSP
+  DELETE, `oscal import`; [triggers](../triggers.md#pipeline)). Pages through every evidence
+  stream (500 per page) and writes a `subject-changed` row for each one whose latest evidence
+  links one of the components, so the dispatcher evaluates them. Unique by its arguments like
+  `rules.backfill`; nothing while no evidence rule is enabled.
 - `rules.sweep` every minute, on its own `rules-sweep` queue (one worker): for rules whose
   `when` references `now`, re-evaluate (against those rules only) subjects whose partial
   evaluation with `now` unknown was undetermined: matches flagged `now_dependent` in

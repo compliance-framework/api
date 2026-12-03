@@ -109,9 +109,10 @@ func deliverInsertOpts() *river.InsertOpts {
 		UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
-// backfillInsertOpts are the insert options of a rules.backfill job: unique by its args
-// when an outbox row asked for it (eventID set), so the row's job enqueued after commit and
-// again by the dispatcher is one backfill. River's default unique states include completed,
+// backfillInsertOpts are the insert options of a rules.backfill job (and of a
+// rules.components-changed one, which pages through the streams as a backfill does): unique
+// by its args when an outbox row asked for it (eventID set), so the row's job enqueued after
+// commit and again by the dispatcher is one backfill. River's default unique states include completed,
 // so a quick backfill that already finished isn't run again either.
 func backfillInsertOpts(eventID int64) *river.InsertOpts {
 	opts := &river.InsertOpts{Queue: RulesQueue, MaxAttempts: 5}
@@ -150,6 +151,12 @@ func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
 			return river.InsertManyParams{}, fmt.Errorf("expiry payload: %w", err)
 		}
 		return river.InsertManyParams{Args: rules.EvaluateExpiryArgs{Source: p.Source, SubjectID: j.SubjectID, At: p.At}, InsertOpts: expiryInsertOpts(p.At)}, nil
+	case effectors.DomainEventComponentsChanged:
+		var p outbox.ComponentsChangedPayload
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return river.InsertManyParams{}, fmt.Errorf("components payload: %w", err)
+		}
+		return river.InsertManyParams{Args: rules.ComponentsChangedArgs{ComponentIDs: p.ComponentIDs, EventID: j.EventID}, InsertOpts: backfillInsertOpts(j.EventID)}, nil
 	}
 	return river.InsertManyParams{}, fmt.Errorf("unknown engine job %q", j.Kind)
 }
@@ -458,6 +465,31 @@ func (w *RulesBackfillWorker) Timeout(*river.Job[rules.BackfillArgs]) time.Durat
 // Work implements river.Worker.
 func (w *RulesBackfillWorker) Work(ctx context.Context, job *river.Job[rules.BackfillArgs]) error {
 	return w.engine.Backfill(ctx, job.Args.RuleID, job.Args.RuleActionID)
+}
+
+// RulesComponentsChangedWorker re-evaluates the evidence streams linked to changed system
+// components (Engine.ComponentsChanged).
+type RulesComponentsChangedWorker struct {
+	river.WorkerDefaults[rules.ComponentsChangedArgs]
+	engine *effects.Engine
+	logger *zap.SugaredLogger
+}
+
+// Timeout bounds one run, which pages through every stream as a backfill does.
+func (w *RulesComponentsChangedWorker) Timeout(*river.Job[rules.ComponentsChangedArgs]) time.Duration {
+	return 30 * time.Minute
+}
+
+// Work implements river.Worker.
+func (w *RulesComponentsChangedWorker) Work(ctx context.Context, job *river.Job[rules.ComponentsChangedArgs]) error {
+	n, err := w.engine.ComponentsChanged(ctx, job.Args.ComponentIDs)
+	if err != nil {
+		return err
+	}
+	if n > 0 && w.logger != nil {
+		w.logger.Debugw("Re-evaluating the evidence streams of changed components", "components", len(job.Args.ComponentIDs), "streams", n)
+	}
+	return nil
 }
 
 // EffectsTickWorker re-runs the state machine for one effect at its scheduled time.

@@ -38,6 +38,21 @@ func SubjectChanged(tx *gorm.DB, source string, subjectID uuid.UUID) error {
 	return Write(tx, source, effectors.DomainEventSubjectChanged, subjectID, time.Now())
 }
 
+// SubjectsChanged records that subjects of source changed, one row each, in one statement.
+func SubjectsChanged(tx *gorm.DB, source string, subjectIDs []uuid.UUID, at time.Time) error {
+	if len(subjectIDs) == 0 {
+		return nil
+	}
+	rows := make([]effectors.DomainEvent, 0, len(subjectIDs))
+	for _, id := range subjectIDs {
+		rows = append(rows, effectors.DomainEvent{Source: source, Kind: effectors.DomainEventSubjectChanged, SubjectID: id, OccurredAt: at.UTC()})
+	}
+	if err := tx.Create(&rows).Error; err != nil {
+		return fmt.Errorf("write domain events: %w", err)
+	}
+	return nil
+}
+
 // WriteJob records one of the rule engine's jobs (effectors.SourceEngine) in the
 // transaction that decided it. The dispatcher turns it into a River job, unless whoever
 // wrote it enqueued the job after commit and marked it processed (MarkProcessed) first.
@@ -206,4 +221,23 @@ func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (int64, error)
 		return 0, fmt.Errorf("prune domain events: %w", res.Error)
 	}
 	return res.RowsAffected, nil
+}
+
+// ComponentsChangedPayload is the payload of a components.changed row: the system
+// components whose evidence streams are re-evaluated.
+type ComponentsChangedPayload struct {
+	ComponentIDs []uuid.UUID `json:"component_ids"`
+}
+
+// ComponentsChanged records that system components changed in a way subject documents show
+// (their title or defined component, a delete, an import), inside the writer's
+// transaction: one row, which the rule engine expands into re-evaluations of the evidence
+// streams that link them (effectors.DomainEventComponentsChanged). subjectID is the
+// component, or the SSP when there are several. Nothing is written without components.
+func ComponentsChanged(tx *gorm.DB, subjectID uuid.UUID, componentIDs []uuid.UUID) error {
+	if len(componentIDs) == 0 {
+		return nil
+	}
+	_, err := WriteJob(tx, effectors.DomainEventComponentsChanged, subjectID, ComponentsChangedPayload{ComponentIDs: componentIDs}, time.Now())
+	return err
 }

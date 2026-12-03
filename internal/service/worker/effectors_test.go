@@ -88,6 +88,15 @@ func TestEngineJobParams(t *testing.T) {
 	assert.Equal(t, rules.EvaluateExpiryArgs{Source: effectors.SourceEvidence, SubjectID: effectID, At: at}, p.Args)
 	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
 	assert.True(t, p.InsertOpts.ScheduledAt.Equal(at), "scheduled for the expiry")
+
+	component := uuid.New()
+	_, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventComponentsChanged, SubjectID: effectID, Payload: []byte(`nope`)})
+	assert.Error(t, err)
+	p, err = engineJobParams(outbox.Job{EventID: 7, Kind: effectors.DomainEventComponentsChanged, SubjectID: effectID, Payload: []byte(`{"component_ids":["` + component.String() + `"]}`)})
+	require.NoError(t, err)
+	assert.Equal(t, rules.ComponentsChangedArgs{ComponentIDs: []uuid.UUID{component}, EventID: 7}, p.Args)
+	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	assert.True(t, p.InsertOpts.UniqueOpts.ByArgs, "one run per outbox row")
 }
 
 func TestExpiryDuplicate(t *testing.T) {

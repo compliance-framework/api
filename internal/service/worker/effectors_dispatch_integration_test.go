@@ -47,6 +47,7 @@ func (s *DomainEventsDispatchSuite) newWorker() *DomainEventsDispatchWorker {
 	river.AddWorker(workers, &RulesEvaluateSubjectWorker{})
 	river.AddWorker(workers, &RulesEvaluateExpiryWorker{})
 	river.AddWorker(workers, &RulesBackfillWorker{})
+	river.AddWorker(workers, &RulesComponentsChangedWorker{})
 	river.AddWorker(workers, &EffectsTickWorker{})
 	river.AddWorker(workers, &EffectsDeliverWorker{})
 	pool, client := newTestRiver(s.T(), s.DB, workers)
