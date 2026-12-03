@@ -178,3 +178,39 @@ func (s *EffectorAdminApiSuite) TestDeleteAgentRacingRuleSave() {
 	s.Require().NoError(s.DB.First(&kept, "id = ?", agent.ID).Error, "the 409 rolls the delete back")
 	s.True(kept.IsActive)
 }
+
+// Setting an agent's base URL or asking for a resync while the agent's delete runs waits for
+// the delete (both share-lock the agent's row in their transaction), then answers 404: no
+// effector row is re-created for the deleted agent and no verification is enqueued.
+func (s *EffectorAdminApiSuite) TestEffectorWritesRacingAgentDelete() {
+	for _, write := range []struct {
+		name, method, suffix string
+		body                 any
+	}{
+		{"base url", http.MethodPut, "/effector", map[string]any{"base-url": "https://new.example"}},
+		{"resync", http.MethodPost, "/effector/resync", nil},
+	} {
+		s.Run(write.name, func() {
+			agent, err := s.CreateAgent("deleted-meanwhile-" + write.method)
+			s.Require().NoError(err)
+			s.Require().NoError(s.DB.Create(&effectors.AgentEffector{AgentID: *agent.ID, BaseURL: "https://old.example", Status: effectors.AgentEffectorReady}).Error)
+			s.jobs.reset()
+
+			// The delete as DeleteAgent runs it: the agent's row, then its effector side.
+			del := lockAgentForDelete(&s.IntegrationTestSuite, *agent.ID)
+			defer del.Rollback()
+			s.Require().NoError(effector.DeleteAgentEffector(del, *agent.ID))
+
+			sent := sendAs(&s.IntegrationTestSuite, s.server, write.method, "/api/admin/agents/"+agent.ID.String()+write.suffix, write.body)
+			s.Require().Nil(waitLockedOut(&s.IntegrationTestSuite, sent), "the write waits for the delete")
+			finishAgentDelete(&s.IntegrationTestSuite, del, *agent.ID)
+
+			rec := <-sent
+			s.Equal(http.StatusNotFound, rec.Code, rec.Body.String())
+			var rows int64
+			s.Require().NoError(s.DB.Model(&effectors.AgentEffector{}).Where("agent_id = ?", agent.ID).Count(&rows).Error)
+			s.Zero(rows, "no effector row for the deleted agent")
+			s.Zero(s.jobs.verifyCount(), "no verification for the deleted agent")
+		})
+	}
+}

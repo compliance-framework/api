@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
-	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -126,9 +125,11 @@ func bodyDigest(reg types.EffectorRegistration) (string, error) {
 // the agent's effector is pending verification it enqueues effector.verify. It fails with
 // ErrAgentNotFound when the agent was deleted meanwhile.
 //
-// Lock order: the agent's row (shared), then the instance's row, then its actions. Deleting
-// the agent locks its row first (DeleteAgentEffector), so the two never interleave, and
-// PruneInstances takes the instance before its actions, skipping one a registration holds.
+// Lock order: the agent's row (shared, lockLiveAgent), then the instance's row, then its
+// actions. Deleting the agent locks its row first (DeleteAgentEffector), so the two never
+// interleave, and PruneInstances takes the instance before its actions, skipping one a
+// registration holds. SetBaseURL and RequestResync take the agent's row the same way before
+// the agent's effector row.
 func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID, reg types.EffectorRegistration) (*types.EffectorRegistrationResult, error) {
 	reg, err := StorableRegistration(reg)
 	if err != nil {
@@ -164,15 +165,11 @@ func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// The agent's row first: an agent delete either commits before (the registration
 		// fails, re-creating nothing for the deleted agent) or waits for this transaction.
-		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Take(&relational.Agent{}, "id = ?", agentID).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrAgentNotFound
-		}
-		if err != nil {
+		if err := lockLiveAgent(tx, agentID); err != nil {
 			return err
 		}
 		var inst effectors.AgentEffectorInstance
-		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "agent_id = ? AND instance_id = ?", agentID, instanceID).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "agent_id = ? AND instance_id = ?", agentID, instanceID).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			revision = 1
