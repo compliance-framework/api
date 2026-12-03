@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -122,7 +123,11 @@ func bodyDigest(reg types.EffectorRegistration) (string, error) {
 // *ValidationError), upserts the agent instance (agentcfg.ErrInstanceLimit at the cap), stores
 // the instance's actions, re-checks the agent's rule actions, and compares the base URL with
 // the admin's: on a mismatch the actions stay stored and ErrBaseURLMismatch is returned. While
-// the agent's effector is pending verification it enqueues effector.verify.
+// the agent's effector is pending verification it enqueues effector.verify. It fails with
+// ErrAgentNotFound when the agent was deleted meanwhile.
+//
+// Lock order: the agent's row (shared), then the instance's row, then its actions. Deleting
+// the agent locks its row first (DeleteAgentEffector), so the two never interleave.
 func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID, reg types.EffectorRegistration) (*types.EffectorRegistrationResult, error) {
 	reg, err := StorableRegistration(reg)
 	if err != nil {
@@ -144,7 +149,11 @@ func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID 
 		return nil, err
 	}
 	if s.instances != nil {
-		if err := s.instances.TouchFromEffectorRegistration(ctx, agentID, credentialID, instanceID); err != nil {
+		err := s.instances.TouchFromEffectorRegistration(ctx, agentID, credentialID, instanceID)
+		if errors.Is(err, agentcfg.ErrNotFound) {
+			return nil, ErrAgentNotFound
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -152,8 +161,17 @@ func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID 
 	now := s.now().UTC()
 	var revision int64
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The agent's row first: an agent delete either commits before (the registration
+		// fails, re-creating nothing for the deleted agent) or waits for this transaction.
+		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Take(&relational.Agent{}, "id = ?", agentID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAgentNotFound
+		}
+		if err != nil {
+			return err
+		}
 		var inst effectors.AgentEffectorInstance
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "agent_id = ? AND instance_id = ?", agentID, instanceID).Error
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&inst, "agent_id = ? AND instance_id = ?", agentID, instanceID).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			revision = 1

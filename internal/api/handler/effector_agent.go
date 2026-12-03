@@ -61,6 +61,9 @@ func (h *EffectorAgentHandler) effectorError(ctx *echo.Context, what string, err
 		return ctx.JSON(http.StatusForbidden, api.NewError(err))
 	case errors.Is(err, effector.ErrEffectNotFound):
 		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
+	case errors.Is(err, effector.ErrAgentNotFound):
+		// Deleted after the request authenticated: as for any request of a deleted agent.
+		return ctx.JSON(http.StatusUnauthorized, api.NewError(err))
 	}
 	h.sugar.Errorw("Effector: "+what, "error", err)
 	return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
@@ -69,7 +72,7 @@ func (h *EffectorAgentHandler) effectorError(ctx *echo.Context, what string, err
 // RegisterInstance godoc
 //
 //	@Summary		Register an instance's effector actions
-//	@Description	An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. Agent JWT only.
+//	@Description	An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. 401 when the agent was deleted meanwhile. Agent JWT only.
 //	@Tags			Effectors
 //	@Accept			json
 //	@Produce		json

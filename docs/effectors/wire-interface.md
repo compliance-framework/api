@@ -180,6 +180,7 @@ Target patterns follow the [target pattern grammar](effector-interface.md#target
 | `409` | `base-url` differs from the agent's, the admin hasn't set one yet, or the agent is at its instance cap |
 | `422` | A malformed effect label, an empty or unknown rule kind (only `state`, `event`), an `on-clear` other than `revert`, `resolve`, `none`, a duplicate action name, a malformed target pattern, a target pattern using a scheme not in `target-schemes`, an invalid `value-pattern`, a `params.schema` outside the [supported subset](action-parameters.md#the-parameter-schema), `params.defaults` that don't match it |
 | `403` | The agent is disabled |
+| `401` | The agent was deleted, as for any request of a deleted agent. A registration racing the agent's delete either completes first (the delete then removes it) or fails this way, storing nothing |
 
 ### The agent's actions
 
