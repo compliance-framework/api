@@ -191,7 +191,7 @@ func (h *RulesHandler) GetAction(ctx *echo.Context) error {
 // UpdateAction godoc
 //
 //	@Summary		Change a rule action
-//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left: each stays finished until its next repeat, one interval after the last, which is delivered as repeated (active again, repeat count kept). Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
+//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left: each stays finished until its next repeat, one interval after the last, which is delivered as repeated (active again, repeat count kept), or finished if it reaches the new max repeats. Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json

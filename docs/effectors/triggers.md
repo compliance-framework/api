@@ -42,8 +42,9 @@ stateDiagram-v2
     active --> active: a subject entered or left, exceptions changed, or repeat elapsed
     active --> finished: last repeat (max_repeats)
     finished --> active: a new subject entered (repeat count reset)
-    finished --> active: repeats raised (repeat count kept, nothing delivered)
+    finished --> active: next repeat after repeats raised (repeated, repeat count kept)
     finished --> finished: a subject left, others still match (updated, no repeats)
+    finished --> finished: next repeat after repeats raised reaches the new max_repeats (finished)
     finished --> inactive: no subject matches
     active --> inactive: no subject matches
   }
@@ -55,6 +56,9 @@ stateDiagram-v2
 
 Every change to a state effect (on, off, or a change in the subjects that caused it)
 increments its **generation**. `pending` is internal to the API and is never delivered.
+Raising a finished effect's repeats delivers nothing, and it stays `finished` until its next
+repeat: delivered as `repeated`, which makes it `active` again, or as `finished` (it stays
+`finished`) when that repeat reaches the new `max_repeats`.
 
 ## The expression language
 
@@ -355,7 +359,7 @@ cause deliveries; transitions do:
 | `activated` | The first subject **entered**: it matched for `for`, plus the rule action's `delay` | Once |
 | `updated` | A subject entered or left, or the exceptions changed, while active; or a subject left a finished effect while others still match (it stays finished) | Once per change. A subject entering resets the repeat count |
 | `repeated` | The rule action's `repeat` interval passed since the last entry or repeat | Once per interval, before the last repeat |
-| `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats` | Once. Raising the action's repeats resumes a finished effect: its next repeat is delivered as `repeated`, active again ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
+| `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats` | Once. Raising the action's repeats resumes a finished effect: its next repeat is delivered as `repeated` (active again), or `finished` if it reaches the new `max_repeats` ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
 | `redelivered` | An admin asked to apply it again | Once per request |
 | `cleared` | No subject holds any more | Once |
 | `disabled` | The rule was disabled | Once (as `effect.clear`) |
