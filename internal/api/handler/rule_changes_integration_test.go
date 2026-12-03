@@ -153,6 +153,29 @@ func (suite *RulesApiIntegrationSuite) TestEnableDisableAndDelete() {
 	suite.Equal(int64(2), count)
 }
 
+// PUT /rules/{id}/enabled without enabled (no body, {}, null, a misspelled key) is a 422,
+// never a disable: the rule stays enabled and no change is applied.
+func (suite *RulesApiIntegrationSuite) TestEnabledIsRequired() {
+	rule := suite.createRule()
+	suite.lifecycle.reset()
+	path := "/api/rules/" + rule.ID.String() + "/enabled"
+	for name, body := range map[string]any{
+		"no body":       nil,
+		"{}":            map[string]any{},
+		"null":          map[string]any{"enabled": nil},
+		"misspelled":    map[string]any{"enable": true},
+		"misspelled no": map[string]any{"Enable": false},
+	} {
+		rec := suite.do("PUT", path, body)
+		suite.Require().Equal(422, rec.Code, "%s: %s", name, rec.Body.String())
+		suite.Contains(suite.errorsOf(rec), "enabled", name)
+	}
+	suite.Empty(suite.lifecycle.kinds(), "no change applied")
+	rec := suite.do("GET", "/api/rules/"+rule.ID.String(), nil)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	suite.True(decodeData[ruleResponse](suite, rec).Enabled, "the rule stays enabled")
+}
+
 func (suite *RulesApiIntegrationSuite) TestActions() {
 	rule := suite.createRule()
 	suite.lifecycle.reset()

@@ -12,8 +12,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// ruleEnabledRequest is the body of PUT /rules/{id}/enabled. Enabled is required: a body
+// without it (or with null) is a 422, never a disable.
 type ruleEnabledRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled *bool `json:"enabled" validate:"required"`
 }
 
 // Update godoc
@@ -181,7 +183,7 @@ func (h *RulesHandler) Delete(ctx *echo.Context) error {
 // SetEnabled godoc
 //
 //	@Summary		Enable or disable a rule
-//	@Description	Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. Needs type-level read on the source's resource.
+//	@Description	Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. `enabled` is required: a body without it, or with null, is a 422. Needs type-level read on the source's resource.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json
@@ -192,6 +194,7 @@ func (h *RulesHandler) Delete(ctx *echo.Context) error {
 //	@Failure		401		{object}	api.Error
 //	@Failure		403		{object}	api.Error
 //	@Failure		404		{object}	api.Error
+//	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/enabled [put]
@@ -204,6 +207,10 @@ func (h *RulesHandler) SetEnabled(ctx *echo.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
 	}
+	if req.Enabled == nil {
+		return unprocessable(ctx, fieldErrors{"enabled": "required (true or false)"})
+	}
+	enabled := *req.Enabled
 	if src, ok := rules.SourceByName(rule.Source); ok && !h.canReadSource(ctx, src) {
 		return forbiddenSource(ctx, src)
 	}
@@ -211,13 +218,13 @@ func (h *RulesHandler) SetEnabled(ctx *echo.Context) error {
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
 		// Whether this is a change is judged against the rule as it is now.
 		locked, err := lockRule(tx, rule.ID)
-		if err != nil || req.Enabled == locked.Enabled {
+		if err != nil || enabled == locked.Enabled {
 			return err
 		}
-		locked.Enabled = req.Enabled
+		locked.Enabled = enabled
 		locked.UpdatedBy = currentUserUUID(ctx)
 		kind := rules.RuleDisabled
-		if req.Enabled {
+		if enabled {
 			kind = rules.RuleEnabled
 		}
 		if err := tx.Model(&effectors.Rule{}).Where("id = ?", locked.ID).Updates(map[string]any{

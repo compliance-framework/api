@@ -34811,7 +34811,7 @@ const docTemplate = `{
         },
         "/rules/{id}/enabled": {
             "put": {
-                "description": "Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. Needs type-level read on the source's resource.",
+                "description": "Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. ` + "`" + `enabled` + "`" + ` is required: a body without it, or with null, is a 422. Needs type-level read on the source's resource.",
                 "consumes": [
                     "application/json"
                 ],
@@ -34867,6 +34867,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -45101,6 +45107,9 @@ const docTemplate = `{
         },
         "handler.ruleEnabledRequest": {
             "type": "object",
+            "required": [
+                "enabled"
+            ],
             "properties": {
                 "enabled": {
                     "type": "boolean"

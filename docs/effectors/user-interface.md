@@ -731,7 +731,7 @@ User routes take a user JWT.
 | `POST /api/rules/preview` | Dry run |
 | `GET`, `POST /api/rules`; `GET`, `PUT`, `DELETE /api/rules/{id}` | Rules. `GET` includes the actions; `PUT` changes the rule's own fields only |
 | `POST /api/rules/{id}/actions`; `GET`, `PUT`, `DELETE /api/rules/{id}/actions/{actionId}` | Rule actions, with stable IDs ([rule actions are resources](#rule-actions-are-resources)) |
-| `PUT /api/rules/{id}/enabled` | Enable or disable. Disabling clears the rule's effects |
+| `PUT /api/rules/{id}/enabled` | Enable or disable (`{"enabled": true}` or `false`; without `enabled` it's a 422). Disabling clears the rule's effects |
 | `GET /api/rules/{id}/effects` | Effects of a rule |
 | `GET /api/effects/{id}`, `.../history`, `.../deliveries` | One effect |
 | `POST /api/effects/{id}/redeliver` | Apply again: creates a new generation with transition `redelivered` and the same content, so the agent doesn't drop it as already applied |
