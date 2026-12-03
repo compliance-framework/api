@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
 )
 
 func TestPruneIntegration(t *testing.T) {
@@ -178,4 +179,77 @@ func (s *PruneSuite) TestPruneSkipsLockedEffects() {
 	res, err = Prune(context.Background(), s.DB, now.Add(-Retention))
 	s.Require().NoError(err)
 	s.Equal(int64(1), res.Effects, "the skipped effect goes on the next run")
+}
+
+// The deleted-rules pass skips effect rows someone has locked too. A rule change clearing
+// the rule's effects (Clear, in id order) waits for an effect a third transaction holds; the
+// pass deleting the removed action's effects in scan order used to take the other one and wait
+// for the same row: 40P01 once the third ended. The action keeps its row until a later run.
+func (s *PruneSuite) TestPruneDeletedRulesSkipsLockedEffects() {
+	agent, err := s.CreateAgent("a")
+	s.Require().NoError(err)
+	now := time.Now().UTC()
+	target := "slack-user:UA"
+	rule := effectors.Rule{Name: "r", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true,
+		Actions: []effectors.RuleAction{
+			{AgentID: *agent.ID, EffectorAction: "n", TargetIdentity: &target},
+			{AgentID: *agent.ID, EffectorAction: "old", TargetIdentity: &target},
+		}}
+	s.Require().NoError(s.DB.Create(&rule).Error)
+	old := rule.Actions[1]
+	// first is scanned first but has the larger id; Clear locks second first.
+	first := effectors.Effect{ID: uuid.MustParse("ffffffff-ffff-4fff-bfff-ffffffffffff"), RuleID: rule.ID, RuleActionID: old.ID, AgentID: *agent.ID, EffectorAction: "old", TargetIdentity: "slack-user:UA", State: effectors.EffectStateInactive}
+	second := effectors.Effect{ID: uuid.MustParse("00000000-0000-4000-8000-000000000001"), RuleID: rule.ID, RuleActionID: old.ID, AgentID: *agent.ID, EffectorAction: "old", TargetIdentity: "slack-user:UB", State: effectors.EffectStateInactive}
+	s.Require().NoError(s.DB.Create(&first).Error)
+	s.Require().NoError(s.DB.Create(&second).Error)
+	// Removed 25h ago; the agent applied the removal recently, so only the deleted-rules pass
+	// deletes these effects.
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("id = ?", old.ID).Update("deleted_at", now.Add(-25*time.Hour)).Error)
+
+	waitBlocked := func(pid int) {
+		s.Require().Eventually(func() bool {
+			var waiting bool
+			err := s.DB.Raw(`SELECT COALESCE(wait_event_type = 'Lock', false) FROM pg_stat_activity WHERE pid = ?`, pid).Scan(&waiting).Error
+			return err == nil && waiting
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+	locker := s.DB.Begin()
+	defer locker.Rollback()
+	var held []uuid.UUID
+	s.Require().NoError(locker.Raw(`SELECT id FROM ccf_effects WHERE id = ? FOR UPDATE`, second.ID).Scan(&held).Error)
+
+	clearPID, cleared := make(chan int, 1), make(chan error, 1)
+	go func() {
+		cleared <- s.DB.Transaction(func(tx *gorm.DB) error {
+			var pid int
+			if err := tx.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
+				clearPID <- 0
+				return err
+			}
+			clearPID <- pid
+			return NewMachine(tx, now, &Outcome{}).Clear([]uuid.UUID{first.ID, second.ID}, TransitionDisabled)
+		})
+	}()
+	waitBlocked(<-clearPID)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := Prune(ctx, s.DB, now.Add(-Retention))
+	s.Require().NoError(err, "prune doesn't wait for the locked effect")
+	s.Zero(res.RuleActions, "the action keeps its row while one of its effects is left")
+	s.Require().NoError(locker.Rollback().Error)
+	s.Require().NoError(<-cleared)
+
+	exists := func(id uuid.UUID) bool {
+		var n int64
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", id).Count(&n).Error)
+		return n == 1
+	}
+	s.False(exists(first.ID))
+	s.True(exists(second.ID))
+
+	res, err = Prune(context.Background(), s.DB, now.Add(-Retention))
+	s.Require().NoError(err)
+	s.Equal(int64(1), res.RuleActions, "a later run deletes the rest")
+	s.False(exists(second.ID))
 }
