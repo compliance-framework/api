@@ -366,8 +366,48 @@ func TestCompileUnknownKindAndCacheBound(t *testing.T) {
 		_, err := env.Compile(ExprWhen, fmt.Sprintf("%d == %d", i, i))
 		require.NoError(t, err)
 	}
-	assert.LessOrEqual(t, len(env.cache), maxCachedPrograms)
+	programs, _ := env.CacheSize()
+	assert.LessOrEqual(t, programs, maxCachedPrograms)
 	again, err := env.Compile(ExprWhen, `1 == 0`)
 	require.NoError(t, err)
 	assert.NotSame(t, first, again, "a full cache starts over")
+}
+
+// An expression longer than MaxExpressionLength characters is rejected before it's parsed;
+// one at the limit compiles. The cache holds at most maxCachedBytes of expressions, and an
+// Uncached environment never adds to it.
+func TestExpressionLengthAndCacheBytes(t *testing.T) {
+	env := testEnv(t)
+	sized := func(n int) string { // a when of n characters
+		prefix := `subject.title == "`
+		return prefix + strings.Repeat("é", n-len(prefix)-1) + `"`
+	}
+	_, err := env.Compile(ExprWhen, sized(MaxExpressionLength))
+	require.NoError(t, err)
+	_, err = env.Compile(ExprWhen, sized(MaxExpressionLength+1))
+	var ce *CompileError
+	require.ErrorAs(t, err, &ce)
+	assert.Equal(t, fmt.Sprintf("the expression is %d characters long; at most %d are allowed", MaxExpressionLength+1, MaxExpressionLength), ce.Error())
+
+	// Expressions of about 16 KiB each ("é" is two bytes), more than the byte bound in all.
+	for i := range maxCachedBytes/(2*MaxExpressionLength) + 8 {
+		_, err := env.Compile(ExprWhen, sized(MaxExpressionLength-i))
+		require.NoError(t, err)
+		_, bytes := env.CacheSize()
+		require.LessOrEqual(t, bytes, maxCachedBytes)
+	}
+
+	before, beforeBytes := env.CacheSize()
+	preview := env.Uncached()
+	c, err := preview.Compile(ExprWhen, `subject.title == "only previewed"`)
+	require.NoError(t, err)
+	assert.NotNil(t, c)
+	after, afterBytes := env.CacheSize()
+	assert.Equal(t, before, after, "an uncached compile adds no program")
+	assert.Equal(t, beforeBytes, afterBytes)
+	cached, err := env.Compile(ExprWhen, `subject.title == "saved"`)
+	require.NoError(t, err)
+	fromPreview, err := preview.Compile(ExprWhen, `subject.title == "saved"`)
+	require.NoError(t, err)
+	assert.Same(t, cached, fromPreview, "an uncached environment still uses the cache")
 }

@@ -636,6 +636,7 @@ Validation on save (`422` with field errors):
 | Expressions compile and type-check against the source's declared types | `when` line 1, col 9: undefined field `staus` |
 | `when` and `if` return `bool`; target expressions return `string` or `list(string)` | target expression returns `map`, expected `list(string)` |
 | Expression cost is under the limit | Estimated cost 1.2M exceeds 100k |
+| An expression is at most 8192 characters (Unicode code points), on save and in preview | the expression is 9000 characters long; at most 8192 are allowed |
 | The source supports the rule kind and event types | `catalog` has no state (`when`) rules; `ssp` has no event `ssp.deleted` |
 | The agent exists and registered the named action | No agent named `platform-gihub` |
 | It registered the named action | `platform-notify` has no action `apply-branch-baseline` |

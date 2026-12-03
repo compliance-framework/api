@@ -99,6 +99,11 @@ type rulePreviewResponse struct {
 //	@Security		OAuth2Password
 //	@Router			/rules/preview [post]
 func (h *RulesHandler) Preview(ctx *echo.Context) error {
+	// A preview's expressions aren't saved: they're compiled without adding to the program
+	// cache, so previews never evict the programs of saved rules (rule:read is enough).
+	uncached := *h
+	uncached.env = h.env.Uncached()
+	h = &uncached
 	var req ruleRequest
 	if err := ctx.Bind(&req); err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))

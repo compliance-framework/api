@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/google/cel-go/cel"
@@ -106,12 +107,48 @@ func (c *Compiled) WarningsGiven(condition *Compiled) []Issue {
 type Env struct {
 	env       *cel.Env
 	costLimit uint64
-
-	mu    sync.Mutex
-	cache map[string]*Compiled
+	cache     *programCache
+	// noStore: Compile uses cached programs but doesn't add any (Uncached).
+	noStore bool
 }
 
-const maxCachedPrograms = 1024
+// MaxExpressionLength bounds an expression, in characters (Unicode code points): compiling
+// costs time and memory in proportion to its length (about 3 s and 3.5 MiB at cel-go's
+// default limit of 100,000).
+const MaxExpressionLength = 8192
+
+// The program cache holds at most maxCachedPrograms programs, of maxCachedBytes of
+// expression text in all (a program's memory grows with its expression's length). When
+// either would be exceeded it starts over.
+const (
+	maxCachedPrograms = 1024
+	maxCachedBytes    = 1 << 20
+)
+
+type programCache struct {
+	mu       sync.Mutex
+	programs map[string]*Compiled
+	bytes    int
+}
+
+func (c *programCache) get(key string) *Compiled {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.programs[key]
+}
+
+func (c *programCache) put(key string, p *Compiled) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.programs[key]; ok {
+		return
+	}
+	if len(c.programs) >= maxCachedPrograms || c.bytes+len(key) > maxCachedBytes {
+		c.programs, c.bytes = map[string]*Compiled{}, 0
+	}
+	c.programs[key] = p
+	c.bytes += len(key)
+}
 
 // NewEvidenceEnv builds the evidence source's CEL environment: `subject` (EvidenceSubject),
 // `now` (timestamp), the standard library and the strings, lists and math extensions.
@@ -133,43 +170,57 @@ func NewEvidenceEnv(costLimit uint64) (*Env, error) {
 		ext.Strings(),
 		ext.Lists(),
 		ext.Math(),
+		cel.ParserExpressionSizeLimit(MaxExpressionLength),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("evidence CEL environment: %w", err)
 	}
-	return &Env{env: env, costLimit: costLimit, cache: map[string]*Compiled{}}, nil
+	return &Env{env: env, costLimit: costLimit, cache: &programCache{programs: map[string]*Compiled{}}}, nil
 }
 
 // CostLimit is the estimated and runtime cost limit.
 func (e *Env) CostLimit() uint64 { return e.costLimit }
 
+// Uncached is the environment with its program cache read-only: Compile returns cached
+// programs but adds none. Compiles of expressions that are only previewed use it, so they
+// never evict the programs of saved rules.
+func (e *Env) Uncached() *Env {
+	u := *e
+	u.noStore = true
+	return &u
+}
+
+// CacheSize is how many programs the cache holds, and their expressions' total size in
+// bytes.
+func (e *Env) CacheSize() (programs, bytes int) {
+	e.cache.mu.Lock()
+	defer e.cache.mu.Unlock()
+	return len(e.cache.programs), e.cache.bytes
+}
+
 // Compile compiles, type-checks and costs an expression of the given kind. Results are
 // cached by kind and text.
 func (e *Env) Compile(kind, expr string) (*Compiled, error) {
 	key := kind + "\x00" + expr
-	e.mu.Lock()
-	if c, ok := e.cache[key]; ok {
-		e.mu.Unlock()
+	if c := e.cache.get(key); c != nil {
 		return c, nil
 	}
-	e.mu.Unlock()
-
 	c, err := e.compile(kind, expr)
 	if err != nil {
 		return nil, err
 	}
-	e.mu.Lock()
-	if len(e.cache) >= maxCachedPrograms {
-		e.cache = map[string]*Compiled{}
+	if !e.noStore {
+		e.cache.put(key, c)
 	}
-	e.cache[key] = c
-	e.mu.Unlock()
 	return c, nil
 }
 
 func (e *Env) compile(kind, expr string) (*Compiled, error) {
 	if strings.TrimSpace(expr) == "" {
 		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: "expression is empty"}}}
+	}
+	if n := utf8.RuneCountInString(expr); n > MaxExpressionLength {
+		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: fmt.Sprintf("the expression is %d characters long; at most %d are allowed", n, MaxExpressionLength)}}}
 	}
 	checked, iss := e.env.Compile(expr)
 	if iss != nil && iss.Err() != nil {
