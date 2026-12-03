@@ -176,7 +176,7 @@ Target patterns follow the [target pattern grammar](effector-interface.md#target
 | Response | Meaning |
 | --- | --- |
 | `200` | `{revision, delivery_keys: [{kid, alg: "Ed25519", public_key, status: current \| next}]}` |
-| `400` | Malformed body, or a NUL character in an action other than in a `description` (its identifiers, patterns, `params.schema`, `params.defaults` or `params.locked`): Postgres can't store one. The field errors name the path, e.g. `actions[0].params.defaults.layout`. A NUL in `version` or a `description` is dropped |
+| `400` | Malformed body, or a NUL character in an action other than in a `description` (its identifiers, patterns, `params.schema`, `params.defaults` or `params.locked`): Postgres can't store one. The field errors name the path, e.g. `actions[0].params.defaults.layout`. A NUL in `version` or a `description` is dropped, and invalid UTF-8 or an unpaired surrogate escape (`\ud800`) in `params.schema` is stored as U+FFFD |
 | `409` | `base-url` differs from the agent's, the admin hasn't set one yet, or the agent is at its instance cap |
 | `422` | A malformed effect label, an empty or unknown rule kind (only `state`, `event`), an `on-clear` other than `revert`, `resolve`, `none`, a duplicate action name, a malformed target pattern, a target pattern using a scheme not in `target-schemes`, an invalid `value-pattern`, a `params.schema` outside the [supported subset](action-parameters.md#the-parameter-schema), `params.defaults` that don't match it |
 | `403` | The agent is disabled |

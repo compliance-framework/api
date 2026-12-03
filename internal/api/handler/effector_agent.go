@@ -72,7 +72,7 @@ func (h *EffectorAgentHandler) effectorError(ctx *echo.Context, what string, err
 // RegisterInstance godoc
 //
 //	@Summary		Register an instance's effector actions
-//	@Description	An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. 401 when the agent was deleted meanwhile. Agent JWT only.
+//	@Description	An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. Invalid UTF-8 or an unpaired surrogate escape in the params schema is stored as U+FFFD. 401 when the agent was deleted meanwhile. Agent JWT only.
 //	@Tags			Effectors
 //	@Accept			json
 //	@Produce		json

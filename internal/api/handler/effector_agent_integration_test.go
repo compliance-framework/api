@@ -448,6 +448,31 @@ func (s *EffectorAgentApiSuite) TestNULInAgentText() {
 	s.Equal(http.StatusBadRequest, apiStatus(err), "%v", err)
 }
 
+// A params schema holding bytes jsonb rejects (an unpaired surrogate escape, invalid UTF-8)
+// never gives a 500: the registration is stored with U+FFFD in their place.
+func (s *EffectorAgentApiSuite) TestUnstorableSchemaBytes() {
+	ctx := context.Background()
+	s.setBaseURL("https://agent.example", effectors.AgentEffectorReady)
+	for name, schema := range map[string]string{
+		"lone surrogate": `{"type":"object","properties":{"layout":{"type":"string","description":"a\ud800b"}}}`,
+		"invalid utf-8":  "{\"type\":\"object\",\"properties\":{\"layout\":{\"type\":\"string\",\"description\":\"a\xffb\"}}}",
+	} {
+		reg := notifyRegistration("https://agent.example")
+		reg.Actions[0].Params = &types.EffectorActionParams{Schema: json.RawMessage(schema)}
+		_, err := s.client.Effector.Register(ctx, s.instance, reg)
+		s.Require().NoError(err, "%s: status %d", name, apiStatus(err))
+		var action effectors.EffectorAction
+		s.Require().NoError(s.DB.First(&action, "agent_id = ?", s.agent.ID).Error)
+		var stored struct {
+			Properties map[string]struct {
+				Description string `json:"description"`
+			} `json:"properties"`
+		}
+		s.Require().NoError(json.Unmarshal(action.ParamsSchema, &stored), name)
+		s.Equal("a\uFFFDb", stored.Properties["layout"].Description, name)
+	}
+}
+
 // The effector routes take agent tokens only: a user session is refused.
 func (s *EffectorAgentApiSuite) TestUserTokensAreRefused() {
 	token, err := s.GetAuthToken()

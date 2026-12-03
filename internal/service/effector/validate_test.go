@@ -3,6 +3,7 @@ package effector
 import (
 	"encoding/json"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/compliance-framework/api/sdk/types"
 	"github.com/stretchr/testify/assert"
@@ -138,6 +139,51 @@ func TestStorableRegistration(t *testing.T) {
 			assert.Equal(t, nulMessage, merr.Fields[field], "%v", merr.Fields)
 		})
 	}
+}
+
+// A params schema with bytes jsonb can't store (invalid UTF-8, an unpaired surrogate escape)
+// gets U+FFFD in their place; any other schema is kept byte for byte.
+func TestStorableRegistrationSchema(t *testing.T) {
+	schema := func(desc string) *types.EffectorActionParams {
+		return &types.EffectorActionParams{Schema: json.RawMessage(`{"type":"object","properties":{"limit":{"type":"integer","maximum":1E1},"layout":{"type":"string","description":"` + desc + `"}}}`)}
+	}
+	for name, desc := range map[string]string{
+		"lone high surrogate": `a\ud800b`,
+		"lone low surrogate":  `a\uDC00b`,
+		"invalid utf-8":       "a\xffb",
+	} {
+		t.Run(name, func(t *testing.T) {
+			reg := notifyRegistration("https://agent.example")
+			reg.Actions[0].Params = schema(desc)
+			got, err := StorableRegistration(reg)
+			require.NoError(t, err)
+			raw := got.Actions[0].Params.Schema
+			assert.True(t, utf8.Valid(raw), "%s", raw)
+			assert.NotRegexp(t, `\\u[dD][89a-fA-F]`, string(raw))
+			assert.Contains(t, string(raw), "\"description\":\"a\uFFFDb\"")
+			assert.Contains(t, string(raw), `"maximum":1E1`, "numbers are kept as written")
+			assert.Contains(t, string(reg.Actions[0].Params.Schema), desc, "the caller's body is unchanged")
+			require.NoError(t, ValidateRegistration(got))
+		})
+	}
+
+	// A pair is one character, and a schema without such bytes is kept as sent.
+	reg := notifyRegistration("https://agent.example")
+	reg.Actions[0].Params = schema(`\ud83d\ude00`)
+	got, err := StorableRegistration(reg)
+	require.NoError(t, err)
+	assert.Contains(t, string(got.Actions[0].Params.Schema), "\U0001F600")
+	assert.True(t, utf8.Valid(got.Actions[0].Params.Schema))
+	reg.Actions[0].Params = notifyParams()
+	got, err = StorableRegistration(reg)
+	require.NoError(t, err)
+	assert.Equal(t, string(notifyParams().Schema), string(got.Actions[0].Params.Schema))
+	// Invalid JSON is left for validation to reject.
+	reg.Actions[0].Params = &types.EffectorActionParams{Schema: json.RawMessage("{\"type\":\"object\"}}\xff")}
+	got, err = StorableRegistration(reg)
+	require.NoError(t, err)
+	assert.Equal(t, "{\"type\":\"object\"}}\xff", string(got.Actions[0].Params.Schema))
+	assert.Error(t, ValidateRegistration(got))
 }
 
 func TestStorableStatusReport(t *testing.T) {

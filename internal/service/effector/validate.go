@@ -1,12 +1,15 @@
 package effector
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/pkg/agentconfig"
@@ -206,10 +209,38 @@ func nulPaths(fe fieldErrors, path string, v any) {
 	}
 }
 
+// surrogateEscape is a JSON escape of a UTF-16 surrogate (\ud800 to \udfff).
+var surrogateEscape = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
+
+// storableJSON is raw JSON the API stores as jsonb as sent (a params schema), made storable:
+// JSON with invalid UTF-8 or a surrogate escape (Postgres rejects one unpaired, 22021 and
+// 22P02) is decoded and re-encoded, which turns them into U+FFFD (and a pair into its
+// character), as decoding does for the rest of the body. Other JSON, and JSON that isn't
+// valid (validation rejects it), is kept as sent.
+func storableJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || !json.Valid(raw) || (utf8.Valid(raw) && !surrogateEscape.Match(raw)) {
+		return raw
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return raw
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return raw
+	}
+	return json.RawMessage(bytes.TrimRight(buf.Bytes(), "\n"))
+}
+
 // StorableRegistration makes a registration storable. Its free text (the version and the
-// descriptions) goes through StorableText. A NUL character anywhere else in an action (its
-// identifiers, patterns, params schema, defaults and locks, stored as text or jsonb) is a
-// *MalformedError.
+// descriptions) goes through StorableText, and a params schema with invalid UTF-8 or an
+// unpaired surrogate escape gets U+FFFD in their place (storableJSON). A NUL character
+// anywhere else in an action (its identifiers, patterns, params schema, defaults and locks,
+// stored as text or jsonb) is a *MalformedError.
 func StorableRegistration(reg types.EffectorRegistration) (types.EffectorRegistration, error) {
 	reg.Version = storableText(reg.Version)
 	actions := slices.Clone(reg.Actions)
@@ -220,6 +251,11 @@ func StorableRegistration(reg types.EffectorRegistration) (types.EffectorRegistr
 		a.TargetSchemes = slices.Clone(a.TargetSchemes)
 		for j := range a.TargetSchemes {
 			a.TargetSchemes[j].Description = storableText(a.TargetSchemes[j].Description)
+		}
+		if a.Params != nil {
+			p := *a.Params
+			p.Schema = storableJSON(p.Schema)
+			a.Params = &p
 		}
 		addNULPaths(fe, fmt.Sprintf("actions[%d]", i), *a)
 	}
