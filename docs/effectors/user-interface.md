@@ -516,7 +516,9 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
   '"owner" in subject.labels && …'`, the target `"slack-handle:" + subject.labels["owner"]`
   doesn't warn. Only guards that hold whenever the condition is true count: guards joined
   with `&&` at the top of `when` (state rules) or `if` (event rules), not ones under `||`, `!`
-  or a ternary.
+  or a ternary. They guard the real `subject`, never a macro's variable: in
+  `subject.components.map(c, c.labels["owner"])` the lookup still warns, even when the
+  variable is itself named `subject`.
 
 ## Examples
 

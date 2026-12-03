@@ -96,7 +96,9 @@ as no match and are kept visible on the rule
 4. Warn (not reject) about map lookups with a literal key that nothing guards with `key in
    map` or `has(map.key)`. A target expression runs only for subjects the rule's condition
    holds for, so the guards `&&`-joined at the top of `when` (state rules) or `if` (event
-   rules) count for it; guards under `||`, `!` or a ternary don't.
+   rules) count for it; guards under `||`, `!` or a ternary don't. A guard and a lookup match
+   only on the same variable: a macro's iteration variable (even one named `subject`) is
+   never guarded by a guard on `subject`.
 
 Errors come back with the expression, line and column.
 
