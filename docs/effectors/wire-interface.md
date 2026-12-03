@@ -383,7 +383,7 @@ All routes take the agent's JWT. An agent only sees and reports on effects it ow
 | --- | --- |
 | `PUT /api/agent/instances/{instanceId}/effector` | Register ([above](#registration)) |
 | `POST /api/agent/heartbeat` | Heartbeat ([above](#heartbeat)) |
-| `GET /api/agent/effects?plugin=&state=&cursor=` | Page through the **held** set of owned effects ([What the agent holds](#what-the-agent-holds)): active, finished until applied, cleared until applied. Same document as webhooks. `state` filters by the state the documents show (`active`, `finished`, `inactive`, `occurred`; `inactive` includes effects pending again); any other value is a 422 |
+| `GET /api/agent/effects?plugin=&state=&cursor=` | Page through the **held** set of owned effects ([What the agent holds](#what-the-agent-holds)): active, finished until applied, cleared until applied. Same document as webhooks. `state` filters by the state the documents show (`active`, `finished`, `inactive`, `occurred`; `inactive` includes effects pending again); any other value, or a `plugin` that isn't printable UTF-8, is a 422 |
 | `PUT /api/agent/instances/{instanceId}/targets` | Publish listed targets for actions with `publish-targets` ([below](#published-targets)) |
 | `GET /api/agent/effects/{effectId}` | One effect, current generation |
 | `PUT /api/agent/effects/{effectId}/status` | Report applied state |

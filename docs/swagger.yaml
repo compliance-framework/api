@@ -17232,7 +17232,8 @@ paths:
         as cursor for the next page. Agent JWT only; 403 until the agent registered
         effector actions.
       parameters:
-      - description: Only effects of this effector plugin's actions
+      - description: Only effects of this effector plugin's actions (printable UTF-8,
+          otherwise a 422)
         in: query
         name: plugin
         type: string
@@ -18138,7 +18139,7 @@ paths:
         in: query
         name: kind
         type: string
-      - description: Effect type
+      - description: Effect type (a lowercase slug; anything else is a 400)
         in: query
         name: effect
         type: string
@@ -37163,7 +37164,7 @@ paths:
     get:
       description: Lists rules with their actions, newest first, paginated.
       parameters:
-      - description: Only rules over this source
+      - description: Only rules over this source (an unknown source is a 400)
         in: query
         name: source
         type: string
@@ -37609,7 +37610,8 @@ paths:
         name: id
         required: true
         type: string
-      - description: Only effects in this state
+      - description: 'Only effects in this state: pending, active, finished or inactive
+          (any other value is a 400)'
         in: query
         name: state
         type: string

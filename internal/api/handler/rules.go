@@ -604,7 +604,7 @@ func (h *RulesHandler) runAfter(ctx context.Context, after rules.AfterCommit) {
 //	@Description	Lists rules with their actions, newest first, paginated.
 //	@Tags			Rules
 //	@Produce		json
-//	@Param			source	query		string	false	"Only rules over this source"
+//	@Param			source	query		string	false	"Only rules over this source (an unknown source is a 400)"
 //	@Param			enabled	query		bool	false	"Only enabled (true) or disabled (false) rules"
 //	@Param			page	query		int		false	"Page number (from 1)"
 //	@Param			limit	query		int		false	"Page size (default 50, max 100)"
@@ -622,6 +622,9 @@ func (h *RulesHandler) List(ctx *echo.Context) error {
 	}
 	q := h.db.WithContext(ctx.Request().Context()).Model(&effectors.Rule{})
 	if source := ctx.QueryParam("source"); source != "" {
+		if _, ok := rules.SourceByName(source); !ok {
+			return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("unknown source %q; see GET /api/rules/sources", source)))
+		}
 		q = q.Where("source = ?", source)
 	}
 	switch ctx.QueryParam("enabled") {

@@ -4063,7 +4063,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Only effects of this effector plugin's actions",
+                        "description": "Only effects of this effector plugin's actions (printable UTF-8, otherwise a 422)",
                         "name": "plugin",
                         "in": "query"
                     },
@@ -5373,7 +5373,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Effect type",
+                        "description": "Effect type (a lowercase slug; anything else is a 400)",
                         "name": "effect",
                         "in": "query"
                     },
@@ -33996,7 +33996,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Only rules over this source",
+                        "description": "Only rules over this source (an unknown source is a 400)",
                         "name": "source",
                         "in": "query"
                     },
@@ -34753,7 +34753,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only effects in this state",
+                        "description": "Only effects in this state: pending, active, finished or inactive (any other value is a 400)",
                         "name": "state",
                         "in": "query"
                     },

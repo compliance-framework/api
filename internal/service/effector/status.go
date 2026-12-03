@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -132,9 +134,24 @@ var wireStates = map[string][]string{
 // wireStateNames are the keys of wireStates, for the error message.
 var wireStateNames = []string{types.EffectStateActive, types.EffectStateFinished, types.EffectStateInactive, types.EffectStateOccurred}
 
+// PrintableText reports whether a query value can be compared with a text column: valid
+// UTF-8 of printable characters (no NUL, which Postgres rejects, 22021).
+func PrintableText(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // ListEffects returns one page of the effects the agent holds, ordered by ID, with their
 // documents built now. state filters by the state the documents show (active, finished,
-// inactive, occurred); any other value is a *ValidationError. cursor is the previous page's next cursor ("" for the first page);
+// inactive, occurred); any other value, and a plugin that isn't PrintableText, is a
+// *ValidationError. cursor is the previous page's next cursor ("" for the first page);
 // the returned cursor is "" on the last page.
 func (s *Service) ListEffects(ctx context.Context, agentID uuid.UUID, plugin, state, cursor string, limit int) ([]types.Effect, string, error) {
 	ok, err := s.hasActions(ctx, agentID)
@@ -163,6 +180,9 @@ func (s *Service) ListEffects(ctx context.Context, agentID uuid.UUID, plugin, st
 		q = q.Where("state IN ?", states)
 	}
 	if plugin != "" {
+		if !PrintableText(plugin) {
+			return nil, "", &ValidationError{Fields: map[string]any{"plugin": "must be printable UTF-8"}}
+		}
 		q = q.Where("effector_action IN (?)", s.db.Model(&effectors.EffectorAction{}).Distinct("name").Where("agent_id = ? AND plugin = ?", agentID, plugin))
 	}
 	var ids []uuid.UUID

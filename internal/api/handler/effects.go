@@ -3,7 +3,9 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -167,6 +169,9 @@ func (h *EffectsHandler) internalError(ctx *echo.Context, what string, err error
 	return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 }
 
+// effectStates are the states a rule's effect can be in (the state filter's values).
+var effectStates = []string{effectors.EffectStatePending, effectors.EffectStateActive, effectors.EffectStateFinished, effectors.EffectStateInactive}
+
 // ListForRule godoc
 //
 //	@Summary		List a rule's effects
@@ -174,7 +179,7 @@ func (h *EffectsHandler) internalError(ctx *echo.Context, what string, err error
 //	@Tags			Rules
 //	@Produce		json
 //	@Param			id		path		string	true	"Rule ID"
-//	@Param			state	query		string	false	"Only effects in this state"
+//	@Param			state	query		string	false	"Only effects in this state: pending, active, finished or inactive (any other value is a 400)"
 //	@Param			page	query		int		false	"Page number (from 1)"
 //	@Param			limit	query		int		false	"Page size (default 50, max 100)"
 //	@Success		200		{object}	service.ListResponse[handler.effectResponse]
@@ -195,6 +200,9 @@ func (h *EffectsHandler) ListForRule(ctx *echo.Context) error {
 	}
 	q := h.db.WithContext(ctx.Request().Context()).Model(&effectors.Effect{}).Where("rule_id = ?", ruleID)
 	if state := ctx.QueryParam("state"); state != "" {
+		if !slices.Contains(effectStates, state) {
+			return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("state %q must be one of %s", state, strings.Join(effectStates, ", "))))
+		}
 		q = q.Where("state = ?", state)
 	}
 	var total int64

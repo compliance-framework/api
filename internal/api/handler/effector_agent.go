@@ -119,7 +119,7 @@ func (h *EffectorAgentHandler) RegisterInstance(ctx *echo.Context) error {
 //	@Description	One page of the calling agent's held effects (wire-interface.md "What the agent holds"), ordered by ID, with documents built now. Pass meta.next-cursor as cursor for the next page. Agent JWT only; 403 until the agent registered effector actions.
 //	@Tags			Effectors
 //	@Produce		json
-//	@Param			plugin	query		string	false	"Only effects of this effector plugin's actions"
+//	@Param			plugin	query		string	false	"Only effects of this effector plugin's actions (printable UTF-8, otherwise a 422)"
 //	@Param			state	query		string	false	"Only effects whose documents show this state: active, finished, inactive (pending included) or occurred; any other value is a 422"
 //	@Param			cursor	query		string	false	"Cursor from the previous page"
 //	@Success		200		{object}	handler.GenericDataListResponse[types.Effect]
