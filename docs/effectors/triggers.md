@@ -318,7 +318,10 @@ action's `delay`, an exception's expiry.
 - For `now` in expressions, the engine evaluates `when` with `now` as an **unknown** (cel-go
   partial evaluation). Subjects whose result doesn't depend on `now` need no timer. For the
   others, the engine adds them to a time-dependent set that a sweep re-evaluates (default
-  every minute). Only those subjects are swept, not the whole source. A subject whose
+  every minute). Only those subjects are swept, not the whole source. A `when` that reads
+  `now` and errors for a subject is no match, but the subject is in the set too: as time
+  passes, the expression may stop erroring (`now > subject.end + duration("24h") ||
+  subject.labels["severity"] == "high"` on a stream without the label). A subject whose
   evaluation fails is recorded as an error of its rules and the sweep goes on with the next
   one, so one bad subject never stops the others from being swept.
 

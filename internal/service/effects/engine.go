@@ -524,7 +524,11 @@ func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleA
 			res.WhenErr = err
 		} else {
 			res = rules.EvaluateSubject(when, plans, doc, ev.now)
-			nowDependent := res.WhenErr == nil && when.DependsOnNow(doc)
+			// An error counts as no match, but a `when` that reads now may stop erroring as
+			// time passes (`now > subject.end + duration("24h") || subject.labels["x"] == "y"`
+			// without the label), so it's watched like any other now-dependent non-match.
+			// DependsOnNow is false for a `when` that doesn't read now.
+			nowDependent := when.DependsOnNow(doc)
 			if res.Matched {
 				if err := ev.saveMatch(rule, subjectID, doc, nowDependent); err != nil {
 					return err

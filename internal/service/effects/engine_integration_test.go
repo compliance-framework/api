@@ -605,3 +605,33 @@ func (s *EngineSuite) TestSweepReevaluatesNowDependentSubjects() {
 	s.Require().NoError(err)
 	s.Equal(effects.SweepResult{Rules: 1, Subjects: 1}, res)
 }
+
+// A `when` that reads now and errors for a subject (here on a label the stream lacks) is no
+// match, and the subject is watched: once now makes the expression true, the sweep matches
+// it. A `when` that errors without reading now isn't watched.
+func (s *EngineSuite) TestErroringNowDependentWhenIsWatched() {
+	ops := "slack-user:UOPS"
+	staleOrHigh := s.ruleWithTarget("stale or high", `now > subject.end + duration("24h") || subject.labels["severity"] == "high"`, effectors.RuleAction{TargetIdentity: &ops})
+	high := s.ruleWithTarget("high", `subject.labels["severity"] == "high"`, effectors.RuleAction{TargetIdentity: &ops})
+	stream := uuid.New()
+	s.collect(stream, "UALICE", "not-satisfied")
+	s.evaluate(stream)
+	watched := func(ruleID uuid.UUID) bool {
+		var n int64
+		s.Require().NoError(s.DB.Model(&effectors.RuleSubjectWatch{}).Where("rule_id = ? AND subject_id = ?", ruleID, stream).Count(&n).Error)
+		return n == 1
+	}
+	s.Zero(s.matches(staleOrHigh.ID, stream))
+	s.NotEmpty(s.ruleErrors(staleOrHigh.ID), "the missing label is an error, so no match")
+	s.True(watched(staleOrHigh.ID), "the erroring when reads now")
+	s.NotEmpty(s.ruleErrors(high.ID))
+	s.False(watched(high.ID), "the erroring when doesn't read now")
+
+	s.at(25 * time.Hour)
+	res, err := s.engine.Sweep(context.Background(), nil)
+	s.Require().NoError(err)
+	s.Equal(effects.SweepResult{Rules: 1, Subjects: 1}, res)
+	s.Equal(int64(1), s.matches(staleOrHigh.ID, stream), "a day after the evidence ended, the expression is true")
+	s.False(watched(staleOrHigh.ID))
+	s.Zero(s.matches(high.ID, stream))
+}
