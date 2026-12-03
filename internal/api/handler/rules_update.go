@@ -34,6 +34,7 @@ type ruleEnabledRequest struct {
 //	@Failure		404		{object}	api.Error
 //	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id} [put]
 func (h *RulesHandler) Update(ctx *echo.Context) error {
@@ -144,6 +145,7 @@ func (h *RulesHandler) targetWarnings(rule *effectors.Rule, condition *rules.Com
 //	@Failure		403	{object}	api.Error
 //	@Failure		404	{object}	api.Error
 //	@Failure		500	{object}	api.Error
+//	@Failure		503	{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id} [delete]
 func (h *RulesHandler) Delete(ctx *echo.Context) error {
@@ -196,6 +198,7 @@ func (h *RulesHandler) Delete(ctx *echo.Context) error {
 //	@Failure		404		{object}	api.Error
 //	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/enabled [put]
 func (h *RulesHandler) SetEnabled(ctx *echo.Context) error {

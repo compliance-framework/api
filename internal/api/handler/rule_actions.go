@@ -105,6 +105,7 @@ func strPtrValue(s *string) string {
 //	@Failure		404		{object}	api.Error
 //	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/actions [post]
 func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
@@ -205,6 +206,7 @@ func (h *RulesHandler) GetAction(ctx *echo.Context) error {
 //	@Failure		404			{object}	api.Error
 //	@Failure		422			{object}	api.Error
 //	@Failure		500			{object}	api.Error
+//	@Failure		503			{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/actions/{actionId} [put]
 func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
@@ -312,6 +314,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 //	@Failure		403	{object}	api.Error
 //	@Failure		404	{object}	api.Error
 //	@Failure		500	{object}	api.Error
+//	@Failure		503	{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/actions/{actionId} [delete]
 func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {

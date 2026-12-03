@@ -23,7 +23,7 @@ const docTemplate = `{
     "paths": {
         "/admin/agents/{id}": {
             "delete": {
-                "description": "Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped.",
+                "description": "Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped. While rules use it, a server whose rule engine isn't running (effectors off or the worker service disabled) answers 503 with those rules.",
                 "tags": [
                     "Agents"
                 ],
@@ -79,6 +79,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -34116,6 +34122,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34366,6 +34378,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34419,6 +34437,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -34501,6 +34525,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -34661,6 +34691,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34721,6 +34757,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -34879,6 +34921,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }

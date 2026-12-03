@@ -62,15 +62,32 @@ func (h *RulesHandler) Register(g *echo.Group, guard middleware.ResourceGuard) {
 	g.GET("/sources", h.Sources, guard.Read())
 	g.POST("/preview", h.Preview, guard.Read())
 	g.GET("", h.List, guard.Read())
-	g.POST("", h.Create, guard.Create())
+	g.POST("", h.Create, guard.Create(), h.requireEngine)
 	g.GET("/:id", h.Get, guard.Read())
-	g.PUT("/:id", h.Update, guard.Update())
-	g.DELETE("/:id", h.Delete, guard.Delete())
-	g.PUT("/:id/enabled", h.SetEnabled, guard.Update())
-	g.POST("/:id/actions", h.CreateAction, guard.Update())
+	g.PUT("/:id", h.Update, guard.Update(), h.requireEngine)
+	g.DELETE("/:id", h.Delete, guard.Delete(), h.requireEngine)
+	g.PUT("/:id/enabled", h.SetEnabled, guard.Update(), h.requireEngine)
+	g.POST("/:id/actions", h.CreateAction, guard.Update(), h.requireEngine)
 	g.GET("/:id/actions/:actionId", h.GetAction, guard.Read())
-	g.PUT("/:id/actions/:actionId", h.UpdateAction, guard.Update())
-	g.DELETE("/:id/actions/:actionId", h.DeleteAction, guard.Update())
+	g.PUT("/:id/actions/:actionId", h.UpdateAction, guard.Update(), h.requireEngine)
+	g.DELETE("/:id/actions/:actionId", h.DeleteAction, guard.Update(), h.requireEngine)
+}
+
+// errRuleEngineOff is a rule change on a server whose rule engine isn't running: effectors
+// off (no signing key) or CCF_WORKER_ENABLED=false. Saved there, the change would never be
+// applied to effects (a created rule never backfilled, a disabled or deleted rule's effects
+// left active), so it's refused with a 503.
+var errRuleEngineOff = errors.New("the rule engine isn't running on this server (it needs effectors on and the worker service enabled), so rule changes can't be applied")
+
+// requireEngine answers 503 to a rule or rule action write where the rule engine isn't
+// running (errRuleEngineOff). Reads and previews don't need it.
+func (h *RulesHandler) requireEngine(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(ctx *echo.Context) error {
+		if h.lifecycle == nil {
+			return ctx.JSON(http.StatusServiceUnavailable, api.NewError(errRuleEngineOff))
+		}
+		return next(ctx)
+	}
 }
 
 // ── Request and response shapes ─────────────────────────────────────────────────────────
@@ -578,9 +595,11 @@ func renderRule(r effectors.Rule, names map[uuid.UUID]string) ruleResponse {
 }
 
 // applyChange runs the lifecycle for a change inside tx, returning the after-commit work.
+// Without one (requireEngine answers 503 first) the change fails rather than being saved
+// unapplied.
 func (h *RulesHandler) applyChange(ctx context.Context, tx *gorm.DB, change rules.Change) (rules.AfterCommit, error) {
 	if h.lifecycle == nil {
-		return nil, nil
+		return nil, errRuleEngineOff
 	}
 	return h.lifecycle.Apply(ctx, tx, change)
 }
@@ -717,6 +736,7 @@ func (h *RulesHandler) Get(ctx *echo.Context) error {
 //	@Failure		403		{object}	api.Error
 //	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules [post]
 func (h *RulesHandler) Create(ctx *echo.Context) error {

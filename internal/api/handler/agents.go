@@ -209,7 +209,7 @@ var errRulesUseAgent = errors.New("rules use the agent")
 // DeleteAgent godoc
 //
 //	@Summary		Delete an agent
-//	@Description	Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped.
+//	@Description	Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped. While rules use it, a server whose rule engine isn't running (effectors off or the worker service disabled) answers 503 with those rules.
 //	@Tags			Agents
 //	@Param			id		path	string	true	"Agent ID"
 //	@Param			confirm	query	string	false	"delete-rules to delete the rules using the agent too"
@@ -220,6 +220,7 @@ var errRulesUseAgent = errors.New("rules use the agent")
 //	@Failure		404		{object}	api.Error
 //	@Failure		409		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/admin/agents/{id} [delete]
 func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
@@ -245,6 +246,10 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 		var err error
 		if used, err = effector.RulesUsingAgent(reqCtx, tx, *agent.ID); err != nil {
 			return err
+		}
+		// Deleting its rules needs the rule engine to clear their effects on other agents.
+		if len(used) > 0 && h.rules == nil {
+			return errRuleEngineOff
 		}
 		if len(used) > 0 && ctx.QueryParam("confirm") != agentDeleteConfirm {
 			return errRulesUseAgent
@@ -326,6 +331,11 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 		return nil
 	}); err != nil {
 		switch {
+		case errors.Is(err, errRuleEngineOff):
+			return ctx.JSON(http.StatusServiceUnavailable, api.Error{Errors: map[string]any{
+				"body":  fmt.Sprintf("%d rule(s) use this agent and would be deleted with it, but %s", len(used), errRuleEngineOff),
+				"rules": used,
+			}})
 		case errors.Is(err, errRulesUseAgent):
 			return ctx.JSON(http.StatusConflict, api.Error{Errors: map[string]any{
 				"body":  fmt.Sprintf("%d rule(s) use this agent and would be deleted with it; repeat with ?confirm=%s", len(used), agentDeleteConfirm),
@@ -366,7 +376,7 @@ func (h *AgentHandler) deleteRule(ctx context.Context, tx *gorm.DB, ruleID uuid.
 		return nil, err
 	}
 	if h.rules == nil {
-		return nil, nil
+		return nil, errRuleEngineOff // DeleteAgent answers 503 first
 	}
 	return h.rules.Apply(ctx, tx, rules.Change{Kind: rules.RuleDeleted, Rule: rule})
 }

@@ -724,7 +724,7 @@ User routes take a user JWT.
 | Route | Purpose |
 | --- | --- |
 | `POST /api/admin/agents`, `.../keys` | Create an agent and its keys (existing routes) |
-| `DELETE /api/admin/agents/{id}?confirm=delete-rules` | Delete an agent and the rules that use it. Without `confirm`, `409` lists those rules |
+| `DELETE /api/admin/agents/{id}?confirm=delete-rules` | Delete an agent and the rules that use it. Without `confirm`, `409` lists those rules. Where the rule engine isn't running, `503` lists them |
 | `PUT /api/admin/agents/{id}/effector` | Set the agent's webhook URL (`https`); starts verification |
 | `GET /api/admin/agents/{id}/effector` | An agent's effector side: instances, webhook status, effector actions, rule actions using them |
 | `POST /api/admin/agents/{id}/effector/resync` | Ask the agent to resync all its effects |
@@ -735,6 +735,7 @@ User routes take a user JWT.
 | `GET`, `POST /api/rules`; `GET`, `PUT`, `DELETE /api/rules/{id}` | Rules. `GET` includes the actions; `PUT` changes the rule's own fields only |
 | `POST /api/rules/{id}/actions`; `GET`, `PUT`, `DELETE /api/rules/{id}/actions/{actionId}` | Rule actions, with stable IDs ([rule actions are resources](#rule-actions-are-resources)) |
 | `PUT /api/rules/{id}/enabled` | Enable or disable (`{"enabled": true}` or `false`; without `enabled` it's a 422). Disabling clears the rule's effects |
+| Every rule and rule action write | `503` on a server whose rule engine isn't running (effectors off or `CCF_WORKER_ENABLED=false`): the change couldn't be applied to effects, so it isn't saved. Reads and the dry run still work |
 | `GET /api/rules/{id}/effects` | Effects of a rule |
 | `GET /api/effects/{id}`, `.../history`, `.../deliveries` | One effect |
 | `POST /api/effects/{id}/redeliver` | Apply again: creates a new generation with transition `redelivered` and the same content, so the agent doesn't drop it as already applied |

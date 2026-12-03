@@ -14573,7 +14573,8 @@ paths:
         every rule that uses it: while rules use it the answer is 409 with those rules
         (errors.rules), unless confirm=delete-rules. A deleted rule''s effects on
         other agents are cleared (transition removed); the agent''s own effects are
-        dropped.'
+        dropped. While rules use it, a server whose rule engine isn''t running (effectors
+        off or the worker service disabled) answers 503 with those rules.'
       parameters:
       - description: Agent ID
         in: path
@@ -14609,6 +14610,10 @@ paths:
             $ref: '#/definitions/api.Error'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/api.Error'
       security:
@@ -37271,6 +37276,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/api.Error'
       security:
       - OAuth2Password: []
       summary: Create a rule
@@ -37307,6 +37316,10 @@ paths:
             $ref: '#/definitions/api.Error'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/api.Error'
       security:
@@ -37405,6 +37418,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/api.Error'
       security:
       - OAuth2Password: []
       summary: Update a rule
@@ -37461,6 +37478,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/api.Error'
       security:
       - OAuth2Password: []
       summary: Add a rule action
@@ -37501,6 +37522,10 @@ paths:
             $ref: '#/definitions/api.Error'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/api.Error'
       security:
@@ -37614,6 +37639,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/api.Error'
       security:
       - OAuth2Password: []
       summary: Change a rule action
@@ -37720,6 +37749,10 @@ paths:
             $ref: '#/definitions/api.Error'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/api.Error'
       security:

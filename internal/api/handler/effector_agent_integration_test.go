@@ -16,8 +16,10 @@ import (
 
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/service/effector"
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/compliance-framework/api/sdk"
 	"github.com/compliance-framework/api/sdk/types"
@@ -92,9 +94,12 @@ func (s *EffectorAgentApiSuite) SetupSuite() {
 	s.Require().NoError(err)
 	s.signer = effector.NewSigner(priv, nil)
 	s.jobs = &recordingEffectorJobs{}
+	env, err := rules.NewEvidenceEnv(0)
+	s.Require().NoError(err)
+	engine := effects.NewEngine(s.DB, env, &recordingScheduler{}, time.Hour, logger)
 	metrics := api.NewMetricsHandler(context.Background(), logger)
 	s.server = api.NewServer(context.Background(), logger, s.Config, metrics)
-	RegisterHandlers(s.server, logger, s.DB, s.Config, &APIServices{EffectorSigner: s.signer, EffectorJobs: s.jobs})
+	RegisterHandlers(s.server, logger, s.DB, s.Config, &APIServices{EffectorSigner: s.signer, EffectorJobs: s.jobs, RulesLifecycle: engine})
 }
 
 func (s *EffectorAgentApiSuite) SetupTest() {
