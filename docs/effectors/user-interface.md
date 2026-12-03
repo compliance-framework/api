@@ -250,11 +250,13 @@ stopped reporting. A finished effect:
   its repeat count back to 0;
 - clears as usual if nothing matches any more (a block is still lifted when the problem is
   fixed);
-- **resumes when its repeats are raised**: changing the action's `repeat` or `max_repeats` so
-  that the effect has repeats left (`max_repeats` above its repeat count, or removed) makes it
-  active again with its repeat count kept. Nothing is delivered at that moment: the next
-  repeat comes one `repeat` after the last one (at once if that time has passed) and is
-  delivered as `repeated`, or as `finished` if it reaches the new `max_repeats`.
+- **resumes when its repeats are raised**: after changing the action's `repeat` or
+  `max_repeats` so that the effect has repeats left (`max_repeats` above its repeat count, or
+  removed), its next repeat comes one `repeat` after the last one (at once if that time has
+  passed) and is delivered as `repeated`, active again with its repeat count kept, or as
+  `finished` if it reaches the new `max_repeats`. Nothing is delivered at the moment of the
+  change, and the effect stays `finished` until that repeat: its state only changes with a
+  delivery.
 
 Lowering `max_repeats` to or below an active effect's repeat count doesn't deliver anything
 either: its next repeat is delivered as `finished`, with the repeat count it reached.

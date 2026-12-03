@@ -42,8 +42,8 @@ func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
 // by id). The other lockers of effect rows can't close a cycle with it either:
 //   - Tick, Redeliver and the agent's status report lock a single effect and wait for nothing
 //     else while they hold it;
-//   - rule and rule action changes (Clear, DropPending, RedeliverAction, ResumeAction)
-//     update the rule's row before they touch its effects, which waits for every evaluation
+//   - rule and rule action changes (Clear, DropPending, RedeliverAction; ResumeAction
+//     locks none) update the rule's row before they touch its effects, which waits for every evaluation
 //     holding the rule's share lock, and new evaluations wait for the change: they never
 //     work on the same rule's effects at once;
 //   - deleting an agent locks its rules the same way before dropping its effects;
@@ -215,6 +215,19 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	transition := ""
 	prev := e.State
 	repeat := time.Duration(action.RepeatSeconds) * time.Second
+	repeatDue := repeat > 0 && e.LastRepeatAt != nil && !m.now.Before(e.LastRepeatAt.Add(repeat))
+	// nextRepeat delivers the effect's next repeat: repeated (active), or finished when it
+	// reaches max repeats. The Nth (last) repeat is itself delivered as finished, with
+	// repeat-count N.
+	nextRepeat := func() {
+		now := m.now
+		e.RepeatCount++
+		transition, e.State = TransitionRepeated, effectors.EffectStateActive
+		if action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats {
+			transition, e.State = TransitionFinished, effectors.EffectStateFinished
+		}
+		e.LastRepeatAt = &now
+	}
 	switch {
 	case enteredCount == 0:
 		if prev == effectors.EffectStateActive || prev == effectors.EffectStateFinished {
@@ -241,8 +254,13 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 			e.LastRepeatAt, e.RepeatCount = &now, 0
 		case len(left) > 0:
 			// Subjects left but others still hold: delivered as updated so the plugin can act
-			// on the ones that left (resolve their messages). It stays finished: no repeats.
+			// on the ones that left (resolve their messages). It stays finished.
 			transition = TransitionUpdated
+		case repeatDue && hasRepeatsLeft(e, action):
+			// The action's repeats were raised (ResumeAction): the effect resumes at its next
+			// repeat, its repeat count kept. Until then it stayed finished, so its state
+			// changes only with a delivered generation.
+			nextRepeat()
 		}
 	case prev == effectors.EffectStateActive:
 		switch {
@@ -252,17 +270,8 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 				now := m.now
 				e.LastRepeatAt, e.RepeatCount = &now, 0
 			}
-		case repeat > 0 && e.LastRepeatAt != nil && !m.now.Before(e.LastRepeatAt.Add(repeat)):
-			// The Nth (last) repeat is itself delivered as finished, with repeat-count N.
-			now := m.now
-			e.RepeatCount++
-			if action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats {
-				transition = TransitionFinished
-				e.State = effectors.EffectStateFinished
-			} else {
-				transition = TransitionRepeated
-			}
-			e.LastRepeatAt = &now
+		case repeatDue:
+			nextRepeat()
 		}
 	}
 
@@ -280,7 +289,8 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	}
 
 	next := nextEntry
-	if e.State == effectors.EffectStateActive && repeat > 0 && e.LastRepeatAt != nil {
+	resumes := e.State == effectors.EffectStateFinished && hasRepeatsLeft(e, action)
+	if (e.State == effectors.EffectStateActive || resumes) && repeat > 0 && e.LastRepeatAt != nil {
 		r := e.LastRepeatAt.Add(repeat)
 		if next == nil || r.Before(*next) {
 			next = &r
@@ -290,6 +300,11 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		m.out.tick(e.ID, *next)
 	}
 	return nil
+}
+
+// hasRepeatsLeft reports whether the action repeats and the effect is below its max repeats.
+func hasRepeatsLeft(e *effectors.Effect, action *effectors.RuleAction) bool {
+	return action.RepeatSeconds > 0 && (action.MaxRepeats <= 0 || e.RepeatCount < action.MaxRepeats)
 }
 
 // bump records a delivered transition: generation + 1, a history row and a delivery job.
@@ -472,51 +487,35 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 
 // ResumeAction resumes the reminders of a rule action whose repeat or max repeats changed:
 // every finished effect on its current agent and effector action that has repeats left
-// (repeat set, and max repeats unset or above its repeat count) is active again, its repeat
-// count kept. Nothing is delivered now: its next repeat is scheduled at last repeat + repeat
-// (at once when that has passed) and delivers repeated, or finished when it reaches the new
-// max repeats.
+// (repeat set, and max repeats unset or above its repeat count) gets a tick at its next
+// repeat, last repeat + repeat (at once when that has passed). Nothing changes or is
+// delivered now: the effect stays finished until Settle delivers that repeat, as repeated
+// (active again, repeat count kept) or as finished when it reaches the new max repeats. An
+// effect's state changes only together with a delivered generation, which status reports
+// and the agent's held set rely on.
 func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
 	if action.RepeatSeconds <= 0 {
 		return nil
 	}
-	q := m.tx.Model(&effectors.Effect{}).
+	q := m.tx.Model(&effectors.Effect{}).Select("id", "last_repeat_at").
 		Where("rule_action_id = ? AND agent_id = ? AND effector_action = ? AND state = ?", action.ID, action.AgentID, action.EffectorAction, effectors.EffectStateFinished)
 	if action.MaxRepeats > 0 {
 		q = q.Where("repeat_count < ?", action.MaxRepeats)
 	}
-	var ids []uuid.UUID
-	if err := q.Order("id").Pluck("id", &ids).Error; err != nil {
+	var rows []struct {
+		ID           uuid.UUID
+		LastRepeatAt *time.Time
+	}
+	if err := q.Order("id").Scan(&rows).Error; err != nil {
 		return fmt.Errorf("list the action's finished effects: %w", err)
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	effects, err := m.lockEffects(ids)
-	if err != nil {
-		return err
-	}
 	repeat := time.Duration(action.RepeatSeconds) * time.Second
-	for i := range effects {
-		e := &effects[i]
-		if e.State != effectors.EffectStateFinished || (action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats) {
-			continue // changed since it was listed
+	for _, r := range rows {
+		next := m.now
+		if r.LastRepeatAt != nil && r.LastRepeatAt.Add(repeat).After(m.now) {
+			next = r.LastRepeatAt.Add(repeat)
 		}
-		e.State = effectors.EffectStateActive
-		if e.LastRepeatAt == nil {
-			now := m.now
-			e.LastRepeatAt = &now
-		}
-		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
-			"state": e.State, "last_repeat_at": e.LastRepeatAt, "updated_at": m.now,
-		}).Error; err != nil {
-			return fmt.Errorf("resume effect: %w", err)
-		}
-		next := e.LastRepeatAt.Add(repeat)
-		if next.Before(m.now) {
-			next = m.now
-		}
-		m.out.tick(e.ID, next)
+		m.out.tick(r.ID, next)
 	}
 	return nil
 }

@@ -334,7 +334,7 @@ content-type: application/json
 
 | Field | Notes |
 | --- | --- |
-| `transition` | `activated`, `updated`, `repeated` (the rule action's `repeat` elapsed; `repeat-count` says which), `finished` (the last repeat: `repeat-count` = `max_repeats`; no more repeats until the condition changes), `redelivered` (an admin asked to apply it again), `cleared`, `disabled` (the rule was disabled), `removed` (action, rule or agent deleted), `occurred` (event rule) |
+| `transition` | `activated`, `updated`, `repeated` (the rule action's `repeat` elapsed; `repeat-count` says which), `finished` (the last repeat: `repeat-count` = `max_repeats`; no more repeats until the condition changes or the action's repeats are raised), `redelivered` (an admin asked to apply it again), `cleared`, `disabled` (the rule was disabled), `removed` (action, rule or agent deleted), `occurred` (event rule) |
 | `state` | `active`, `finished`, `inactive`, `occurred` |
 | `trigger.subjects` | What caused this effect, for this target, now. For state rules, every subject that has entered it. Each has its `id`, `matched-since` (when it started matching), `entered-at` (when it counted, after `for` and `delay`), `url` (evidence subjects: the stream's history page in the UI, `/evidence/history/{id}`, since `id` is the stream UUID and not an evidence record id), and `document`, the subject document the rule's expressions were evaluated against (the source's schema, kebab-case) |
 | `trigger.changes` | State rules: the subject IDs that `entered` or `left` with this generation. Lets a plugin act per subject (edit one message, resolve another) |
