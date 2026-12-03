@@ -15,6 +15,7 @@ import (
 	"github.com/compliance-framework/api/internal/authz"
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service"
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -180,6 +181,17 @@ func (fe fieldErrors) add(field, msg string) {
 	fe[field] = msg
 }
 
+// addNUL adds a field error for each NUL character in v, a string or JSON such as params
+// (effector.NULFieldErrors): Postgres rejects one in text and jsonb, so saving it would fail.
+// It reports whether it added any.
+func (fe fieldErrors) addNUL(field string, v any) bool {
+	errs := effector.NULFieldErrors(field, v)
+	for k, msg := range errs {
+		fe.add(k, fmt.Sprint(msg))
+	}
+	return len(errs) > 0
+}
+
 func unprocessable(ctx *echo.Context, fe fieldErrors) error {
 	return ctx.JSON(http.StatusUnprocessableEntity, api.Error{Errors: fe})
 }
@@ -227,6 +239,7 @@ func (h *RulesHandler) validateTrigger(t ruleTrigger, fe fieldErrors) (*validate
 		fe.add("trigger.on", fmt.Sprintf("%s has no event rules (on, if); use when", src.Name))
 	}
 	out.when = t.When
+	fe.addNUL("trigger.when", t.When)
 	compiled, err := h.env.Compile(rules.ExprWhen, t.When)
 	if err != nil {
 		fe.add("trigger.when", err.Error())
@@ -297,6 +310,11 @@ func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ru
 
 	identity := strings.TrimSpace(req.Target.Identity)
 	expr := strings.TrimSpace(req.Target.Expr)
+	nulIdentity := fe.addNUL(prefix+"target.identity", identity)
+	nulExpr := fe.addNUL(prefix+"target.expr", expr)
+	if nulIdentity || nulExpr {
+		failed = true
+	}
 	switch {
 	case identity == "" && expr == "":
 		fail("target", "one of identity and expr is required")
@@ -351,6 +369,9 @@ func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ru
 				fail(field, e.Message)
 			}
 		}
+	}
+	if fe.addNUL(prefix+"params", req.Params) {
+		failed = true
 	}
 	if out.action.Params, err = effectors.EncodeParams(req.Params); err != nil {
 		fail("params", "must be a JSON object")
@@ -704,6 +725,8 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 	if strings.TrimSpace(req.Name) == "" {
 		fe.add("name", "required")
 	}
+	fe.addNUL("name", req.Name)
+	fe.addNUL("description", req.Description)
 	trigger, ok := h.validateTrigger(req.Trigger, fe)
 	if ok && !h.canReadSource(ctx, trigger.source) {
 		return forbiddenSource(ctx, trigger.source)

@@ -160,6 +160,18 @@ func storableText(s string) string {
 // rejects it there (22P05).
 const nulMessage = "must not contain a NUL character"
 
+// NULFieldErrors is a field error for each value of v's JSON under path (v itself for a
+// string) whose strings or object keys hold a NUL character, nil when none does. Postgres
+// rejects a NUL in text (22021) and jsonb (22P05), so input the API stores is checked with it.
+func NULFieldErrors(path string, v any) map[string]any {
+	fe := fieldErrors{}
+	addNULPaths(fe, path, v)
+	if len(fe) == 0 {
+		return nil
+	}
+	return fe
+}
+
 // addNULPaths adds a field error for each value of v's JSON under path whose strings or
 // object keys hold a NUL character.
 func addNULPaths(fe fieldErrors, path string, v any) {

@@ -47,6 +47,8 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 	if strings.TrimSpace(req.Name) == "" {
 		fe.add("name", "required")
 	}
+	fe.addNUL("name", req.Name)
+	fe.addNUL("description", req.Description)
 	if req.Trigger.Source == "" {
 		req.Trigger.Source = rule.Source
 	}
