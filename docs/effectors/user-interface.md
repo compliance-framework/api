@@ -633,6 +633,7 @@ Validation on save (`422` with field errors):
 | A fixed `identity` is within the action's targets | `slack-channel:#random` isn't allowed by `notify-platform` |
 | `delay` and `repeat` are only used on state rules | `repeat` needs a state rule |
 | `max_repeats` is only used with `repeat` | `max_repeats` needs `repeat` |
+| `for`, `delay` and `repeat` are at most 3650 days each | invalid duration "87601h": at most 3650d |
 | Map lookups in expressions are guarded (a warning, not an error); a target expression also counts the guards `&&`-joined at the top of the rule's `when` or `if` | `subject.labels["owner"]` fails on streams without the label: use `"owner" in subject.labels` first |
 | The user saving can read the whole source | `403`: no type-level read permission on `risk` |
 

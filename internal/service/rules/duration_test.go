@@ -10,13 +10,15 @@ import (
 func TestParseDuration(t *testing.T) {
 	cases := map[string]int64{
 		"": 0, "0s": 0, "30m": 1800, "15m": 900, "24h": 86400, "7d": 604800, "1d12h": 129600, "90s": 90, " 2h ": 7200,
+		"3650d": 315360000, "87600h": 315360000, "3649d24h": 315360000,
 	}
 	for in, want := range cases {
 		got, err := ParseDuration(in)
 		require.NoError(t, err, in)
 		assert.Equal(t, want, got, in)
 	}
-	for _, bad := range []string{"soon", "-5m", "1.5s", "d", "5", "1d-2h", "9999d"} {
+	// Ten years at most: for + delay + repeat must stay inside time.Duration.
+	for _, bad := range []string{"soon", "-5m", "1.5s", "d", "5", "1d-2h", "9999d", "3651d", "87601h", "3650d23h", "1500000h", "3650d2562047h"} {
 		_, err := ParseDuration(bad)
 		assert.Error(t, err, bad)
 	}
