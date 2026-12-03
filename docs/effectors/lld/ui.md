@@ -63,7 +63,7 @@ The agent page (`views/admin/AgentsView.vue`) gets a fourth tab, **Effector**, s
 | `RuleErrors.vue` | Expression errors from the rule: subject, expression, error, count, last seen |
 | `EffectTable.vue` | Effects of a rule: target, state, applied status and age, subjects count, generation vs applied generation |
 | `EffectDetail.vue` | Subjects (title, matched since, entered at, link to evidence), status and message, links (rendered as external links), refs (raw JSON, collapsed), history and deliveries (last 24h), Redeliver button (`rule:update`) |
-| `AgentEffectorTab.vue` | Base URL form (`https` check), status chip (`not-set`, `pending-verify`, `ready`, `failing`), instances (fresh/stale, version, last heartbeat), registered actions (name, plugin, effect, rule kinds, include/exclude), rules using the agent, Resync button |
+| `AgentEffectorTab.vue` | Base URL form (no client-side scheme check: the API validates the base URL, `https` unless `CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS`, and its `422` is shown inline on the field), status chip (`not-set`, `pending-verify`, `ready`, `failing`), instances (fresh/stale, version, last heartbeat), registered actions (name, plugin, effect, rule kinds, include/exclude), rules using the agent, Resync button |
 
 Duration inputs accept Go-style durations (`15m`, `24h`, `168h`), matching the API.
 

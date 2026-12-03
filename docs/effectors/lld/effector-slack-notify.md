@@ -156,7 +156,7 @@ change, not by Reconcile alone. It never posts a second message for a subject th
 
 ## PRs
 
-One stack in `gusfcarvalho/effector-slack-notify`, never merged.
+One stack in `compliance-framework/effector-slack-notify`, never merged.
 
 1. Scaffold from `plugin-template` (module, `Makefile` with `build` and `test`, fork-only
    `replace` to the agent stack), the manifest, and config validation.
