@@ -301,7 +301,11 @@ Responses use `GenericDataResponse[T]`, kebab-case JSON. Label maps and subject 
 returned as-is. Every handler gets swag annotations; run `make swag`.
 
 `DELETE /api/admin/agents/{id}`: answer `409` with the rules using the agent unless
-`?confirm=delete-rules`; then delete those rules (clearing their other effects first).
+`?confirm=delete-rules`; then delete those rules (clearing their other effects first). The
+delete locks the agent's row first and lists its rules in the same transaction; a rule or
+rule action save that sets an agent share-locks that row in its own transaction (before the
+rule's rows) and fails `422` if the agent is gone or inactive, so no rule is left on a
+deleted agent.
 
 ## Authz
 

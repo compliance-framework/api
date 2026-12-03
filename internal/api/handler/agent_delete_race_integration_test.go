@@ -1,0 +1,167 @@
+//go:build integration
+
+package handler
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"time"
+
+	"github.com/compliance-framework/api/internal/api"
+	"github.com/compliance-framework/api/internal/service/effector"
+	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/tests"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// sendAs sends an authenticated user request to server in the background.
+func sendAs(s *tests.IntegrationTestSuite, server *api.Server, method, path string, body any) <-chan *httptest.ResponseRecorder {
+	token, err := s.GetAuthToken()
+	s.Require().NoError(err)
+	raw, err := json.Marshal(body)
+	s.Require().NoError(err)
+	out := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+*token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.E().ServeHTTP(rec, req)
+		out <- rec
+	}()
+	return out
+}
+
+// waitLockedOut waits until a request sent with sendAs waits for a row lock, and returns
+// nil; or returns its response when it finished without waiting.
+func waitLockedOut(s *tests.IntegrationTestSuite, sent <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	var done *httptest.ResponseRecorder
+	s.Require().Eventually(func() bool {
+		select {
+		case done = <-sent:
+			return true
+		default:
+		}
+		var waiting int64
+		err := s.DB.Raw(`SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting).Error
+		return err == nil && waiting > 0
+	}, 10*time.Second, 10*time.Millisecond)
+	return done
+}
+
+// lockAgentForDelete starts the agent's delete as DeleteAgent does: it locks the agent's row
+// in a transaction the caller commits or rolls back.
+func lockAgentForDelete(s *tests.IntegrationTestSuite, id uuid.UUID) *gorm.DB {
+	tx := s.DB.Begin()
+	s.Require().NoError(tx.Error)
+	s.Require().NoError(tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&relational.Agent{}, "id = ?", id).Error)
+	return tx
+}
+
+// finishAgentDelete deactivates and soft-deletes the agent locked by lockAgentForDelete, and
+// commits.
+func finishAgentDelete(s *tests.IntegrationTestSuite, tx *gorm.DB, id uuid.UUID) {
+	s.Require().NoError(tx.Model(&relational.Agent{}).Where("id = ?", id).Update("is_active", false).Error)
+	s.Require().NoError(tx.Delete(&relational.Agent{}, "id = ?", id).Error)
+	s.Require().NoError(tx.Commit().Error)
+}
+
+// A rule save validates its agent, then the agent's delete commits: the save waits for the
+// delete's lock on the agent, finds it gone (422, as for an unknown agent) and saves nothing.
+func (suite *RulesApiIntegrationSuite) TestRuleSaveRacingAgentDelete() {
+	del := lockAgentForDelete(&suite.IntegrationTestSuite, *suite.agent.ID)
+	defer del.Rollback()
+
+	sent := sendAs(&suite.IntegrationTestSuite, suite.server, http.MethodPost, "/api/rules", suite.validRule())
+	suite.Require().Nil(waitLockedOut(&suite.IntegrationTestSuite, sent), "the save waits for the agent's row")
+	finishAgentDelete(&suite.IntegrationTestSuite, del, *suite.agent.ID)
+
+	rec := <-sent
+	suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	errs := suite.errorsOf(rec)
+	suite.Contains(errs["actions[0].effector.agent"], "no active agent with ID "+suite.agent.ID.String())
+	suite.Contains(errs["actions[1].effector.agent"], "no active agent with ID "+suite.agent.ID.String())
+	var count int64
+	suite.Require().NoError(suite.DB.Model(&effectors.Rule{}).Count(&count).Error)
+	suite.Zero(count)
+	suite.Require().NoError(suite.DB.Model(&effectors.RuleAction{}).Count(&count).Error)
+	suite.Zero(count)
+	suite.Empty(suite.lifecycle.kinds())
+}
+
+// An action save (create, or repoint) racing its agent's delete fails the same way and
+// leaves the rule's actions as they were.
+func (suite *RulesApiIntegrationSuite) TestActionSaveRacingAgentDelete() {
+	rule := suite.createRule()
+	suite.lifecycle.reset()
+	var before []effectors.RuleAction
+	suite.Require().NoError(suite.DB.Where("rule_id = ?", rule.ID).Order("id").Find(&before).Error)
+	base := "/api/rules/" + rule.ID.String() + "/actions"
+
+	for _, save := range []struct{ method, path string }{
+		{http.MethodPost, base},
+		{http.MethodPut, base + "/" + rule.Actions[1].ID.String()},
+	} {
+		suite.Run(save.method, func() {
+			other := suite.registerAgent("other-"+save.method, time.Now())
+			action := ruleAction(suite.validRule(), 1)
+			action["effector"] = map[string]any{"agent": other.ID.String(), "action": "notify-owner"}
+			del := lockAgentForDelete(&suite.IntegrationTestSuite, *other.ID)
+			defer del.Rollback()
+
+			sent := sendAs(&suite.IntegrationTestSuite, suite.server, save.method, save.path, action)
+			suite.Require().Nil(waitLockedOut(&suite.IntegrationTestSuite, sent), "the save waits for the agent's row")
+			finishAgentDelete(&suite.IntegrationTestSuite, del, *other.ID)
+
+			rec := <-sent
+			suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			suite.Contains(suite.errorsOf(rec)["effector.agent"], "no active agent with ID "+other.ID.String())
+		})
+	}
+	var after []effectors.RuleAction
+	suite.Require().NoError(suite.DB.Where("rule_id = ?", rule.ID).Order("id").Find(&after).Error)
+	suite.Require().Len(after, len(before))
+	for i := range after {
+		suite.Equal(before[i].AgentID, after[i].AgentID)
+		suite.Equal(before[i].TargetIdentity, after[i].TargetIdentity)
+	}
+	suite.Empty(suite.lifecycle.kinds())
+}
+
+// A rule saved for the agent commits while the agent's delete waits for its row: the delete
+// lists the rule and refuses without confirm (409), so no rule is left on a deleted agent.
+func (s *EffectorAdminApiSuite) TestDeleteAgentRacingRuleSave() {
+	agent, err := s.CreateAgent("racing")
+	s.Require().NoError(err)
+
+	save := s.DB.Begin()
+	defer save.Rollback()
+	s.Require().NoError(save.Clauses(clause.Locking{Strength: "SHARE"}).First(&relational.Agent{}, "id = ?", *agent.ID).Error)
+	target := "slack-user:UA"
+	rule := effectors.Rule{Name: "saved meanwhile", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true,
+		Actions: []effectors.RuleAction{{AgentID: *agent.ID, EffectorAction: "notify-owner", TargetIdentity: &target, Status: effectors.RuleActionStatusOK}}}
+	s.Require().NoError(save.Create(&rule).Error)
+
+	sent := sendAs(&s.IntegrationTestSuite, s.server, http.MethodDelete, "/api/admin/agents/"+agent.ID.String(), nil)
+	s.Require().Nil(waitLockedOut(&s.IntegrationTestSuite, sent), "the delete waits for the save")
+	s.Require().NoError(save.Commit().Error)
+
+	rec := <-sent
+	s.Require().Equal(http.StatusConflict, rec.Code, rec.Body.String())
+	var body struct {
+		Errors struct {
+			Rules []effector.RuleRef `json:"rules"`
+		} `json:"errors"`
+	}
+	s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &body))
+	s.Equal([]effector.RuleRef{{ID: rule.ID, Name: "saved meanwhile"}}, body.Errors.Rules)
+	var kept relational.Agent
+	s.Require().NoError(s.DB.First(&kept, "id = ?", agent.ID).Error, "the 409 rolls the delete back")
+	s.True(kept.IsActive)
+}

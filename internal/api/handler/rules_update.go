@@ -143,10 +143,11 @@ func (h *RulesHandler) Delete(ctx *echo.Context) error {
 	}
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("rule_id = ?", rule.ID).Delete(&effectors.RuleAction{}).Error; err != nil {
+		// The rule's row before its actions, as DeleteAgent locks them.
+		if err := tx.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("enabled", false).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("enabled", false).Error; err != nil {
+		if err := tx.Where("rule_id = ?", rule.ID).Delete(&effectors.RuleAction{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Delete(&effectors.Rule{}, "id = ?", rule.ID).Error; err != nil {

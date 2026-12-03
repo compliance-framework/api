@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // RulesHandler serves effector rules and their actions (docs/effectors/user-interface.md,
@@ -381,6 +383,45 @@ func (h *RulesHandler) canReadSource(ctx *echo.Context, src rules.Source) bool {
 	return decision.Allow
 }
 
+// agentsGoneError fails a rule or rule action save whose agent was deleted or deactivated
+// after validation.
+type agentsGoneError struct{ ids map[uuid.UUID]bool }
+
+func (e *agentsGoneError) Error() string { return "agent deleted or deactivated" }
+
+// message is the field error for a gone agent, as for an unknown one.
+func (e *agentsGoneError) message(id uuid.UUID) string {
+	return fmt.Errorf("%w: no active agent with ID %s", rules.ErrAgentNotFound, id).Error()
+}
+
+// lockAgents share-locks, in id order and for the rest of the save transaction, the agents
+// the save sets (set) and the ones it moves an action away from (others, for the lock
+// order only). Deleting an agent locks its row first, then lists the rules using it, so a
+// save either commits before that list is read or waits and finds the agent gone. A save
+// takes these locks before any rule or rule action row. It fails with *agentsGoneError when
+// an agent of set is gone or inactive.
+func lockAgents(tx *gorm.DB, set, others []uuid.UUID) error {
+	all := append(append([]uuid.UUID{}, set...), others...)
+	if len(all) == 0 {
+		return nil
+	}
+	var live []uuid.UUID
+	if err := tx.Model(&relational.Agent{}).Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("id IN ? AND is_active", all).Order("id").Pluck("id", &live).Error; err != nil {
+		return fmt.Errorf("lock agents: %w", err)
+	}
+	gone := map[uuid.UUID]bool{}
+	for _, id := range set {
+		if !slices.Contains(live, id) {
+			gone[id] = true
+		}
+	}
+	if len(gone) > 0 {
+		return &agentsGoneError{ids: gone}
+	}
+	return nil
+}
+
 func forbiddenSource(ctx *echo.Context, src rules.Source) error {
 	return ctx.JSON(http.StatusForbidden, api.Error{Errors: map[string]any{
 		"body": fmt.Sprintf("saving a rule over %s needs read on every %s (type-level %s:read)", src.Name, src.AuthzResource, src.AuthzResource),
@@ -673,8 +714,15 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		warnings = append(warnings, a.warnings...)
 	}
 
+	agentIDs := make([]uuid.UUID, 0, len(rule.Actions))
+	for _, a := range rule.Actions {
+		agentIDs = append(agentIDs, a.AgentID)
+	}
 	var after rules.AfterCommit
 	err := h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		if err := lockAgents(tx, agentIDs, nil); err != nil {
+			return err
+		}
 		if err := tx.Create(&rule).Error; err != nil {
 			return err
 		}
@@ -685,6 +733,14 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.RuleCreated, Rule: rule})
 		return err
 	})
+	if gone := (*agentsGoneError)(nil); errors.As(err, &gone) {
+		for i, a := range rule.Actions {
+			if gone.ids[a.AgentID] {
+				fe.add(fmt.Sprintf("actions[%d].effector.agent", i), gone.message(a.AgentID))
+			}
+		}
+		return unprocessable(ctx, fe)
+	}
 	if err != nil {
 		return h.internalError(ctx, "create rule", err)
 	}

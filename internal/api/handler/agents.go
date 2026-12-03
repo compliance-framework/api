@@ -203,6 +203,9 @@ func (h *AgentHandler) UpdateAgent(ctx *echo.Context) error {
 // agentDeleteConfirm is the confirm value that deletes an agent's rules with it.
 const agentDeleteConfirm = "delete-rules"
 
+// errRulesUseAgent rolls back an agent delete that rules use, without confirm.
+var errRulesUseAgent = errors.New("rules use the agent")
+
 // DeleteAgent godoc
 //
 //	@Summary		Delete an agent
@@ -228,22 +231,26 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusNotFound, api.NewError(gorm.ErrRecordNotFound))
 	}
 	reqCtx := ctx.Request().Context()
-	used, err := effector.RulesUsingAgent(reqCtx, h.db, *agent.ID)
-	if err != nil {
-		h.sugar.Errorw("Failed to list the rules using an agent", "agentID", *agent.ID, "error", err)
-		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
-	}
-	if len(used) > 0 && ctx.QueryParam("confirm") != agentDeleteConfirm {
-		return ctx.JSON(http.StatusConflict, api.Error{Errors: map[string]any{
-			"body":  fmt.Sprintf("%d rule(s) use this agent and would be deleted with it; repeat with ?confirm=%s", len(used), agentDeleteConfirm),
-			"rules": used,
-		}})
-	}
 	var afters []rules.AfterCommit
+	var used []effector.RuleRef
 	if err := h.db.WithContext(reqCtx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
 
-		// Lock the rules first, in id order as evaluations share-lock them, so an evaluation
+		// Lock the agent first: a rule or rule action save that sets it share-locks its row
+		// in the save transaction, so the rules listed below include every save that
+		// committed, and a later save finds the agent gone.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(agent, "id = ?", *agent.ID).Error; err != nil {
+			return err
+		}
+		var err error
+		if used, err = effector.RulesUsingAgent(reqCtx, tx, *agent.ID); err != nil {
+			return err
+		}
+		if len(used) > 0 && ctx.QueryParam("confirm") != agentDeleteConfirm {
+			return errRulesUseAgent
+		}
+
+		// Lock the rules next, in id order as evaluations share-lock them, so an evaluation
 		// running meanwhile can't deadlock with this delete over the rules and their effects.
 		if len(used) > 0 {
 			ids := make([]uuid.UUID, 0, len(used))
@@ -297,6 +304,15 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 
 		return nil
 	}); err != nil {
+		switch {
+		case errors.Is(err, errRulesUseAgent):
+			return ctx.JSON(http.StatusConflict, api.Error{Errors: map[string]any{
+				"body":  fmt.Sprintf("%d rule(s) use this agent and would be deleted with it; repeat with ?confirm=%s", len(used), agentDeleteConfirm),
+				"rules": used,
+			}})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return ctx.JSON(http.StatusNotFound, api.NewError(gorm.ErrRecordNotFound)) // deleted meanwhile
+		}
 		h.sugar.Errorw("Failed to delete an agent", "agentID", *agent.ID, "error", err)
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 	}

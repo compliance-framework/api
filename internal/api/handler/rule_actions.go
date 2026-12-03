@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"reflect"
 
@@ -89,10 +90,14 @@ func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
 	action.RuleID = rule.ID
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&action).Error; err != nil {
+		// The agent, then the rule's row, then its actions: the order DeleteAgent locks them.
+		if err := lockAgents(tx, []uuid.UUID{action.AgentID}, nil); err != nil {
 			return err
 		}
 		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+			return err
+		}
+		if err := tx.Create(&action).Error; err != nil {
 			return err
 		}
 		if !rule.Enabled {
@@ -102,6 +107,9 @@ func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
 		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionCreated, Rule: *rule, Action: &action})
 		return err
 	})
+	if gone := (*agentsGoneError)(nil); errors.As(err, &gone) {
+		return unprocessable(ctx, fieldErrors{"effector.agent": gone.message(action.AgentID)})
+	}
 	if err != nil {
 		return h.internalError(ctx, "create rule action", err)
 	}
@@ -190,6 +198,14 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		// The agents (the one set, and the one a repoint leaves), then the rule's row, then the
+		// action: the order DeleteAgent locks them.
+		if err := lockAgents(tx, []uuid.UUID{next.AgentID}, []uuid.UUID{current.AgentID}); err != nil {
+			return err
+		}
+		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+			return err
+		}
 		if err := tx.Model(&effectors.RuleAction{}).Where("id = ?", current.ID).Updates(map[string]any{
 			"agent_id": next.AgentID, "effector_action": next.EffectorAction,
 			"target_identity": next.TargetIdentity, "target_expr": next.TargetExpr,
@@ -202,9 +218,6 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 			if err := rules.ClearErrors(tx, rule.ID, &current.ID); err != nil {
 				return err
 			}
-		}
-		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
-			return err
 		}
 		var kind rules.ChangeKind
 		switch {
@@ -221,6 +234,9 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged, RepeatsChanged: repeatsChanged, TargetChanged: targetChanged})
 		return err
 	})
+	if gone := (*agentsGoneError)(nil); errors.As(err, &gone) {
+		return unprocessable(ctx, fieldErrors{"effector.agent": gone.message(next.AgentID)})
+	}
 	if err != nil {
 		return h.internalError(ctx, "update rule action", err)
 	}
@@ -261,10 +277,11 @@ func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
 	}
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&effectors.RuleAction{}, "id = ?", action.ID).Error; err != nil {
+		// The rule's row before its action, as DeleteAgent locks them.
+		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
 			return err
 		}
-		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+		if err := tx.Delete(&effectors.RuleAction{}, "id = ?", action.ID).Error; err != nil {
 			return err
 		}
 		var err error
