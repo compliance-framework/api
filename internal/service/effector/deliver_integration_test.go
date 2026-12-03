@@ -5,6 +5,7 @@ package effector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -214,6 +215,35 @@ func (s *DelivererSuite) TestTimeoutRetries() {
 	s.Require().Len(rows, 1)
 	s.Nil(rows[0].StatusCode)
 	s.NotNil(rows[0].Error)
+}
+
+// roundTripFunc is an http.RoundTripper.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A transport error can quote the agent (a certificate's names, say): it is stored without
+// its NUL, with the attempt and, when retries run out, as the applied message.
+func (s *DelivererSuite) TestTransportErrorIsStorable() {
+	effect, _ := s.seed(effectors.AgentEffectorReady)
+	failing := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("x509: certificate is valid for evil\x00name, not agent")
+	})}
+	d := NewDeliverer(s.DB, NewClient(s.signer, time.Second).WithHTTPClient(failing), "", nil)
+
+	out := d.Deliver(context.Background(), effect.ID, 1, 1, time.Now(), false)
+	s.Equal(Retry, out.Next)
+	rows := s.deliveries(effect.ID)
+	s.Require().Len(rows, 1, "the attempt is recorded")
+	s.Require().NotNil(rows[0].Error)
+	s.Contains(*rows[0].Error, "certificate is valid for evilname, not agent")
+
+	s.Equal(Done, d.Deliver(context.Background(), effect.ID, 1, 2, time.Now(), true).Next)
+	var reloaded effectors.Effect
+	s.Require().NoError(s.DB.First(&reloaded, "id = ?", effect.ID).Error)
+	s.Require().NotNil(reloaded.AppliedMessage, "the give-up is recorded")
+	s.Contains(*reloaded.AppliedMessage, "certificate is valid for evilname, not agent")
+	s.Equal(types.EffectStatusUnknown, *reloaded.AppliedStatus)
 }
 
 func (s *DelivererSuite) TestOtherOutcomes() {

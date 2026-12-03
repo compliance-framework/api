@@ -104,6 +104,11 @@ func (s *RegistrationSuite) TestVerify() {
 	s.ErrorIs(err, ErrVerifyFailed)
 	s.Contains(err.Error(), "503")
 	s.Equal(effectors.AgentEffectorPendingVerify, s.effectorStatus().Status)
+	// The agent's text in the error is storable (River keeps it in jsonb): no NUL.
+	srv.setAnswer(func(string) (int, string) { return http.StatusBadRequest, "bad\x00request" })
+	err = d.Verify(ctx, s.agent)
+	s.ErrorIs(err, ErrVerifyFailed)
+	s.Equal("effector verification failed: agent answered 400: badrequest", err.Error())
 
 	// The base URL changes while the agent answers: the new URL isn't marked verified.
 	srv.setAnswer(func(challenge string) (int, string) {

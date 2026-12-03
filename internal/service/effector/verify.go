@@ -81,7 +81,8 @@ func (d *Deliverer) Verify(ctx context.Context, agentID uuid.UUID) error {
 		return fmt.Errorf("%w: %w", ErrVerifyFailed, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: agent answered %d: %s", ErrVerifyFailed, resp.StatusCode, strings.TrimSpace(string(resp.Body)))
+		// The body is the agent's text: River stores the job's error, and can't store a NUL.
+		return fmt.Errorf("%w: agent answered %d: %s", ErrVerifyFailed, resp.StatusCode, effectors.StorableText(strings.TrimSpace(string(resp.Body)), 200))
 	}
 	var answer struct {
 		Challenge string `json:"challenge"`

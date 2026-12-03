@@ -120,7 +120,8 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 	resp, postErr := d.client.Post(ctx, ae.BaseURL, webhookID, body)
 	row := effectors.EffectDelivery{EffectID: effectID, Generation: generation, WebhookID: webhookID, Attempt: attempt, At: d.now().UTC()}
 	if postErr != nil {
-		msg := postErr.Error()
+		// A transport error can quote the agent (a certificate's names, say).
+		msg := effectors.StorableText(postErr.Error(), maxRecordedResponseBytes)
 		row.Error = &msg
 	} else {
 		code := resp.StatusCode
@@ -222,6 +223,7 @@ func (d *Deliverer) retryOrGiveUp(ctx context.Context, effect *effectors.Effect,
 // is failing.
 func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason string) {
 	now := d.now().UTC()
+	reason = effectors.StorableText(reason, maxRecordedResponseBytes)
 	d.logger.Warnw("Giving up delivering an effect generation", "effect_id", effect.ID, "generation", effect.Generation, "reason", reason)
 	err := d.db.WithContext(ctx).Model(&effectors.Effect{}).
 		Where("id = ? AND generation = ? AND (applied_generation IS NULL OR applied_generation < ?)", effect.ID, effect.Generation, effect.Generation).
