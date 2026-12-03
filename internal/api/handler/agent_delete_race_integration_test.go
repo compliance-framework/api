@@ -214,3 +214,53 @@ func (s *EffectorAdminApiSuite) TestEffectorWritesRacingAgentDelete() {
 		})
 	}
 }
+
+// waitLockWaiters waits until at least n backends of the test database wait for a lock.
+func waitLockWaiters(s *tests.IntegrationTestSuite, n int64) {
+	s.Require().Eventually(func() bool {
+		var waiting int64
+		err := s.DB.Raw(`SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting).Error
+		return err == nil && waiting >= n
+	}, 10*time.Second, 10*time.Millisecond)
+}
+
+// A confirmed agent delete running while a rule's only action on the agent is deleted keeps
+// the rule: the action delete commits first (the agent delete waits for it) and the rule no
+// longer uses the agent, so its action and effect on another agent are left as they were.
+func (s *EffectorAdminApiSuite) TestDeleteAgentRacingActionDelete() {
+	doomed, err := s.CreateAgent("doomed")
+	s.Require().NoError(err)
+	other, err := s.CreateAgent("other")
+	s.Require().NoError(err)
+	rule := seedRule(&s.IntegrationTestSuite, "uses doomed through one action", *doomed.ID, *other.ID)
+	onDoomed := activeEffect(&s.IntegrationTestSuite, rule, rule.Actions[0])
+	onOther := activeEffect(&s.IntegrationTestSuite, rule, rule.Actions[1])
+
+	// Holding the doomed action's effect stops the action delete in its Clear, after it took
+	// its locks and soft-deleted the action.
+	hold := s.DB.Begin()
+	defer hold.Rollback()
+	s.Require().NoError(hold.Clauses(clause.Locking{Strength: "UPDATE"}).First(&effectors.Effect{}, "id = ?", onDoomed.ID).Error)
+	delAction := sendAs(&s.IntegrationTestSuite, s.server, http.MethodDelete, "/api/rules/"+rule.ID.String()+"/actions/"+rule.Actions[0].ID.String(), nil)
+	s.Require().Nil(waitLockedOut(&s.IntegrationTestSuite, delAction), "the action delete waits in its Clear")
+	delAgent := sendAs(&s.IntegrationTestSuite, s.server, http.MethodDelete, "/api/admin/agents/"+doomed.ID.String()+"?confirm=delete-rules", nil)
+	waitLockWaiters(&s.IntegrationTestSuite, 2)
+	s.Require().NoError(hold.Rollback().Error)
+
+	rec := <-delAction
+	s.Require().Equal(http.StatusNoContent, rec.Code, rec.Body.String())
+	rec = <-delAgent
+	s.Require().Equal(http.StatusNoContent, rec.Code, rec.Body.String())
+	var kept effectors.Rule
+	s.Require().NoError(s.DB.Preload("Actions").First(&kept, "id = ?", rule.ID).Error, "the rule no longer used the agent")
+	s.Require().Len(kept.Actions, 1)
+	s.Equal(*other.ID, kept.Actions[0].AgentID)
+	var effect effectors.Effect
+	s.Require().NoError(s.DB.First(&effect, "id = ?", onOther.ID).Error)
+	s.Equal(effectors.EffectStateActive, effect.State)
+	s.Equal(int64(1), effect.Generation)
+	var gone relational.Agent
+	s.Require().NoError(s.DB.Unscoped().First(&gone, "id = ?", doomed.ID).Error)
+	s.True(gone.DeletedAt.Valid, "the agent is deleted")
+}

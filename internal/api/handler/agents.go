@@ -262,6 +262,13 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 				Where("id IN ?", ids).Order("id").Pluck("id", &locked).Error; err != nil {
 				return err
 			}
+			// List them again under their locks: an action save that committed while this
+			// delete waited for a rule (an action deleted, or repointed to another agent) can
+			// have left a rule that no longer uses the agent, and that rule is kept. No rule
+			// can start using the agent meanwhile: its saves wait for the agent's row.
+			if used, err = effector.RulesUsingAgent(reqCtx, tx, *agent.ID); err != nil {
+				return err
+			}
 		}
 
 		// The agent's own effects are dropped first, so deleting its rules clears only their

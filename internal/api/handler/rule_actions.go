@@ -325,7 +325,12 @@ func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
 	}
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-		// The rule's row before its action, as DeleteAgent locks them.
+		// The action's agent, then the rule's row, then the action: the order DeleteAgent
+		// locks them, so the agent's delete either sees the action gone or deletes the rule
+		// after this commits. The agent may already be deleted (its rule then is too).
+		if err := lockAgents(tx, nil, []uuid.UUID{action.AgentID}); err != nil {
+			return err
+		}
 		locked, err := h.touchRule(ctx, tx, rule.ID)
 		if err != nil {
 			return err
