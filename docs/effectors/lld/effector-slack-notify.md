@@ -7,16 +7,18 @@ the contract in [plugin runtime](../plugin-runtime.md) using the agent's `effect
 
 ## Repository
 
-- Repository `gusfcarvalho/effector-slack-notify` (private), module path
-  `github.com/gusfcarvalho/effector-slack-notify`. Laid out like `plugin-template`: `main.go`,
-  `internal/`, `Makefile`.
-- **Local build only for phase 1**: `make build` produces a binary the agent loads as a local
-  `source`. No CI workflows, goreleaser or OCI publishing yet; those come if it moves to
-  `compliance-framework`.
-- Depends on `github.com/compliance-framework/agent` for the `effector` package, through a
-  fork-only `replace` to the `gusfcarvalho/agent` stack's top commit
-  ([implementation order](implementation-order.md#cross-repo-dependencies-without-merges)),
-  and on `github.com/slack-go/slack` (the API already uses it).
+- Repository `compliance-framework/effector-slack-notify`, module path
+  `github.com/compliance-framework/effector-slack-notify`. Laid out like `plugin-template`:
+  `main.go`, `internal/`, `Makefile`.
+- `make build` produces the binary (`dist/plugin`) the agent loads as a local `source`.
+  Releases go through release-please and goreleaser to
+  `ghcr.io/compliance-framework/effector-slack-notify`, as for the other plugins.
+- Depends on `github.com/compliance-framework/agent` for the `effector` package (and on
+  `github.com/compliance-framework/api` for `pkg/effector/params` in tests), and on
+  `github.com/slack-go/slack` (the API already uses it). Until the effectors release
+  candidates exist, `go.mod` builds against sibling checkouts of the agent and api effectors
+  stacks with temporary `replace => ../agent` and `replace => ../api`; the stack's last PR
+  removes both and requires `agent v0.10.0-rc1` and `api v0.23.0-rc1`.
 
 ## Manifest
 
@@ -158,8 +160,8 @@ change, not by Reconcile alone. It never posts a second message for a subject th
 
 One stack in `compliance-framework/effector-slack-notify`, never merged.
 
-1. Scaffold from `plugin-template` (module, `Makefile` with `build` and `test`, fork-only
-   `replace` to the agent stack), the manifest, and config validation.
+1. Scaffold from `plugin-template` (module, `Makefile` with `build` and `test`, temporary
+   `replace => ../agent` and `../api`), the manifest, and config validation.
 2. Target resolution and caches.
 3. Transitions and message rendering.
 4. Reconcile, error handling, README with a complete agent config example.
