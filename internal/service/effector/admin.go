@@ -258,14 +258,15 @@ func RulesUsingAgent(ctx context.Context, db *gorm.DB, agentID uuid.UUID) ([]Rul
 // It locks the effects in id order before deleting them, the order a rule change locks a
 // rule's effects in (Clear): the caller locks the rules using the agent, but a rule whose
 // action on the agent was deleted or repointed can still have effects of the agent, and
-// deleting them in scan order could deadlock with its Clear.
+// deleting them in scan order could deadlock with its Clear. It deletes the instances before
+// their actions, the order Register and PruneInstances take them in.
 func DeleteAgentEffector(tx *gorm.DB, agentID uuid.UUID) error {
 	var ids []uuid.UUID
 	if err := tx.Model(&effectors.Effect{}).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("agent_id = ?", agentID).Order("id").Pluck("id", &ids).Error; err != nil {
 		return err
 	}
-	for _, model := range []any{&effectors.Effect{}, &effectors.EffectorAction{}, &effectors.AgentEffectorInstance{}, &effectors.AgentEffector{}} {
+	for _, model := range []any{&effectors.Effect{}, &effectors.AgentEffectorInstance{}, &effectors.EffectorAction{}, &effectors.AgentEffector{}} {
 		if err := tx.Where("agent_id = ?", agentID).Delete(model).Error; err != nil {
 			return err
 		}

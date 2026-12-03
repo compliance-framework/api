@@ -127,7 +127,8 @@ func bodyDigest(reg types.EffectorRegistration) (string, error) {
 // ErrAgentNotFound when the agent was deleted meanwhile.
 //
 // Lock order: the agent's row (shared), then the instance's row, then its actions. Deleting
-// the agent locks its row first (DeleteAgentEffector), so the two never interleave.
+// the agent locks its row first (DeleteAgentEffector), so the two never interleave, and
+// PruneInstances takes the instance before its actions, skipping one a registration holds.
 func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID, reg types.EffectorRegistration) (*types.EffectorRegistrationResult, error) {
 	reg, err := StorableRegistration(reg)
 	if err != nil {
