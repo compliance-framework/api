@@ -69,6 +69,19 @@ type Outcome struct {
 	persisted []int64
 }
 
+// outcomeMark is how many jobs of each kind an Outcome held at a point (mark), so the jobs
+// decided after it can be dropped (rewind) with the changes a savepoint rollback undid.
+type outcomeMark struct{ ticks, deliveries, backfills, expiries int }
+
+func (o *Outcome) mark() outcomeMark {
+	return outcomeMark{len(o.Ticks), len(o.Deliveries), len(o.Backfills), len(o.Expiries)}
+}
+
+func (o *Outcome) rewind(m outcomeMark) {
+	o.Ticks, o.Deliveries = o.Ticks[:m.ticks], o.Deliveries[:m.deliveries]
+	o.Backfills, o.Expiries = o.Backfills[:m.backfills], o.Expiries[:m.expiries]
+}
+
 // BackfillRequest asks for a rule (or one action) to be evaluated against every subject.
 type BackfillRequest struct {
 	RuleID   uuid.UUID

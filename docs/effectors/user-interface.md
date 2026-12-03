@@ -505,7 +505,12 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
 - **A failing `when` or `if` counts as no match** for that subject. It never activates an
   effect, and if it fails on a subject that was matching, that subject stops matching.
 - **A failing target expression produces no target** for that subject, so no effect is
-  created for it.
+  created for it. The same goes for an identity the effector action can't accept, or one
+  longer than 1024 bytes (an effect's key can't hold more).
+- **One rule's failure never stops another's.** When the database rejects what a rule's
+  evaluation of a subject would store (a data error), only that rule's changes for the
+  subject are undone and the failure is recorded on the rule (with its SQLSTATE; the API log
+  has the details). The subject's other rules are still evaluated.
 - **Every failure is counted and kept visible**, per rule and per rule action: the subject,
   the expression, the error and when it last happened. The rule view shows them, and
   `POST /api/rules/preview` shows them for the current subjects, so a rule that silently
@@ -635,6 +640,7 @@ Validation on save (`422` with field errors):
 | The action registered the rule's kind | `block-prs` only registered `state` rules |
 | A fixed `identity` matches its scheme's format | `slack-channel-id:general` must match `^[0-9]+$` (numeric channel ID) |
 | A fixed `identity` is within the action's targets | `slack-channel:#random` isn't allowed by `notify-platform` |
+| A fixed `identity` is at most 1024 bytes | the identity is 3012 bytes long; at most 1024 are allowed |
 | `delay` and `repeat` are only used on state rules | `repeat` needs a state rule |
 | `max_repeats` is only used with `repeat` | `max_repeats` needs `repeat` |
 | `for`, `delay` and `repeat` are at most 3650 days each | invalid duration "87601h": at most 3650d |

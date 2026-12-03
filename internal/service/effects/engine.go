@@ -9,6 +9,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -99,7 +100,7 @@ func (e *Engine) evaluateRules(ctx context.Context, source string, subjectID uui
 			return err
 		}
 		for i := range list {
-			if err := ev.ruleSubject(&list[i], list[i].Actions, subjectID, doc); err != nil {
+			if err := ev.ruleSubjectIsolated(&list[i], list[i].Actions, subjectID, doc); err != nil {
 				return err
 			}
 		}
@@ -211,7 +212,7 @@ func (e *Engine) backfillSubject(ctx context.Context, ruleID uuid.UUID, actionID
 		if err != nil {
 			return err
 		}
-		if err := ev.ruleSubject(rule, actions, subjectID, doc); err != nil {
+		if err := ev.ruleSubjectIsolated(rule, actions, subjectID, doc); err != nil {
 			return err
 		}
 		return out.Persist(tx, ev.now)
@@ -398,6 +399,82 @@ func (ev *evaluator) registeredAction(a *effectors.RuleAction) (*effectors.Effec
 	return r, nil
 }
 
+// ruleSavepoint is the savepoint each rule's evaluation of a subject runs in.
+const ruleSavepoint = "rule_subject"
+
+// ruleSubjectIsolated is ruleSubject in a savepoint. A data error in one rule's evaluation
+// of the subject (a value Postgres can't store, a constraint, a size limit: isDataError)
+// rolls back that rule's changes and drops the jobs it decided, and is recorded as the
+// rule's error for the subject, so the subject's other rules are still evaluated and the
+// evaluation commits. Any other error (a lock, the connection, a cancellation) fails the
+// evaluation as before.
+func (ev *evaluator) ruleSubjectIsolated(rule *effectors.Rule, actions []effectors.RuleAction, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
+	if err := ev.tx.SavePoint(ruleSavepoint).Error; err != nil {
+		return fmt.Errorf("savepoint: %w", err)
+	}
+	mark := ev.m.out.mark()
+	err := ev.ruleSubject(rule, actions, subjectID, doc)
+	if err != nil {
+		if !isDataError(err) {
+			return err
+		}
+		if rbErr := ev.tx.RollbackTo(ruleSavepoint).Error; rbErr != nil {
+			return err
+		}
+		ev.m.out.rewind(mark)
+		ev.e.logger.Warnw("A rule's evaluation of a subject failed; recorded as the rule's error", "rule_id", rule.ID, "subject_id", subjectID, "error", err)
+		var actionID *uuid.UUID
+		expr := rule.WhenExpr
+		var af *actionFailure
+		if errors.As(err, &af) {
+			actionID, expr = &af.actionID, af.expr
+		}
+		if err := rules.RecordError(ev.tx, rule.ID, actionID, subjectID, expr, evaluationFailure(err), ev.now); err != nil {
+			return err
+		}
+	}
+	if err := ev.tx.Exec("RELEASE SAVEPOINT " + ruleSavepoint).Error; err != nil {
+		return fmt.Errorf("release savepoint: %w", err)
+	}
+	return nil
+}
+
+// isDataError reports whether err is Postgres rejecting the data a statement wrote (data
+// exceptions, integrity constraints, program limits such as an index entry's size): the same
+// evaluation would fail the same way again.
+func isDataError(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || len(pgErr.Code) < 2 {
+		return false
+	}
+	switch pgErr.Code[:2] {
+	case "22", "23", "54":
+		return true
+	}
+	return false
+}
+
+// evaluationFailure is the rule error recorded for an evaluation that failed: users see it,
+// so it names the SQLSTATE and leaves the database's message to the API log.
+func evaluationFailure(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return fmt.Errorf("evaluating the rule for this subject failed: the database rejected it (SQLSTATE %s); the API log has the details", pgErr.Code)
+	}
+	return errors.New("evaluating the rule for this subject failed; the API log has the details")
+}
+
+// actionFailure is an error reconciling one rule action's effects, so it's recorded against
+// that action.
+type actionFailure struct {
+	actionID uuid.UUID
+	expr     string
+	err      error
+}
+
+func (f *actionFailure) Error() string { return f.err.Error() }
+func (f *actionFailure) Unwrap() error { return f.err }
+
 // ruleSubject evaluates one rule (restricted to actions) against one subject (doc nil: the
 // subject is gone) and reconciles each action's effects.
 func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleAction, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
@@ -481,7 +558,7 @@ func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleA
 		}
 		action := plan.Action
 		if err := ev.m.ReconcileSubject(rule, &action, subjectID, targets, matchedSince); err != nil {
-			return err
+			return &actionFailure{actionID: action.ID, expr: targetExprOrIdentity(action), err: err}
 		}
 	}
 	return nil
