@@ -391,7 +391,7 @@ func (w *RulesSweepWorker) Work(ctx context.Context, _ *river.Job[RulesSweepArgs
 		return err
 	}
 	if res.Subjects > 0 && w.logger != nil {
-		w.logger.Debugw("Swept now-dependent subjects", "rules", res.Rules, "subjects", res.Subjects)
+		w.logger.Debugw("Swept now-dependent subjects", "rules", res.Rules, "subjects", res.Subjects, "failed", res.Failed)
 	}
 	return nil
 }

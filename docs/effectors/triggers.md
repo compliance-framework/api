@@ -318,7 +318,9 @@ action's `delay`, an exception's expiry.
 - For `now` in expressions, the engine evaluates `when` with `now` as an **unknown** (cel-go
   partial evaluation). Subjects whose result doesn't depend on `now` need no timer. For the
   others, the engine adds them to a time-dependent set that a sweep re-evaluates (default
-  every minute). Only those subjects are swept, not the whole source.
+  every minute). Only those subjects are swept, not the whole source. A subject whose
+  evaluation fails is recorded as an error of its rules and the sweep goes on with the next
+  one, so one bad subject never stops the others from being swept.
 
 ### Cascades
 
@@ -386,7 +388,8 @@ duplicate webhooks don't repeat the action either.
 
 - Expressions are compiled once when the rule is saved and cached per rule.
 - Only the changed subject is evaluated, not the whole source. Backfill on rule creation
-  streams through the source's subjects in a background job.
+  streams through the source's subjects in a background job; a subject that fails to
+  evaluate is recorded as the rule's error and the backfill goes on, so it completes.
 - Expensive data is behind member functions (`matches_filter`) or derived fields computed
   by their own jobs (SSP posture), so expressions only pay for what they use. The cost
   estimate accounts for them.

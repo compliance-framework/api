@@ -137,7 +137,9 @@ func (e *Engine) flush(ctx context.Context, out *Outcome) {
 }
 
 // Backfill evaluates one rule, or one of its actions, against every subject of its source
-// (the rules.backfill job). Each subject gets its own transaction.
+// (the rules.backfill job). Each subject gets its own transaction. A subject whose
+// evaluation fails is recorded as the rule's error (subjectFailed) and the backfill goes on,
+// so it completes rather than failing at the same subject on every retry.
 func (e *Engine) Backfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
 	var rule effectors.Rule
 	err := e.db.WithContext(ctx).Preload("Actions", func(db *gorm.DB) *gorm.DB { return db.Order("id") }).
@@ -152,6 +154,13 @@ func (e *Engine) Backfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.
 		return nil
 	}
 
+	whenOf := map[uuid.UUID]string{rule.ID: rule.WhenExpr}
+	failed := 0
+	defer func() {
+		if failed > 0 {
+			e.logger.Warnw("Backfill: some subjects failed to evaluate; recorded as errors of the rule", "rule_id", rule.ID, "failed", failed)
+		}
+	}()
 	after := uuid.Nil
 	for {
 		page, err := rules.EvidenceStreamPage(ctx, e.db, after, backfillPageSize)
@@ -161,7 +170,11 @@ func (e *Engine) Backfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.
 		for _, subjectID := range page {
 			done, err := e.backfillSubject(ctx, rule.ID, actionID, subjectID)
 			if err != nil {
-				return err
+				if err := e.subjectFailed(ctx, "backfill", subjectID, []uuid.UUID{rule.ID}, whenOf, err); err != nil {
+					return err
+				}
+				failed++
+				continue
 			}
 			if done {
 				return nil // the rule was disabled or deleted while the backfill ran
