@@ -1,0 +1,3 @@
+lisa-design:
+lisa-design: repo owner decision (2026-12-03): on_stale has only `keep` in phase 1. Staleness (the agent's own API calls failing) is tracked but changes no effect, because the API may still reach the agent through webhooks. fail-open/fail-closed are future work and are rejected by validation with "not supported yet". Do NOT add target-mismatch handling here (pending decision).
+lisa-design: repo owner decisions (2026-12-03) for slack-notify: Reconcile re-posts a deleted message only when its content changed; slack-handle matches Slack `name` only, no display-name fallback.
