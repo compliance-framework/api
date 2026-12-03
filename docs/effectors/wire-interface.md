@@ -422,6 +422,7 @@ one generation. What each report does to the stored values:
 | `status`, `message` | Replaced |
 | `refs` | **Merged key by key**: keys in the report overwrite stored ones, keys it doesn't mention are kept, and a key set to `null` is removed. A report without `refs` keeps them all, so a later `in-progress` doesn't wipe a stored message ID |
 | `links` | Replaced when the report has `links`; kept when it doesn't |
+| `observed-at` | When the plugin saw this status, by the agent's clock; shown as the effect's applied-at. Optional: without it, applied-at is the time of the report. Stored in UTC; outside the years 1 to 9999 in UTC (an offset can push `9999-12-31T23:59:59-01:00` there) it's a 400. More than 5 minutes ahead of the API's clock it's ignored, as clock skew |
 
 Refs and links survive across generations too, until the plugin changes them.
 

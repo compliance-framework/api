@@ -268,10 +268,18 @@ func StorableRegistration(reg types.EffectorRegistration) (types.EffectorRegistr
 
 // StorableStatusReport makes a status report storable. Its free text (the message, and the
 // rel and title of links) goes through StorableText. A NUL character in refs (jsonb) is a
-// *MalformedError.
+// *MalformedError, and so is an observed-at outside the years 1 to 9999 in UTC: Postgres
+// stores it, but the effect's documents could no longer be encoded as JSON. observed-at is
+// returned in UTC.
 func StorableStatusReport(r types.EffectStatusReport) (types.EffectStatusReport, error) {
 	fe := fieldErrors{}
 	addNULPaths(fe, "refs", r.Refs)
+	if !r.ObservedAt.IsZero() {
+		r.ObservedAt = r.ObservedAt.UTC()
+		if y := r.ObservedAt.Year(); y < 1 || y > 9999 {
+			fe.add("observed-at", "must be between the years 1 and 9999 in UTC")
+		}
+	}
 	if len(fe) > 0 {
 		return r, &MalformedError{Fields: fe}
 	}

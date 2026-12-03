@@ -4185,7 +4185,7 @@ const docTemplate = `{
         },
         "/agent/effects/{id}/status": {
             "put": {
-                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist; 400 for a NUL character in refs. A link without a rel or an https href is dropped and the stored message says how many were. A NUL character is dropped from the message and from links' rel and title. Agent JWT only.",
+                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist; 400 for a NUL character in refs or an observed-at outside the years 1 to 9999 in UTC. An observed-at more than 5 minutes ahead of the API's clock is ignored (applied-at is the time of the report). A link without a rel or an https href is dropped and the stored message says how many were. A NUL character is dropped from the message and from links' rel and title. Agent JWT only.",
                 "consumes": [
                     "application/json"
                 ],

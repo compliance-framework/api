@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -268,6 +269,10 @@ func isFinal(state, status string) bool {
 	return false
 }
 
+// maxObservedSkew is how far ahead of the API's clock a status report's observed-at may be
+// (the agent's clock skew). A later observed-at is ignored.
+const maxObservedSkew = 5 * time.Minute
+
 // ReportStatus records an agent's status report for one of its effects (wire-interface.md,
 // Status): status and message replaced, refs merged, links replaced when present (invalid
 // ones dropped and counted in the message). A report of the current generation's final status drops the effect
@@ -313,7 +318,9 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		if msg := withDroppedLinks(r.Message, dropped); msg != "" {
 			updates["applied_message"] = msg
 		}
-		if !r.ObservedAt.IsZero() {
+		// observed-at is the agent's clock: one further ahead than maxObservedSkew is
+		// ignored, and applied_at is the API's time of the report.
+		if !r.ObservedAt.IsZero() && !r.ObservedAt.After(s.now().Add(maxObservedSkew)) {
 			updates["applied_at"] = r.ObservedAt.UTC()
 		}
 		if r.Refs != nil {
