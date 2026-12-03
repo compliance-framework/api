@@ -150,11 +150,12 @@ const (
 // PluginTypes is the plugins.<p>.type vocabulary ("" is also accepted and means collector).
 var PluginTypes = []string{PluginTypeCollector, PluginTypeEffector}
 
-// Effector on_stale values.
+// Effector on_stale values. Phase 1 has only keep: an agent that cannot reach the API
+// keeps its effects as they are (the API may still reach the agent through webhooks).
+//
+// TODO: add more on_stale behaviours in the future (fail-open, fail-closed)
 const (
-	OnStaleKeep       = "keep"
-	OnStaleFailOpen   = "fail-open"
-	OnStaleFailClosed = "fail-closed"
+	OnStaleKeep = "keep"
 )
 
 // Effector defaults (docs/effectors/effector-interface.md, plugin-runtime.md#timeouts).
@@ -169,7 +170,9 @@ const (
 )
 
 // OnStaleValues is the on_stale vocabulary.
-var OnStaleValues = []string{OnStaleKeep, OnStaleFailOpen, OnStaleFailClosed}
+//
+// TODO: add more on_stale behaviours in the future (fail-open, fail-closed)
+var OnStaleValues = []string{OnStaleKeep}
 
 // Effector action on_clear values.
 const (

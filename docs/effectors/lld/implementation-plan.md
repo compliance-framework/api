@@ -138,7 +138,7 @@ PR isn't needed. Numbers follow the branch names (`effectors/21-…` to `effecto
 | 5 | `feat(effector): delivery queue` | per-effect ordering, newest-generation-wins, concurrency, retries, timeouts + tests | ~950 |
 | 6 | `feat(effector): params merge and locks` | agentconfig `Params` (no `_params`), merge, re-lock, invalid → failed + tests | ~700 |
 | 7 | `feat(effector): reconcile, startup and config changes` | startup order, reconcile, overlay re-registration + tests | ~900 |
-| 8 | `feat(effector): metrics and on_stale` | Prometheus metrics, stale handling + tests | ~600 |
+| 8 | `feat(effector): metrics and on_stale` | Prometheus metrics, staleness tracking (log and metric; `on_stale: keep` only, so no effect changes; other behaviours are future work) + tests | ~600 |
 | 9 | `feat(cmd): effector mode` | `cmd` wiring, daemon-only check, docs/configuration.md + tests | ~800 |
 
 ## Plugins (new repositories, after the agent rc)

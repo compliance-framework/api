@@ -36,7 +36,7 @@ Target schemes:
 | `slack-channel` | `^(#[a-z0-9._-]{1,80}\|C[A-Z0-9]{8,})$` | A channel by name or ID. Names are resolved through `conversations.list` (cached) | phase 3 |
 | `slack-user` | `^[UW][A-Z0-9]{8,}$` | A member ID; DM via `conversations.open` | no |
 | `slack-email` | `^[^@\s]+@[^@\s]+$` | `users.lookupByEmail`, then DM | no |
-| `slack-handle` | `^[a-z0-9._-]{1,80}$` | A Slack username, matched against `name`, then `profile.display_name`, from a cached `users.list`. No match or several matches → `failed` | no |
+| `slack-handle` | `^[a-z0-9._-]{1,80}$` | A Slack username, matched against the user's `name` only (no display-name fallback), from a cached `users.list`. No match or several matches → `failed` | no |
 
 `slack-handle` is what makes `owner: gusfcarvalho` work:
 `target: { expr: '"slack-handle:" + subject.labels["owner"]' }` (guarded with
@@ -120,9 +120,13 @@ with the full `messages` map, which the API merges key by key.
 non-system labels (names not starting with `_`), and links to the evidence and to the effect
 in CCF (`links.ui`); the `mention` groups for channel posts.
 
-**Reconcile**: for every held effect, re-post open messages whose `ts` no longer exists
-(`message_not_found`) and resolve messages for subjects that are no longer listed. It never
-posts a second message for a subject that has one.
+**Reconcile**: for every held effect, post messages for subjects that have none, edit open
+messages whose rendered content changed, and resolve messages for subjects that are no longer
+listed (or of inactive effects, unless `on_clear` is `none`). Messages whose content didn't
+change are not touched, so Reconcile makes no Slack call for them. A message deleted in Slack
+is noticed on its next edit: when the edit answers `message_not_found`, the message is
+re-posted. A deleted message whose content didn't change is therefore re-posted at the next
+change, not by Reconcile alone. It never posts a second message for a subject that has one.
 
 **Errors and limits**:
 
@@ -147,7 +151,7 @@ posts a second message for a subject that has one.
 - `slacktest` (from `slack-go`) as a fake Slack server: post, edit, thread replies, DMs,
   lookups, rate limits.
 - Table tests for every transition, including per-subject posts and resolves, repeat and
-  finished replies, reposting a deleted message, ambiguous handles.
+  finished replies, re-posting a deleted message when its content changes, ambiguous handles.
 - `ValidateAction` tests for each template and config error.
 
 ## PRs
