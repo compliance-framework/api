@@ -90,6 +90,15 @@ func (suite *RulesApiIntegrationSuite) TestChangesNeedSourceRead() {
 	suite.Equal(403, upd.Code, upd.Body.String())
 	suite.Equal(403, suite.doOn(server, "PUT", "/api/rules/"+rule.ID.String()+"/enabled", map[string]any{"enabled": false}).Code)
 	suite.Equal(403, suite.doOn(server, "POST", "/api/rules/"+rule.ID.String()+"/actions", ruleAction(suite.validRule(), 1)).Code)
+	// The route that can repoint an action.
+	repoint := ruleAction(suite.validRule(), 1)
+	repoint["target"] = map[string]any{"identity": "slack-channel:#platform-ops"}
+	one := "/api/rules/" + rule.ID.String() + "/actions/" + rule.Actions[1].ID.String()
+	act := suite.doOn(server, "PUT", one, repoint)
+	suite.Equal(403, act.Code, act.Body.String())
+	suite.Contains(act.Body.String(), "evidence:read")
+	unchanged := decodeData[ruleActionResponse](suite, suite.do("GET", one, nil))
+	suite.Equal("slack-channel:#platform", unchanged.Target.Identity, "nothing saved")
 	suite.Equal(204, suite.doOn(server, "DELETE", "/api/rules/"+rule.ID.String(), nil).Code)
 }
 
