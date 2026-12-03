@@ -115,7 +115,9 @@ Validation (in `pkg/agentconfig`, run by the agent at startup and on overlay app
 1. Read the body (limit 10 MiB), verify the signature and timestamp, reject repeats.
 2. `effector.verify`: answer the challenge (`200 {"challenge": …}`).
 3. `effect.apply` / `effect.clear`: check the action is in the `Registry` (`410` otherwise),
-   the target matches its include/exclude (`403`), the generation isn't lower than the held
+   the target matches its include/exclude (`403 target-not-allowed`), its value matches the
+   scheme's `value_pattern` (`403 target-value-invalid`), its `scheme` and `value` agree with
+   its `identity` (`403 target-mismatch`), the generation isn't lower than the held
    one (`409`). Store, enqueue, answer `202`.
 4. `503` while shutting down or while the owning plugin is restarting.
 

@@ -360,7 +360,7 @@ generation created before that report arrived.
 | `409` | The effector already has a higher generation for this effect: delivered, nothing to do |
 | `410` | The agent doesn't have the effector action: the rule action turns `degraded` |
 | `401` | Signature rejected: the agent's effector turns `failing`, no retries |
-| `403` | The agent refused the target (`target-not-allowed`, `target-value-invalid`): recorded as an error of the rule action for the effect's subjects, no retries. The agent's status doesn't change |
+| `403` | The agent refused the target (`target-not-allowed`, `target-value-invalid`, `target-mismatch`): recorded as an error of the rule action for the effect's subjects, no retries. The agent's status doesn't change. `target-mismatch` means `target.scheme` or `target.value` disagrees with `target.identity`: the agent's allowlist checks the identity while plugins act on scheme and value, so it refuses the pair. The API always builds them from one identity, so only a document built by something else (or a faulty API) gets it |
 | `429`, `5xx`, timeout (10s) | Retry with exponential backoff and jitter for up to 24h |
 
 - The agent applies at most one generation per effect at a time, and drops a generation
