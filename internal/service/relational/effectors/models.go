@@ -190,12 +190,20 @@ type Effect struct {
 	ActiveSince  *time.Time `gorm:""`
 	LastRepeatAt *time.Time `gorm:""`
 
+	// Applied* are what the agent last reported, and only that.
 	AppliedGeneration *int64         `gorm:""`
 	AppliedStatus     *string        `gorm:"type:text"`
 	AppliedMessage    *string        `gorm:"type:text"`
 	AppliedLinks      datatypes.JSON `gorm:"type:jsonb"`
 	AppliedRefs       datatypes.JSON `gorm:"type:jsonb"`
 	AppliedAt         *time.Time     `gorm:""`
+	// Undelivered* record a generation whose delivery gave up (24h): when and why. The agent
+	// never received it, so it isn't a report; the agent applies it when it next fetches its
+	// effects. Cleared once a delivery of that generation or a later one succeeds, or the
+	// agent reports one.
+	UndeliveredGeneration *int64     `gorm:""`
+	UndeliveredAt         *time.Time `gorm:""`
+	UndeliveredReason     *string    `gorm:"type:text"`
 	// Held: whether it's in the agent's held set.
 	Held bool `gorm:"not null;default:false"`
 

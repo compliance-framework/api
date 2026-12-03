@@ -68,6 +68,12 @@ type effectAppliedResponse struct {
 	At         *time.Time         `json:"at,omitempty"`
 }
 
+type effectDeliveryFailedResponse struct {
+	Generation int64     `json:"generation"`
+	At         time.Time `json:"at"`
+	Reason     string    `json:"reason"`
+}
+
 type effectSubjectResponse struct {
 	ID           uuid.UUID  `json:"id"`
 	MatchedSince time.Time  `json:"matched-since"`
@@ -89,11 +95,14 @@ type effectResponse struct {
 	ActiveSince  *time.Time `json:"active-since,omitempty"`
 	LastRepeatAt *time.Time `json:"last-repeat-at,omitempty"`
 	// Applied is what the agent last reported.
-	Applied   *effectAppliedResponse  `json:"applied,omitempty"`
-	Held      bool                    `json:"held"`
-	Subjects  []effectSubjectResponse `json:"subjects"`
-	CreatedAt time.Time               `json:"created-at"`
-	UpdatedAt time.Time               `json:"updated-at"`
+	Applied *effectAppliedResponse `json:"applied,omitempty"`
+	// DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it
+	// when it next fetches its effects (a resync once it's back).
+	DeliveryFailed *effectDeliveryFailedResponse `json:"delivery-failed,omitempty"`
+	Held           bool                          `json:"held"`
+	Subjects       []effectSubjectResponse       `json:"subjects"`
+	CreatedAt      time.Time                     `json:"created-at"`
+	UpdatedAt      time.Time                     `json:"updated-at"`
 	// Document is the effect document as it would be delivered now (GET one only).
 	Document *types.EffectorWebhook `json:"document,omitempty"`
 }
@@ -142,6 +151,16 @@ func renderEffect(e effectors.Effect, subjects []effectors.EffectSubject) effect
 			_ = json.Unmarshal(e.AppliedRefs, &applied.Refs)
 		}
 		out.Applied = applied
+	}
+	if e.UndeliveredGeneration != nil {
+		failed := &effectDeliveryFailedResponse{Generation: *e.UndeliveredGeneration}
+		if e.UndeliveredAt != nil {
+			failed.At = *e.UndeliveredAt
+		}
+		if e.UndeliveredReason != nil {
+			failed.Reason = *e.UndeliveredReason
+		}
+		out.DeliveryFailed = failed
 	}
 	for _, s := range subjects {
 		out.Subjects = append(out.Subjects, effectSubjectResponse{ID: s.SubjectID, MatchedSince: s.MatchedSince, EnteredAt: s.EnteredAt})

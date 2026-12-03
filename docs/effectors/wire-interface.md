@@ -369,8 +369,12 @@ generation created before that report arrived.
   ([plugin runtime](plugin-runtime.md#concurrency-and-ordering)).
 - At least once: the same generation may arrive twice. The effector deduplicates by
   `webhook-id` and generation.
-- When retries run out, the effect's applied status becomes `unknown`, and the heartbeat
-  digest triggers a resync once the agent is back.
+- When retries run out, the API records the generation as undelivered (the effect's
+  `delivery-failed`), not as a report: the effect's `applied` block stays what the agent
+  last reported. The heartbeat digest triggers a resync once the agent is back, and the
+  fetched effect is behind (its applied generation is older), so the agent applies it. The
+  agent's report of that generation, or a later generation's successful delivery, clears
+  `delivery-failed`.
 - **Redeliver** (an admin action) doesn't resend the same generation, which the agent would
   drop as already applied. It creates a new generation with transition `redelivered` and the
   same content, so the plugin applies it again.

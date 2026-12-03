@@ -3743,6 +3743,15 @@ definitions:
       status:
         type: string
     type: object
+  handler.effectDeliveryFailedResponse:
+    properties:
+      at:
+        type: string
+      generation:
+        type: integer
+      reason:
+        type: string
+    type: object
   handler.effectDeliveryResponse:
     properties:
       at:
@@ -3791,6 +3800,12 @@ definitions:
         description: Applied is what the agent last reported.
       created-at:
         type: string
+      delivery-failed:
+        allOf:
+        - $ref: '#/definitions/handler.effectDeliveryFailedResponse'
+        description: |-
+          DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it
+          when it next fetches its effects (a resync once it's back).
       document:
         allOf:
         - $ref: '#/definitions/types.EffectorWebhook'

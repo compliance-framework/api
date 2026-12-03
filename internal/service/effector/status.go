@@ -346,6 +346,9 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		if e.Held && r.Generation == e.Generation && isFinal(e.State, r.Status) {
 			updates["held"] = false
 		}
+		if e.UndeliveredGeneration != nil && r.Generation >= *e.UndeliveredGeneration {
+			updates["undelivered_generation"], updates["undelivered_at"], updates["undelivered_reason"] = nil, nil, nil
+		}
 		return tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(updates).Error
 	})
 }

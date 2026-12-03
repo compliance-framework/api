@@ -7,7 +7,7 @@ existing notification system, and the order to build it in.
 
 | Failure | What happens | Visible as |
 | --- | --- | --- |
-| Effector unreachable | Deliveries retry for 24h. Whatever was applied last stays in place: a block stays, a cleared effect stays cleared | Effect `applied: unknown`; instance `stale`, then `offline`; admins notified |
+| Effector unreachable | Deliveries retry for 24h. Whatever was applied last stays in place: a block stays, a cleared effect stays cleared | Effect `delivery-failed`; instance `stale`, then `offline`; admins notified |
 | Effector loses the API | The agent's own calls to the API fail; past `stale_after` it counts as stale. Webhooks from the API may still arrive and are handled. `on_stale` is `keep` only in phase 1, so effects stay as they are; other behaviours are future work | Host logs and the stale metric; the API sees missed heartbeats |
 | Missed or reordered webhooks | Each webhook carries the whole document, older generations are dropped, heartbeat digests trigger resync | Digest mismatch count |
 | Plugin crash | The agent restarts it and replays the current effect document for each of its effects | Plugin restart count |

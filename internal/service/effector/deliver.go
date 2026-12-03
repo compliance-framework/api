@@ -13,7 +13,6 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
-	"github.com/compliance-framework/api/sdk/types"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -145,6 +144,9 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 	case code >= 200 && code < 300, code == http.StatusConflict:
 		// Delivered; a 409 means the agent already holds a newer generation.
 		d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorFailing, effectors.AgentEffectorReady)
+		if effect.UndeliveredGeneration != nil {
+			d.clearUndelivered(ctx, effectID, generation)
+		}
 		return Outcome{Next: Done}
 	case code == http.StatusGone:
 		log.Warnw("The agent doesn't have the effector action; the rule action is degraded", "effector_action", effect.EffectorAction)
@@ -218,9 +220,11 @@ func (d *Deliverer) retryOrGiveUp(ctx context.Context, effect *effectors.Effect,
 	return Outcome{Next: Retry, Err: err}
 }
 
-// giveUp records that a generation couldn't be delivered: its applied status becomes
-// unknown (the heartbeat digest resyncs the agent once it's back) and the agent's effector
-// is failing.
+// giveUp records that a generation couldn't be delivered (the effect's undelivered
+// generation, shown as "delivery failed") and that the agent's effector is failing. It
+// leaves the applied report alone: the agent never received the generation, and an agent
+// applies a fetched effect only when its applied generation is older than its generation.
+// The heartbeat digest resyncs the agent once it's back, and it then applies this one.
 func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason string) {
 	now := d.now().UTC()
 	reason = effectors.StorableText(reason, maxRecordedResponseBytes)
@@ -228,13 +232,22 @@ func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason
 	err := d.db.WithContext(ctx).Model(&effectors.Effect{}).
 		Where("id = ? AND generation = ? AND (applied_generation IS NULL OR applied_generation < ?)", effect.ID, effect.Generation, effect.Generation).
 		Updates(map[string]any{
-			"applied_generation": effect.Generation, "applied_status": types.EffectStatusUnknown,
-			"applied_message": "delivery failed: " + reason, "applied_at": now,
+			"undelivered_generation": effect.Generation, "undelivered_at": now, "undelivered_reason": reason,
 		}).Error
 	if err != nil {
 		d.logger.Warnw("Failed to record an undelivered effect", "effect_id", effect.ID, "error", err)
 	}
 	d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorReady, effectors.AgentEffectorFailing)
+}
+
+// clearUndelivered forgets a given-up generation once a delivery of it or of a later one
+// succeeded.
+func (d *Deliverer) clearUndelivered(ctx context.Context, effectID uuid.UUID, generation int64) {
+	if err := d.db.WithContext(ctx).Model(&effectors.Effect{}).
+		Where("id = ? AND undelivered_generation <= ?", effectID, generation).
+		Updates(map[string]any{"undelivered_generation": nil, "undelivered_at": nil, "undelivered_reason": nil}).Error; err != nil {
+		d.logger.Warnw("Failed to clear an undelivered generation", "effect_id", effectID, "error", err)
+	}
 }
 
 // setAgentStatus moves an agent's effector from one status to another (no-op otherwise).

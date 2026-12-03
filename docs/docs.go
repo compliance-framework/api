@@ -43984,6 +43984,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.effectDeliveryFailedResponse": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.effectDeliveryResponse": {
             "type": "object",
             "properties": {
@@ -44058,6 +44072,14 @@ const docTemplate = `{
                 },
                 "created-at": {
                     "type": "string"
+                },
+                "delivery-failed": {
+                    "description": "DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it\nwhen it next fetches its effects (a resync once it's back).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.effectDeliveryFailedResponse"
+                        }
+                    ]
                 },
                 "document": {
                     "description": "Document is the effect document as it would be delivered now (GET one only).",

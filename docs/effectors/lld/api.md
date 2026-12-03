@@ -116,10 +116,11 @@ it, so they may start matching without a write. `rules.sweep` re-evaluates them.
 | `repeat_count` | int | Reset to 0 when a subject enters |
 | `active_since`, `last_repeat_at` | timestamptz null | |
 | `applied_generation` | bigint null | |
-| `applied_status` | text null | `in-progress`, `waiting`, `applied`, `failed`, `dismissed`, `unknown` |
+| `applied_status` | text null | `in-progress`, `waiting`, `applied`, `failed`, `dismissed`: only what the agent reported |
 | `applied_message` | text null | |
 | `applied_links`, `applied_refs` | jsonb | `refs` merged key by key ([status](../wire-interface.md#status)) |
 | `applied_at` | timestamptz null | |
+| `undelivered_generation`, `undelivered_at`, `undelivered_reason` | bigint, timestamptz, text null | A generation whose delivery gave up after 24h, when and why. Not a report: cleared by the agent's report of it (or a later one) or a later generation's successful delivery |
 | `held` | bool | Whether it's in the agent's held set ([what the agent holds](../wire-interface.md#what-the-agent-holds)) |
 
 ### `EffectSubject` (`ccf_effect_subjects`)
@@ -271,8 +272,8 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   POST to `{base_url}/v1/webhook` with a 10s timeout. Not sent while the agent's effector status
   isn't `ready`; the job snoozes instead.
 - Responses as in [wire-interface](../wire-interface.md#responses-and-retries). River retry
-  policy: exponential with jitter, capped at 1h between attempts, giving up after 24h → applied
-  status `unknown`.
+  policy: exponential with jitter, capped at 1h between attempts, giving up after 24h → the
+  generation is recorded as undelivered (`undelivered_*`); the applied report is left alone.
 - `EffectDelivery` row per attempt.
 
 ### `effector.verify(agent_id)`
