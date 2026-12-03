@@ -61,5 +61,19 @@ func (suite *RulesApiIntegrationSuite) TestNULInSavedTextIsUnprocessable() {
 	suite.Require().Equal(200, rec.Code, rec.Body.String())
 	got := decodeData[ruleResponse](suite, rec)
 	suite.Equal(rule.Name, got.Name, "the rule is unchanged")
-	suite.Equal(rule.Actions[0].Target, got.Actions[0].Target, "the action is unchanged")
+	// The create response lists actions in request order and GET by (created_at, id), so
+	// compare them by ID.
+	type saved struct {
+		Target ruleActionTarget
+		Params map[string]any
+	}
+	byID := func(actions []ruleActionResponse) map[string]saved {
+		out := make(map[string]saved, len(actions))
+		for _, a := range actions {
+			out[a.ID.String()] = saved{Target: a.Target, Params: a.Params}
+		}
+		return out
+	}
+	suite.Require().Len(got.Actions, 2)
+	suite.Equal(byID(rule.Actions), byID(got.Actions), "the actions are unchanged")
 }
