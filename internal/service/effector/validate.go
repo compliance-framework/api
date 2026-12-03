@@ -1,11 +1,14 @@
 package effector
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/pkg/agentconfig"
 	"github.com/compliance-framework/api/pkg/effector/params"
 	"github.com/compliance-framework/api/pkg/effector/targets"
@@ -18,11 +21,24 @@ type ValidationError struct {
 }
 
 func (e *ValidationError) Error() string {
-	parts := make([]string, 0, len(e.Fields))
-	for _, k := range slices.Sorted(maps.Keys(e.Fields)) {
-		parts = append(parts, fmt.Sprintf("%s: %v", k, e.Fields[k]))
+	return "invalid: " + fieldsText(e.Fields)
+}
+
+// MalformedError is a 400 with errors by field path: a body the API can't store as sent.
+type MalformedError struct {
+	Fields map[string]any
+}
+
+func (e *MalformedError) Error() string {
+	return "malformed: " + fieldsText(e.Fields)
+}
+
+func fieldsText(fields map[string]any) string {
+	parts := make([]string, 0, len(fields))
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		parts = append(parts, fmt.Sprintf("%s: %v", k, fields[k]))
 	}
-	return "invalid: " + strings.Join(parts, "; ")
+	return strings.Join(parts, "; ")
 }
 
 type fieldErrors map[string]any
@@ -132,6 +148,103 @@ func validateParams(p string, ap *types.EffectorActionParams, fe fieldErrors) {
 			fe.add(fmt.Sprintf("%s.locked[%d]", p, j), "%q is not a parameter in the schema", l)
 		}
 	}
+}
+
+// storableText makes an agent's free text storable (effectors.StorableText): NUL dropped,
+// invalid UTF-8 replaced. Its columns have no length limit, so nothing is cut.
+func storableText(s string) string {
+	return effectors.StorableText(s, math.MaxInt)
+}
+
+// nulMessage is the field error of a NUL character in JSON the API stores as jsonb: Postgres
+// rejects it there (22P05).
+const nulMessage = "must not contain a NUL character"
+
+// addNULPaths adds a field error for each value of v's JSON under path whose strings or
+// object keys hold a NUL character.
+func addNULPaths(fe fieldErrors, path string, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return // not JSON: validation reports it
+	}
+	var decoded any
+	if json.Unmarshal(raw, &decoded) == nil {
+		nulPaths(fe, path, decoded)
+	}
+}
+
+func nulPaths(fe fieldErrors, path string, v any) {
+	switch x := v.(type) {
+	case string:
+		if strings.ContainsRune(x, 0) {
+			fe.add(path, nulMessage)
+		}
+	case map[string]any:
+		for k, e := range x {
+			if strings.ContainsRune(k, 0) {
+				fe.add(path, nulMessage)
+				continue
+			}
+			nulPaths(fe, path+"."+k, e)
+		}
+	case []any:
+		for i, e := range x {
+			nulPaths(fe, fmt.Sprintf("%s[%d]", path, i), e)
+		}
+	}
+}
+
+// StorableRegistration makes a registration storable. Its free text (the version and the
+// descriptions) goes through StorableText. A NUL character anywhere else in an action (its
+// identifiers, patterns, params schema, defaults and locks, stored as text or jsonb) is a
+// *MalformedError.
+func StorableRegistration(reg types.EffectorRegistration) (types.EffectorRegistration, error) {
+	reg.Version = storableText(reg.Version)
+	actions := slices.Clone(reg.Actions)
+	fe := fieldErrors{}
+	for i := range actions {
+		a := &actions[i]
+		a.Description = storableText(a.Description)
+		a.TargetSchemes = slices.Clone(a.TargetSchemes)
+		for j := range a.TargetSchemes {
+			a.TargetSchemes[j].Description = storableText(a.TargetSchemes[j].Description)
+		}
+		addNULPaths(fe, fmt.Sprintf("actions[%d]", i), *a)
+	}
+	reg.Actions = actions
+	if len(fe) > 0 {
+		return reg, &MalformedError{Fields: fe}
+	}
+	return reg, nil
+}
+
+// StorableStatusReport makes a status report storable. Its free text (the message, and the
+// rel and title of links) goes through StorableText. A NUL character in refs (jsonb) is a
+// *MalformedError.
+func StorableStatusReport(r types.EffectStatusReport) (types.EffectStatusReport, error) {
+	fe := fieldErrors{}
+	addNULPaths(fe, "refs", r.Refs)
+	if len(fe) > 0 {
+		return r, &MalformedError{Fields: fe}
+	}
+	r.Message = storableText(r.Message)
+	if r.Links != nil {
+		links := make([]types.EffectLink, len(r.Links))
+		for i, l := range r.Links {
+			links[i] = types.EffectLink{Rel: storableText(l.Rel), Href: l.Href, Title: storableText(l.Title)}
+		}
+		r.Links = links
+	}
+	return r, nil
+}
+
+// ValidateHeartbeat checks a heartbeat's effector block: a NUL character in held_digest is a
+// *MalformedError (Postgres can't store it).
+func ValidateHeartbeat(block types.EffectorHeartbeat) error {
+	if strings.ContainsRune(block.HeldDigest, 0) {
+		return &MalformedError{Fields: map[string]any{"effector.held_digest": nulMessage}}
+	}
+	return nil
 }
 
 func joinPath(prefix, path string) string {

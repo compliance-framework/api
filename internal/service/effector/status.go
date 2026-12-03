@@ -231,6 +231,10 @@ func isFinal(state, status string) bool {
 // ones dropped and counted in the message). A report of the current generation's final status drops the effect
 // from the held set.
 func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID, r types.EffectStatusReport) error {
+	r, err := StorableStatusReport(r)
+	if err != nil {
+		return err
+	}
 	if err := ValidateStatusReport(r); err != nil {
 		return err
 	}

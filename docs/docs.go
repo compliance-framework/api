@@ -4185,7 +4185,7 @@ const docTemplate = `{
         },
         "/agent/effects/{id}/status": {
             "put": {
-                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist. A link without a rel or an https href is dropped and the stored message says how many were. Agent JWT only.",
+                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist; 400 for a NUL character in refs. A link without a rel or an https href is dropped and the stored message says how many were. A NUL character is dropped from the message and from links' rel and title. Agent JWT only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4267,7 +4267,7 @@ const docTemplate = `{
         },
         "/agent/heartbeat": {
             "post": {
-                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none.",
+                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none. A NUL character in effector.held_digest is a 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4421,7 +4421,7 @@ const docTemplate = `{
         },
         "/agent/instances/{instanceId}/effector": {
             "put": {
-                "description": "An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. Agent JWT only.",
+                "description": "An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. Agent JWT only.",
                 "consumes": [
                     "application/json"
                 ],

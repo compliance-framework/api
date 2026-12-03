@@ -117,12 +117,17 @@ func bodyDigest(reg types.EffectorRegistration) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-// Register stores an instance's effector registration (wire-interface.md, "Registration"). It validates the body (a
+// Register stores an instance's effector registration (wire-interface.md, "Registration"). It
+// makes the body storable (StorableRegistration, a *MalformedError), validates it (a
 // *ValidationError), upserts the agent instance (agentcfg.ErrInstanceLimit at the cap), stores
 // the instance's actions, re-checks the agent's rule actions, and compares the base URL with
 // the admin's: on a mismatch the actions stay stored and ErrBaseURLMismatch is returned. While
 // the agent's effector is pending verification it enqueues effector.verify.
 func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID, reg types.EffectorRegistration) (*types.EffectorRegistrationResult, error) {
+	reg, err := StorableRegistration(reg)
+	if err != nil {
+		return nil, err
+	}
 	if err := ValidateRegistration(reg); err != nil {
 		return nil, err
 	}

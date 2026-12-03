@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -75,7 +76,7 @@ type HeartbeatCreateRequest struct {
 // Create godoc
 //
 //	@Summary		Create Heartbeat
-//	@Description	Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {"effector": {"resync", "delivery_keys"}} (snake_case); others get none.
+//	@Description	Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {"effector": {"resync", "delivery_keys"}} (snake_case); others get none. A NUL character in effector.held_digest is a 400.
 //	@Tags			Heartbeat
 //	@Accept			json
 //	@Produce		json
@@ -94,6 +95,12 @@ func (h *HeartbeatHandler) Create(ctx *echo.Context) error {
 	err := ctx.Validate(heartbeat)
 	if err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.Validator(err))
+	}
+	if heartbeat.Effector != nil {
+		var merr *effector.MalformedError
+		if err := effector.ValidateHeartbeat(*heartbeat.Effector); errors.As(err, &merr) {
+			return ctx.JSON(http.StatusBadRequest, api.Error{Errors: merr.Fields})
+		}
 	}
 
 	if err := h.db.Create(&service.Heartbeat{

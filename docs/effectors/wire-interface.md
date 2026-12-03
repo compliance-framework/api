@@ -176,7 +176,7 @@ Target patterns follow the [target pattern grammar](effector-interface.md#target
 | Response | Meaning |
 | --- | --- |
 | `200` | `{revision, delivery_keys: [{kid, alg: "Ed25519", public_key, status: current \| next}]}` |
-| `400` | Malformed body |
+| `400` | Malformed body, or a NUL character in an action other than in a `description` (its identifiers, patterns, `params.schema`, `params.defaults` or `params.locked`): Postgres can't store one. The field errors name the path, e.g. `actions[0].params.defaults.layout`. A NUL in `version` or a `description` is dropped |
 | `409` | `base-url` differs from the agent's, the admin hasn't set one yet, or the agent is at its instance cap |
 | `422` | A malformed effect label, an empty or unknown rule kind (only `state`, `event`), an `on-clear` other than `revert`, `resolve`, `none`, a duplicate action name, a malformed target pattern, a target pattern using a scheme not in `target-schemes`, an invalid `value-pattern`, a `params.schema` outside the [supported subset](action-parameters.md#the-parameter-schema), `params.defaults` that don't match it |
 | `403` | The agent is disabled |
@@ -206,7 +206,7 @@ JWT; an anonymous heartbeat (public agent endpoints on) never carries effector s
 - `held_digest` is a hash over the sorted (effect ID, generation) pairs the agent holds in
   memory, that is, what it **received**, not what it applied. Failed, in-progress or dismissed
   effects still match, so the digest settles. The API compares it with its current desired
-  set for the agent.
+  set for the agent. A NUL character in it is a `400`.
 - The response, `201` with a body for agents that send an `effector` block, says whether to
   resync and carries the signing keys:
   `{"effector": {"resync": true, "delivery_keys": [...]}}`. On `resync: true` the agent
@@ -434,7 +434,8 @@ and the rest of the report is kept: the stored `message` ends with "dropped N in
 so one bad link doesn't cost the effect its status.
 
 `409` if `generation` is lower than one already reported. `404` if the effector doesn't own
-the effect.
+the effect. `400` if `refs` hold a NUL character (Postgres can't store one in jsonb); a NUL in
+`message` or in a link's `rel` or `title` is dropped, so the status is still recorded.
 
 ### Published targets
 

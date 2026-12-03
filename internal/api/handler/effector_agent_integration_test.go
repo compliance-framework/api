@@ -383,6 +383,71 @@ func (s *EffectorAgentApiSuite) TestHeartbeat() {
 	s.Nil(resp2.Effector)
 }
 
+// A NUL character from an agent never gives a 500 (Postgres rejects it in text and jsonb, and
+// the agent's retries would fail the same way): free text is stored without it, and JSON
+// stored as jsonb that holds one is a 400 naming the field.
+func (s *EffectorAgentApiSuite) TestNULInAgentText() {
+	ctx := context.Background()
+	s.setBaseURL("https://agent.example", effectors.AgentEffectorReady)
+	reg := notifyRegistration("https://agent.example")
+	reg.Version = "1.9\x00.0"
+	reg.Actions[0].Description = "DM\x00 the owner"
+	reg.Actions[0].TargetSchemes[0].Description = "Slack\x00 user"
+	_, err := s.client.Effector.Register(ctx, s.instance, reg)
+	s.Require().NoError(err)
+	var action effectors.EffectorAction
+	s.Require().NoError(s.DB.First(&action, "agent_id = ?", s.agent.ID).Error)
+	s.Equal("DM the owner", action.Description)
+	s.Equal("Slack user", action.TargetSchemes[0].Description)
+	var inst effectors.AgentEffectorInstance
+	s.Require().NoError(s.DB.First(&inst, "agent_id = ? AND instance_id = ?", s.agent.ID, s.instance).Error)
+	s.Equal("1.9.0", inst.Version)
+
+	for field, mutate := range map[string]func(*types.EffectorRegistration){
+		"actions[0].params.schema.properties.layout.description": func(r *types.EffectorRegistration) {
+			r.Actions[0].Params = &types.EffectorActionParams{Schema: json.RawMessage(`{"type":"object","properties":{"layout":{"type":"string","description":"a\u0000b"}}}`)}
+		},
+		"actions[0].params.defaults.layout": func(r *types.EffectorRegistration) {
+			r.Actions[0].Params = notifyParams()
+			r.Actions[0].Params.Defaults = map[string]any{"layout": "short\x00"}
+		},
+		"actions[0].plugin": func(r *types.EffectorRegistration) { r.Actions[0].Plugin = "sl\x00ack" },
+	} {
+		bad := notifyRegistration("https://agent.example")
+		mutate(&bad)
+		_, err := s.client.Effector.Register(ctx, s.instance, bad)
+		s.Equal(http.StatusBadRequest, apiStatus(err), "%s: %v", field, err)
+		var apiErr *sdk.APIStatusError
+		s.Require().True(errors.As(err, &apiErr))
+		s.Contains(apiErr.Body, `"`+field+`"`)
+	}
+
+	// Status: the message and a link's text are stored without the NUL; refs with one are a 400.
+	active := s.seedEffect(*s.agent.ID, "slack-user:UA", effectors.EffectStateActive, 2, true)
+	s.Require().NoError(s.client.Effector.ReportStatus(ctx, active.ID.String(), types.EffectStatusReport{
+		Generation: 2, Status: types.EffectStatusFailed, Message: "github: bad\x00byte",
+		Links: []types.EffectLink{{Rel: "pull\x00-request", Href: "https://github.example/pr/1", Title: "PR\x00 1"}},
+	}))
+	got, err := s.client.Effector.GetEffect(ctx, active.ID.String())
+	s.Require().NoError(err)
+	s.Require().NotNil(got.Applied)
+	s.Equal(types.EffectStatusFailed, got.Applied.Status)
+	s.Equal("github: badbyte", got.Applied.Message)
+	s.Equal([]types.EffectLink{{Rel: "pull-request", Href: "https://github.example/pr/1", Title: "PR 1"}}, got.Applied.Links)
+	err = s.client.Effector.ReportStatus(ctx, active.ID.String(), types.EffectStatusReport{Generation: 2, Status: types.EffectStatusFailed, Refs: map[string]any{"k": "a\x00b"}})
+	s.Equal(http.StatusBadRequest, apiStatus(err), "%v", err)
+	var apiErr *sdk.APIStatusError
+	s.Require().True(errors.As(err, &apiErr))
+	s.Contains(apiErr.Body, `"refs.k"`)
+
+	// Heartbeat: a NUL in held_digest is a 400, not a silently dropped effector block.
+	_, err = s.client.Heartbeat.Send(ctx, types.Heartbeat{
+		UUID: s.instance, CreatedAt: time.Now(),
+		Effector: &types.EffectorHeartbeat{RegistrationRevision: 1, HeldDigest: "sha256:\x00"},
+	})
+	s.Equal(http.StatusBadRequest, apiStatus(err), "%v", err)
+}
+
 // The effector routes take agent tokens only: a user session is refused.
 func (s *EffectorAgentApiSuite) TestUserTokensAreRefused() {
 	token, err := s.GetAuthToken()
