@@ -8,3 +8,6 @@ Round 2 (#632) decisions:
 - M6: lockAgents requires the agent row to exist (not is_active), as ResolveAgent; message "no agent with ID".
 - M7/M8: one lock order: agent (Register: SHARE) -> instance -> actions. Register on a deleted agent -> ErrAgentNotFound -> 401. PruneInstances locks stale instances FOR UPDATE SKIP LOCKED with the staleness condition; DeleteAgentEffector deletes instances before actions.
 - M9: isFinal treats pending like inactive (the only no-generation state change is inactive<->pending); not the history row, which the 24h prune removes.
+
+lisa-addressed:
+Round 2 spec (lisa-632-round2): B1 7f43634, M1 ae29d4d, M2 73f5112, M3 99876b4, M4 508bdec, M5 7b00004, M6 7ef09b5, M7 2a200f0, M8 cbfafeb, M9 c882edc, docs c97abf0.
