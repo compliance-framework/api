@@ -1,6 +1,7 @@
 package effects
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -30,26 +31,53 @@ func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
 // ReconcileSubject applies one subject's evaluation to one rule action: the targets it
 // resolves to now (none when it doesn't match), and since when it has matched. The subject
 // joins the effect of every target in targets and leaves every other effect of the action.
+//
+// Lock order. Before touching any effect row it takes an advisory lock on the key of every
+// effect it can touch (the ones the subject is in, and the targets'), in one global order
+// (lockEffectKeys). Two reconciles that share an effect therefore never both hold effect
+// rows: the second waits for the first's advisory lock holding none of them, so the row
+// locks below (targets' order, then id order) can't deadlock between subjects (subject A
+// joining [T1, T2] while subject B leaves T1 for T2). Reconciles of different rule actions
+// share no effect, and an evaluation visits rule actions in one order (rules, then actions,
+// by id). The other lockers of effect rows can't close a cycle with it either:
+//   - Tick, Redeliver and the agent's status report lock a single effect and wait for nothing
+//     else while they hold it;
+//   - rule and rule action changes (Clear, RedeliverAction, ResumeAction) update the rule's
+//     row before they touch its effects, which waits for every evaluation holding the rule's
+//     share lock, and new evaluations wait for the change: they never work on the same
+//     rule's effects at once;
+//   - deleting an agent locks its rules the same way before dropping its effects;
+//   - Prune skips effect rows locked by anyone (SKIP LOCKED), so it never waits for one.
 func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleAction, subjectID uuid.UUID, targets []string, matchedSince time.Time) error {
-	// Effects the subject belongs to now.
+	// Effects the subject belongs to now. Only reconciles of this subject (serialized by the
+	// subject lock) and rule changes (serialized by the rule's lock) change them, so they
+	// hold until commit.
 	var current []struct {
 		EffectID       uuid.UUID
+		AgentID        uuid.UUID
+		EffectorAction string
 		TargetIdentity string
 	}
 	if err := m.tx.Raw(`
-		SELECT es.effect_id, e.target_identity FROM ccf_effect_subjects es
+		SELECT es.effect_id, e.agent_id, e.effector_action, e.target_identity FROM ccf_effect_subjects es
 		JOIN ccf_effects e ON e.id = es.effect_id
 		WHERE e.rule_action_id = ? AND es.subject_id = ?`, action.ID, subjectID).Scan(&current).Error; err != nil {
 		return fmt.Errorf("load subject effects: %w", err)
 	}
 
 	want := map[string]bool{}
+	var lockKeys []string
 	for _, t := range targets {
 		want[t] = true
+		lockKeys = append(lockKeys, effectKey(action.ID, action.AgentID, action.EffectorAction, t))
 	}
 	ids := map[uuid.UUID]struct{}{}
 	for _, c := range current {
 		ids[c.EffectID] = struct{}{}
+		lockKeys = append(lockKeys, effectKey(action.ID, c.AgentID, c.EffectorAction, c.TargetIdentity))
+	}
+	if err := m.lockEffectKeys(lockKeys); err != nil {
+		return err
 	}
 	// Create or find each target's effect. The no-op update on conflict locks an existing
 	// row until commit, so retention can't prune it between here and the subject joining.
@@ -99,6 +127,30 @@ func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleA
 		if err := m.Settle(e, rule, action, left); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// effectKey is an effect's unique key (ccf_effects' unique index), as an advisory lock name.
+func effectKey(ruleActionID, agentID uuid.UUID, effectorAction, target string) string {
+	return fmt.Sprintf("rules-effect:%s:%s:%q:%s", ruleActionID, agentID, effectorAction, target)
+}
+
+// lockEffectKeys takes a transaction-level advisory lock on each effect key, in the order of
+// the lock IDs (the keys' hashes), so every reconcile takes them in one global order.
+func (m *Machine) lockEffectKeys(keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(keys)
+	if err != nil {
+		return fmt.Errorf("lock effect keys: %w", err)
+	}
+	if err := m.tx.Exec(`
+		SELECT pg_advisory_xact_lock(h) FROM (
+			SELECT DISTINCT hashtextextended(k, 0) AS h FROM jsonb_array_elements_text(?::jsonb) AS t(k) ORDER BY h
+		) AS locks`, string(raw)).Error; err != nil {
+		return fmt.Errorf("lock effect keys: %w", err)
 	}
 	return nil
 }

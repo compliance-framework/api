@@ -45,12 +45,16 @@ func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (PruneResult, 
 	}
 	res.DomainEvents = n
 
-	// Inactive, not held, no subjects. Effects a concurrent evaluation is joining are locked
-	// by it (see ReconcileSubject) and re-checked once it commits.
+	// Inactive, not held, no subjects. Effects someone has locked are skipped (a concurrent
+	// evaluation joining one locks it, see ReconcileSubject): waiting for them while holding
+	// the rows already deleted could deadlock with a transaction locking several effects. A
+	// skipped effect is pruned by a later run if it still qualifies.
 	r = db.Exec(`
-		DELETE FROM ccf_effects e
-		WHERE e.state = ? AND NOT e.held AND e.updated_at < ?
-		AND NOT EXISTS (SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = e.id)`,
+		DELETE FROM ccf_effects WHERE id IN (
+			SELECT e.id FROM ccf_effects e
+			WHERE e.state = ? AND NOT e.held AND e.updated_at < ?
+			AND NOT EXISTS (SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = e.id)
+			FOR UPDATE SKIP LOCKED)`,
 		effectors.EffectStateInactive, olderThan)
 	if r.Error != nil {
 		return res, fmt.Errorf("prune inactive effects: %w", r.Error)

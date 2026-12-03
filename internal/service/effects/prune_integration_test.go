@@ -143,3 +143,39 @@ func (s *PruneSuite) TestInactiveAndHeldEffects() {
 	s.Equal(int64(1), res.RuleActions)
 	s.False(exists(removedHeld.ID))
 }
+
+// An effect someone has locked (an evaluation joining it, a rule change clearing it) is
+// skipped rather than waited for: waiting while holding the rows already deleted could
+// deadlock with a transaction locking several effects. A later run prunes it.
+func (s *PruneSuite) TestPruneSkipsLockedEffects() {
+	agent, err := s.CreateAgent("a")
+	s.Require().NoError(err)
+	now := time.Now().UTC()
+	target := "slack-user:UA"
+	rule := effectors.Rule{Name: "r", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true,
+		Actions: []effectors.RuleAction{{AgentID: *agent.ID, EffectorAction: "n", TargetIdentity: &target}}}
+	s.Require().NoError(s.DB.Create(&rule).Error)
+	var ids []uuid.UUID
+	for _, t := range []string{"slack-user:U1", "slack-user:U2"} {
+		e := effectors.Effect{RuleID: rule.ID, RuleActionID: rule.Actions[0].ID, AgentID: *agent.ID, EffectorAction: "n", TargetIdentity: t, State: effectors.EffectStateInactive}
+		s.Require().NoError(s.DB.Create(&e).Error)
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).UpdateColumn("updated_at", now.Add(-25*time.Hour)).Error)
+		ids = append(ids, e.ID)
+	}
+
+	locker := s.DB.Begin()
+	defer locker.Rollback()
+	var locked []uuid.UUID
+	s.Require().NoError(locker.Raw(`SELECT id FROM ccf_effects WHERE id = ? FOR UPDATE`, ids[0]).Scan(&locked).Error)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := Prune(ctx, s.DB, now.Add(-Retention))
+	s.Require().NoError(err, "prune doesn't wait for the locked effect")
+	s.Equal(int64(1), res.Effects)
+	s.Require().NoError(locker.Rollback().Error)
+
+	res, err = Prune(context.Background(), s.DB, now.Add(-Retention))
+	s.Require().NoError(err)
+	s.Equal(int64(1), res.Effects, "the skipped effect goes on the next run")
+}
