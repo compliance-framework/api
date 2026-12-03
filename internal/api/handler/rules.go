@@ -422,6 +422,28 @@ func lockAgents(tx *gorm.DB, set, others []uuid.UUID) error {
 	return nil
 }
 
+// errRuleGone fails a save whose rule was deleted after the route loaded it (404).
+var errRuleGone = errors.New("rule deleted")
+
+// lockRule locks the rule's row for the rest of a save transaction, as an update of the row
+// does, and returns the rule as it is now (without its actions). A route loads the rule
+// before its transaction: deciding from that copy would miss an enable, a disable or a
+// trigger change that committed meanwhile, such as a trigger change on a rule just enabled
+// skipping its DropPending and backfill. A save takes it after the agents (lockAgents) and
+// before the rule's actions, the order DeleteAgent locks them. It fails with errRuleGone when
+// the rule was deleted.
+func lockRule(tx *gorm.DB, id uuid.UUID) (*effectors.Rule, error) {
+	var rule effectors.Rule
+	err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).First(&rule, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errRuleGone
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock rule: %w", err)
+	}
+	return &rule, nil
+}
+
 func forbiddenSource(ctx *echo.Context, src rules.Source) error {
 	return ctx.JSON(http.StatusForbidden, api.Error{Errors: map[string]any{
 		"body": fmt.Sprintf("saving a rule over %s needs read on every %s (type-level %s:read)", src.Name, src.AuthzResource, src.AuthzResource),

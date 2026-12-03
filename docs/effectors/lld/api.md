@@ -309,6 +309,11 @@ rule action save that sets an agent share-locks that row in its own transaction 
 rule's rows) and fails `422` if the agent is gone or inactive, so no rule is left on a
 deleted agent.
 
+A rule or rule action save locks the rule's row in its transaction (after the agents, before
+the rule's actions) and judges the change against the rule as it is then, not as the route
+loaded it: a save that waited for the rule's delete answers `404` and writes nothing, and one
+that waited for an enable applies its change to effects as on an enabled rule.
+
 ## Authz
 
 - `internal/authz/pdp.go`: resource `rule` with actions `read`, `create`, `update`, `delete`.

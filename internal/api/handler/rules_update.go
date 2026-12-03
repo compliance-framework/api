@@ -61,34 +61,40 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 		return unprocessable(ctx, fe)
 	}
 
-	whenChanged := trigger.when != rule.WhenExpr
-	triggerChanged := whenChanged || trigger.forSeconds != rule.ForSeconds
-	rule.Name = strings.TrimSpace(req.Name)
-	rule.Description = req.Description
-	rule.WhenExpr = trigger.when
-	rule.ForSeconds = trigger.forSeconds
-	rule.UpdatedBy = currentUserUUID(ctx)
-
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Updates(map[string]any{
-			"name": rule.Name, "description": rule.Description, "when_expr": rule.WhenExpr,
-			"for_seconds": rule.ForSeconds, "updated_by": rule.UpdatedBy, "updated_at": h.now(),
+		// The change is judged against the rule as it is now.
+		locked, err := lockRule(tx, rule.ID)
+		if err != nil {
+			return err
+		}
+		whenChanged := trigger.when != locked.WhenExpr
+		triggerChanged := whenChanged || trigger.forSeconds != locked.ForSeconds
+		locked.Name = strings.TrimSpace(req.Name)
+		locked.Description = req.Description
+		locked.WhenExpr = trigger.when
+		locked.ForSeconds = trigger.forSeconds
+		locked.UpdatedBy = currentUserUUID(ctx)
+		if err := tx.Model(&effectors.Rule{}).Where("id = ?", locked.ID).Updates(map[string]any{
+			"name": locked.Name, "description": locked.Description, "when_expr": locked.WhenExpr,
+			"for_seconds": locked.ForSeconds, "updated_by": locked.UpdatedBy, "updated_at": h.now(),
 		}).Error; err != nil {
 			return err
 		}
 		if whenChanged {
-			if err := rules.ClearErrors(tx, rule.ID, nil); err != nil {
+			if err := rules.ClearErrors(tx, locked.ID, nil); err != nil {
 				return err
 			}
 		}
-		if !triggerChanged || !rule.Enabled {
+		if !triggerChanged || !locked.Enabled {
 			return nil
 		}
-		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.RuleTriggerChanged, Rule: *rule})
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.RuleTriggerChanged, Rule: *locked})
 		return err
 	})
+	if msg := goneMessage(err); msg != "" {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
 	if err != nil {
 		return h.internalError(ctx, "update rule", err)
 	}
@@ -144,19 +150,25 @@ func (h *RulesHandler) Delete(ctx *echo.Context) error {
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
 		// The rule's row before its actions, as DeleteAgent locks them.
-		if err := tx.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("enabled", false).Error; err != nil {
+		locked, err := lockRule(tx, rule.ID)
+		if err != nil {
 			return err
 		}
-		if err := tx.Where("rule_id = ?", rule.ID).Delete(&effectors.RuleAction{}).Error; err != nil {
+		if err := tx.Model(&effectors.Rule{}).Where("id = ?", locked.ID).Update("enabled", false).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&effectors.Rule{}, "id = ?", rule.ID).Error; err != nil {
+		if err := tx.Where("rule_id = ?", locked.ID).Delete(&effectors.RuleAction{}).Error; err != nil {
 			return err
 		}
-		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.RuleDeleted, Rule: *rule})
+		if err := tx.Delete(&effectors.Rule{}, "id = ?", locked.ID).Error; err != nil {
+			return err
+		}
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.RuleDeleted, Rule: *locked})
 		return err
 	})
+	if msg := goneMessage(err); msg != "" {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
 	if err != nil {
 		return h.internalError(ctx, "delete rule", err)
 	}
@@ -193,29 +205,34 @@ func (h *RulesHandler) SetEnabled(ctx *echo.Context) error {
 	if src, ok := rules.SourceByName(rule.Source); ok && !h.canReadSource(ctx, src) {
 		return forbiddenSource(ctx, src)
 	}
-	if req.Enabled != rule.Enabled {
-		rule.Enabled = req.Enabled
-		rule.UpdatedBy = currentUserUUID(ctx)
+	var after rules.AfterCommit
+	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		// Whether this is a change is judged against the rule as it is now.
+		locked, err := lockRule(tx, rule.ID)
+		if err != nil || req.Enabled == locked.Enabled {
+			return err
+		}
+		locked.Enabled = req.Enabled
+		locked.UpdatedBy = currentUserUUID(ctx)
 		kind := rules.RuleDisabled
 		if req.Enabled {
 			kind = rules.RuleEnabled
 		}
-		var after rules.AfterCommit
-		err := h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-			if err := tx.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Updates(map[string]any{
-				"enabled": rule.Enabled, "updated_by": rule.UpdatedBy, "updated_at": h.now(),
-			}).Error; err != nil {
-				return err
-			}
-			var err error
-			after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule})
+		if err := tx.Model(&effectors.Rule{}).Where("id = ?", locked.ID).Updates(map[string]any{
+			"enabled": locked.Enabled, "updated_by": locked.UpdatedBy, "updated_at": h.now(),
+		}).Error; err != nil {
 			return err
-		})
-		if err != nil {
-			return h.internalError(ctx, "enable rule", err)
 		}
-		h.runAfter(ctx.Request().Context(), after)
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *locked})
+		return err
+	})
+	if msg := goneMessage(err); msg != "" {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
 	}
+	if err != nil {
+		return h.internalError(ctx, "enable rule", err)
+	}
+	h.runAfter(ctx.Request().Context(), after)
 	updated, err := h.loadRule(ctx)
 	if updated == nil {
 		return err
