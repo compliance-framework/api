@@ -25,7 +25,7 @@ a **subset** of JSON Schema:
 
 | Construct | Allowed | The rule builder shows |
 | --- | --- | --- |
-| Root | `type: object` | A form |
+| Root | `type: object`. No `default` on the root: set defaults on its properties | A form |
 | `type: object` with `properties` | Nested up to 3 levels. Unknown properties are rejected (as if `additionalProperties: false`) | A group of fields |
 | `type: string` | `enum`, `maxLength` (default 4096), `format: template` | `enum`: a **dropdown**. `template`: a text area with the template variables listed. Otherwise a text field |
 | `type: boolean` | | A toggle |

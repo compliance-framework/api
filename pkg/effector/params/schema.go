@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"slices"
@@ -129,7 +130,9 @@ func Parse(raw []byte) (*Schema, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, &SchemaError{Message: "not valid JSON: " + err.Error()}
 	}
-	if dec.More() {
+	// Anything but the end of input after the value: at the top level More() is false before
+	// a stray "}" or "]", so check for io.EOF instead.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, &SchemaError{Message: "not a single JSON value"}
 	}
 	m, ok := v.(map[string]any)
@@ -173,6 +176,11 @@ func parseNode(path string, m map[string]any, depth int, root bool) (*Schema, er
 			continue
 		}
 		return fail("keyword %q isn't supported for type %s", k, typ)
+	}
+	if _, ok := m["default"]; ok && root {
+		// Defaults() only collects the properties' defaults, so a root default would be
+		// validated, then dropped by the API's effective defaults and the agent's Merge.
+		return fail(`"default" isn't supported on the root object: set it on each property`)
 	}
 	s := &Schema{Type: typ}
 	var err error
