@@ -117,3 +117,45 @@ func (s *EffectorAgentApiSuite) TestRegistrationRacingAgentDelete() {
 		})
 	}
 }
+
+// A registration of agent B (which updates B's rule actions) racing the confirmed delete of
+// agent A, whose rules B also has actions on, doesn't deadlock: both take the rule actions in
+// id order. Rules "a-first" and "z-second" have actions on A and B, and B's action of
+// z-second is stored first, so B's scan order and A's rule-by-rule name order cross.
+func (s *EffectorAgentApiSuite) TestRegistrationRacingOtherAgentDelete() {
+	ctx := context.Background()
+	s.setBaseURL("https://agent.example", effectors.AgentEffectorReady)
+	reg := notifyRegistration("https://agent.example")
+	_, err := s.client.Effector.Register(ctx, s.instance, reg)
+	s.Require().NoError(err)
+
+	doomed, err := s.CreateAgent("doomed")
+	s.Require().NoError(err)
+	second := seedRule(&s.IntegrationTestSuite, "z-second", *doomed.ID, *s.agent.ID)
+	first := seedRule(&s.IntegrationTestSuite, "a-first", *doomed.ID, *s.agent.ID)
+	// B's actions are degraded, so the registration sets both ok.
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("agent_id = ?", *s.agent.ID).
+		Update("status", effectors.RuleActionStatusDegraded).Error)
+
+	// Holding a-first's action on B stops the delete there; the registration then runs
+	// until it waits too.
+	hold := s.DB.Begin()
+	defer hold.Rollback()
+	s.Require().NoError(hold.Exec(`SELECT id FROM ccf_rule_actions WHERE id = ? FOR UPDATE`, first.Actions[1].ID).Error)
+	delAgent := sendAs(&s.IntegrationTestSuite, s.server, http.MethodDelete, "/api/admin/agents/"+doomed.ID.String()+"?confirm=delete-rules", nil)
+	s.Require().Nil(waitLockedOut(&s.IntegrationTestSuite, delAgent), "the delete waits for a-first's action on B")
+	registered := make(chan error, 1)
+	go func() {
+		_, err := s.client.Effector.Register(ctx, s.instance, reg)
+		registered <- err
+	}()
+	waitLockWaiters(&s.IntegrationTestSuite, 2)
+	s.Require().NoError(hold.Rollback().Error)
+
+	rec := <-delAgent
+	s.Equal(http.StatusNoContent, rec.Code, rec.Body.String())
+	s.NoError(<-registered)
+	var live int64
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id IN ?", []uuid.UUID{first.ID, second.ID}).Count(&live).Error)
+	s.Zero(live, "both rules used the deleted agent")
+}

@@ -46,8 +46,9 @@ func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
 //     none) update the rule's row before they touch its effects, which waits for every
 //     evaluation holding the rule's share lock, and new evaluations wait for the change:
 //     they never work on the same rule's effects at once;
-//   - deleting an agent locks its rules the same way, then its effects in id order (as
-//     Clear does), before dropping them;
+//   - deleting an agent locks its rules the same way, then their rule actions in id order
+//     (as a registration of another agent updates its rule actions, RecheckRuleActions),
+//     then its effects in id order (as Clear does), before dropping them;
 //   - Prune skips effect rows locked by anyone (SKIP LOCKED, in each pass that deletes
 //     effects), so it never waits for one.
 func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleAction, subjectID uuid.UUID, targets []string, matchedSince time.Time) error {

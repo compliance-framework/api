@@ -129,7 +129,8 @@ func bodyDigest(reg types.EffectorRegistration) (string, error) {
 // actions. Deleting the agent locks its row first (DeleteAgentEffector), so the two never
 // interleave, and PruneInstances takes the instance before its actions, skipping one a
 // registration holds. SetBaseURL and RequestResync take the agent's row the same way before
-// the agent's effector row.
+// the agent's effector row. Last, RecheckRuleActions updates the agent's rule actions in id
+// order, the order DeleteAgent locks the actions of the rules it deletes in.
 func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID, reg types.EffectorRegistration) (*types.EffectorRegistrationResult, error) {
 	reg, err := StorableRegistration(reg)
 	if err != nil {
@@ -262,10 +263,12 @@ func encodeActionParams(p *types.EffectorActionParams) (schema, defaults, locked
 
 // RecheckRuleActions sets each of the agent's rule actions ok when a fresh instance registers
 // its effector action and the rule action's params still match the registered schema and
-// locks, degraded otherwise.
+// locks, degraded otherwise. It updates them in id order: a rule action is locked by every
+// writer in that order (DeleteAgent locks the actions of the rules it deletes the same way),
+// so a registration can't deadlock with the delete of another agent sharing its rules.
 func (s *Service) RecheckRuleActions(ctx context.Context, tx *gorm.DB, agentID uuid.UUID) error {
 	var actions []effectors.RuleAction
-	if err := tx.WithContext(ctx).Where("agent_id = ?", agentID).Find(&actions).Error; err != nil {
+	if err := tx.WithContext(ctx).Where("agent_id = ?", agentID).Order("id").Find(&actions).Error; err != nil {
 		return err
 	}
 	lookedUp := map[string]*rules.RegisteredAction{}

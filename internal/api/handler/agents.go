@@ -269,6 +269,20 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 			if used, err = effector.RulesUsingAgent(reqCtx, tx, *agent.ID); err != nil {
 				return err
 			}
+			// Then their actions, in id order before any is deleted (rule by rule below): a
+			// registration of another agent with actions on these rules updates its rule
+			// actions in id order too (RecheckRuleActions), so the two can't deadlock.
+			stillUsed := make([]uuid.UUID, 0, len(used))
+			for _, ref := range used {
+				stillUsed = append(stillUsed, ref.ID)
+			}
+			var actions []uuid.UUID
+			if len(stillUsed) > 0 {
+				if err := tx.Model(&effectors.RuleAction{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+					Where("rule_id IN ?", stillUsed).Order("id").Pluck("id", &actions).Error; err != nil {
+					return err
+				}
+			}
 		}
 
 		// The agent's own effects are dropped first, so deleting its rules clears only their
