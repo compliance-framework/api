@@ -27,6 +27,10 @@ func (EvaluateSubjectArgs) Kind() string { return JobKindEvaluateSubject }
 type BackfillArgs struct {
 	RuleID       uuid.UUID  `json:"rule_id"`
 	RuleActionID *uuid.UUID `json:"rule_action_id,omitempty"`
+	// EventID is the outbox row that asked for the backfill. The job is unique by its args,
+	// so the row enqueued after commit and again by the dispatcher (before it was marked
+	// processed) is one backfill. Zero when no row asked for it: not unique.
+	EventID int64 `json:"event_id,omitempty"`
 }
 
 // Kind implements river.JobArgs.

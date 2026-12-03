@@ -44,6 +44,10 @@ func (s *EngineSuite) TestDisableEnableDeleteRule() {
 	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("enabled", true).Error)
 	s.apply(rules.Change{Kind: rules.RuleEnabled, Rule: rule})
 	s.Require().Len(s.sched.backfills, 1)
+	// Enqueued for its outbox row, so the dispatcher claiming the row too is the same job.
+	var row effectors.DomainEvent
+	s.Require().NoError(s.DB.Where("kind = ?", effectors.DomainEventRuleBackfill).Order("id DESC").First(&row).Error)
+	s.Equal([]int64{row.ID}, s.sched.backfillEvents[len(s.sched.backfillEvents)-1:])
 	s.at(20 * time.Minute)
 	s.Require().NoError(s.engine.Backfill(context.Background(), rule.ID, nil))
 	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State)

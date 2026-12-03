@@ -25,7 +25,9 @@ type fakeScheduler struct {
 	ticks      []effects.TickArgs
 	deliveries []effects.DeliverArgs
 	backfills  []effects.BackfillRequest
-	expiries   []rules.EvaluateExpiryArgs
+	// backfillEvents are the outbox rows the backfills were enqueued for.
+	backfillEvents []int64
+	expiries       []rules.EvaluateExpiryArgs
 	// later answers EnqueueExpiry with ErrEnqueueLater (the subject's job is running).
 	later bool
 }
@@ -44,10 +46,11 @@ func (f *fakeScheduler) EnqueueDeliver(_ context.Context, id uuid.UUID, gen int6
 	return nil
 }
 
-func (f *fakeScheduler) EnqueueBackfill(_ context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
+func (f *fakeScheduler) EnqueueBackfill(_ context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.backfills = append(f.backfills, effects.BackfillRequest{RuleID: ruleID, ActionID: actionID})
+	f.backfillEvents = append(f.backfillEvents, eventID)
 	return nil
 }
 
@@ -72,7 +75,7 @@ func (failingScheduler) EnqueueDeliver(context.Context, uuid.UUID, int64) error 
 	return errors.New("queue down")
 }
 
-func (failingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID) error {
+func (failingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID, int64) error {
 	return errors.New("queue down")
 }
 

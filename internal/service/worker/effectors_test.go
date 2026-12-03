@@ -74,6 +74,11 @@ func TestEngineJobParams(t *testing.T) {
 	p, err := engineJobParams(outbox.Job{Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
 	require.NoError(t, err, "a backfill of the whole rule has no payload")
 	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	p, err = engineJobParams(outbox.Job{EventID: 42, Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
+	require.NoError(t, err)
+	assert.Equal(t, rules.BackfillArgs{RuleID: effectID, EventID: 42}, p.Args, "the outbox row's ID")
+	assert.True(t, p.InsertOpts.UniqueOpts.ByArgs, "one backfill per outbox row")
+	assert.False(t, backfillInsertOpts(0).UniqueOpts.ByArgs, "without a row, nothing to be unique by")
 
 	_, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventSubjectExpiry, SubjectID: effectID, Payload: []byte(`nope`)})
 	assert.Error(t, err)

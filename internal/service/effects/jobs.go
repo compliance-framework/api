@@ -45,7 +45,9 @@ func (DeliverArgs) Kind() string { return JobKindDeliver }
 type Scheduler interface {
 	EnqueueTick(ctx context.Context, effectID uuid.UUID, at time.Time) error
 	EnqueueDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
-	EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error
+	// EnqueueBackfill enqueues rules.backfill; eventID is the outbox row that asked for it
+	// (one job per row).
+	EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error
 	// EnqueueExpiry schedules rules.evaluate-expiry for one subject at `at`; one per subject.
 	// It returns ErrEnqueueLater when the subject's job is running and may have read the
 	// subject before this change: the outbox row stays for the dispatcher.
@@ -199,7 +201,8 @@ func (o *Outcome) Flush(ctx context.Context, db *gorm.DB, s Scheduler) error {
 		enqueues = append(enqueues, func() error { return s.EnqueueDeliver(ctx, d.EffectID, d.Generation) })
 	}
 	for _, b := range o.Backfills {
-		enqueues = append(enqueues, func() error { return s.EnqueueBackfill(ctx, b.RuleID, b.ActionID) })
+		eventID := o.persistedAt(len(enqueues))
+		enqueues = append(enqueues, func() error { return s.EnqueueBackfill(ctx, b.RuleID, b.ActionID, eventID) })
 	}
 	for _, x := range o.Expiries {
 		enqueues = append(enqueues, func() error { return s.EnqueueExpiry(ctx, x.Source, x.SubjectID, x.At) })
@@ -226,6 +229,14 @@ func (o *Outcome) Flush(ctx context.Context, db *gorm.DB, s Scheduler) error {
 		return fmt.Errorf("enqueue effect jobs (the dispatcher will): %w", errors.Join(errs...))
 	}
 	return nil
+}
+
+// persistedAt is the outbox row of the i-th job Persist wrote (0 when it wasn't persisted).
+func (o *Outcome) persistedAt(i int) int64 {
+	if i < len(o.persisted) {
+		return o.persisted[i]
+	}
+	return 0
 }
 
 // Enqueued marks the outbox rows Persist wrote processed, once every job was enqueued

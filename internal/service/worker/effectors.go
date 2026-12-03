@@ -102,9 +102,16 @@ func deliverInsertOpts() *river.InsertOpts {
 		UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
-// backfillInsertOpts are the insert options of a rules.backfill job.
-func backfillInsertOpts() *river.InsertOpts {
-	return &river.InsertOpts{Queue: RulesQueue, MaxAttempts: 5}
+// backfillInsertOpts are the insert options of a rules.backfill job: unique by its args
+// when an outbox row asked for it (eventID set), so the row's job enqueued after commit and
+// again by the dispatcher is one backfill. River's default unique states include completed,
+// so a quick backfill that already finished isn't run again either.
+func backfillInsertOpts(eventID int64) *river.InsertOpts {
+	opts := &river.InsertOpts{Queue: RulesQueue, MaxAttempts: 5}
+	if eventID != 0 {
+		opts.UniqueOpts = river.UniqueOpts{ByArgs: true}
+	}
+	return opts
 }
 
 // engineJobParams turns an outbox job row into its River job.
@@ -129,7 +136,7 @@ func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
 				return river.InsertManyParams{}, fmt.Errorf("backfill payload: %w", err)
 			}
 		}
-		return river.InsertManyParams{Args: rules.BackfillArgs{RuleID: j.SubjectID, RuleActionID: p.RuleActionID}, InsertOpts: backfillInsertOpts()}, nil
+		return river.InsertManyParams{Args: rules.BackfillArgs{RuleID: j.SubjectID, RuleActionID: p.RuleActionID, EventID: j.EventID}, InsertOpts: backfillInsertOpts(j.EventID)}, nil
 	case effectors.DomainEventSubjectExpiry:
 		var p effects.ExpiryPayload
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
@@ -551,9 +558,9 @@ func (s *riverEffectScheduler) EnqueueEffectDeliver(ctx context.Context, effectI
 	return s.EnqueueDeliver(ctx, effectID, generation)
 }
 
-// EnqueueBackfill enqueues rules.backfill for a rule or one action.
-func (s *riverEffectScheduler) EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
-	return s.insert(ctx, rules.BackfillArgs{RuleID: ruleID, RuleActionID: actionID}, backfillInsertOpts())
+// EnqueueBackfill enqueues rules.backfill for a rule or one action, once per outbox row.
+func (s *riverEffectScheduler) EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error {
+	return s.insert(ctx, rules.BackfillArgs{RuleID: ruleID, RuleActionID: actionID, EventID: eventID}, backfillInsertOpts(eventID))
 }
 
 // EnqueueExpiry schedules rules.evaluate-expiry for one subject at `at`, bringing the

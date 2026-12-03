@@ -237,7 +237,9 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   re-scheduling an identical tick that uniqueness would drop.
 - `rules.backfill(rule_id)`: on rule create, enable, or trigger change, pages through every
   evidence stream (500 per page) and runs step 2 onwards. Rule action create/change runs the
-  same for that action only.
+  same for that action only. The job carries the id of the outbox row that asked for it and is
+  unique by its arguments, so a row enqueued after commit and again by the dispatcher (before
+  it was marked processed) is one backfill.
 - `rules.sweep` every minute, on its own `rules-sweep` queue (one worker): for rules whose
   `when` references `now`, re-evaluate (against those rules only) subjects whose partial
   evaluation with `now` unknown was undetermined: matches flagged `now_dependent` in
