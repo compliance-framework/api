@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -72,8 +73,15 @@ func evaluateTargets(plan ActionPlan, act Activation) ActionResult {
 		}
 		raw = ids
 	}
+	seen := make(map[string]struct{}, len(raw))
+	for _, identity := range raw {
+		seen[identity] = struct{}{}
+	}
+	if len(seen) > MaxTargetsPerAction {
+		return ActionResult{Err: fmt.Errorf("the target resolved to %d identities; at most %d are allowed", len(seen), MaxTargetsPerAction)}
+	}
 	var res ActionResult
-	seen := map[string]struct{}{}
+	clear(seen)
 	for _, identity := range raw {
 		if _, ok := seen[identity]; ok {
 			continue

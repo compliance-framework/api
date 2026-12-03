@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -21,25 +24,31 @@ type Machine struct {
 	tx  *gorm.DB
 	now time.Time
 	out *Outcome
+	// stripes are the effect key stripes locked in tx (LockEffectKeys).
+	stripes map[int]bool
 }
 
 // NewMachine runs state transitions in tx at time now, collecting jobs into out.
 func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
-	return &Machine{tx: tx, now: now.UTC(), out: out}
+	return &Machine{tx: tx, now: now.UTC(), out: out, stripes: map[int]bool{}}
 }
 
 // ReconcileSubject applies one subject's evaluation to one rule action: the targets it
 // resolves to now (none when it doesn't match), and since when it has matched. The subject
 // joins the effect of every target in targets and leaves every other effect of the action.
 //
-// Lock order. Before touching any effect row it takes an advisory lock on the key of every
-// effect it can touch (the ones the subject is in, and the targets'), in one global order
-// (lockEffectKeys). Two reconciles that share an effect therefore never both hold effect
-// rows: the second waits for the first's advisory lock holding none of them, so the row
-// locks below (targets' order, then id order) can't deadlock between subjects (subject A
-// joining [T1, T2] while subject B leaves T1 for T2). Reconciles of different rule actions
-// share no effect, and an evaluation visits rule actions in one order (rules, then actions,
-// by id). The other lockers of effect rows can't close a cycle with it either:
+// Lock order. Before touching any effect row, the transaction holds an advisory lock on
+// the stripe of the key of every effect it can touch (the ones the subject is in, and the
+// targets'): LockEffectKeys spreads keys over EffectKeyStripes stripes and takes the ones
+// needed in ascending order, once per transaction, before the first reconcile (an
+// evaluation locks the keys of every rule action it evaluates up front; a lone reconcile
+// locks its own). Two reconciles that share an effect, or only a stripe, therefore never
+// both hold effect rows: the second waits for the first's stripes holding none of them, so
+// the row locks below (targets' order, then id order) can't deadlock between subjects
+// (subject A joining [T1, T2] while subject B leaves T1 for T2), and the stripes themselves
+// are taken in one global order. A transaction holds at most EffectKeyStripes of them,
+// whatever the number of keys (Postgres's lock table is shared and small). The other lockers
+// of effect rows can't close a cycle with it either:
 //   - Tick, Redeliver and the agent's status report lock a single effect and wait for nothing
 //     else while they hold it;
 //   - rule and rule action changes (Clear, DropPending, RedeliverAction; ResumeAction locks
@@ -79,7 +88,7 @@ func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleA
 		ids[c.EffectID] = struct{}{}
 		lockKeys = append(lockKeys, effectKey(action.ID, c.AgentID, c.EffectorAction, c.TargetIdentity))
 	}
-	if err := m.lockEffectKeys(lockKeys); err != nil {
+	if err := m.LockEffectKeys(lockKeys); err != nil {
 		return err
 	}
 	// Create or find each target's effect. The no-op update on conflict locks an existing
@@ -139,23 +148,93 @@ func effectKey(ruleActionID, agentID uuid.UUID, effectorAction, target string) s
 	return fmt.Sprintf("rules-effect:%s:%s:%q:%s", ruleActionID, agentID, effectorAction, target)
 }
 
-// lockEffectKeys takes a transaction-level advisory lock on each effect key, in the order of
-// the lock IDs (the keys' hashes), so every reconcile takes them in one global order.
-func (m *Machine) lockEffectKeys(keys []string) error {
-	if len(keys) == 0 {
+// EffectKeyStripes is how many advisory locks effect keys are spread over (lock stripes): the
+// most effect-key locks a transaction holds. Keys sharing a stripe only serialize their
+// reconciles.
+const EffectKeyStripes = 256
+
+// stripeLockIDs are the stripes' advisory lock IDs.
+var stripeLockIDs = func() [EffectKeyStripes]int64 {
+	var ids [EffectKeyStripes]int64
+	for i := range ids {
+		h := fnv.New64a()
+		_, _ = fmt.Fprintf(h, "rules-effect-stripe:%d", i)
+		ids[i] = int64(h.Sum64())
+	}
+	return ids
+}()
+
+// effectKeyStripe is the stripe of an effect key.
+func effectKeyStripe(key string) int {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+	return int(h.Sum64() % EffectKeyStripes)
+}
+
+// errEffectKeysNotLocked is a reconcile needing a stripe its transaction didn't lock up front.
+var errEffectKeysNotLocked = errors.New("lock effect keys: a transaction locks every effect key it reconciles up front")
+
+// LockEffectKeys takes a transaction-level advisory lock on the stripe of each effect key, in
+// ascending stripe order, so every transaction takes them in one global order. A transaction
+// takes its stripes once: a later call whose keys need a stripe not taken yet fails (taking
+// it then could deadlock), so a transaction reconciling several rule actions locks all their
+// keys before the first.
+func (m *Machine) LockEffectKeys(keys []string) error {
+	need := map[int]bool{}
+	for _, k := range keys {
+		if s := effectKeyStripe(k); !m.stripes[s] {
+			need[s] = true
+		}
+	}
+	if len(need) == 0 {
 		return nil
 	}
-	raw, err := json.Marshal(keys)
+	if len(m.stripes) > 0 {
+		return errEffectKeysNotLocked
+	}
+	stripes := slices.Sorted(maps.Keys(need))
+	ids := make([]string, len(stripes))
+	for i, s := range stripes {
+		ids[i] = strconv.FormatInt(stripeLockIDs[s], 10)
+	}
+	raw, err := json.Marshal(ids)
 	if err != nil {
 		return fmt.Errorf("lock effect keys: %w", err)
 	}
 	if err := m.tx.Exec(`
-		SELECT pg_advisory_xact_lock(h) FROM (
-			SELECT DISTINCT hashtextextended(k, 0) AS h FROM jsonb_array_elements_text(?::jsonb) AS t(k) ORDER BY h
+		SELECT pg_advisory_xact_lock(l) FROM (
+			SELECT l::bigint AS l FROM jsonb_array_elements_text(?::jsonb) WITH ORDINALITY AS t(l, i) ORDER BY i
 		) AS locks`, string(raw)).Error; err != nil {
 		return fmt.Errorf("lock effect keys: %w", err)
 	}
+	for _, s := range stripes {
+		m.stripes[s] = true
+	}
 	return nil
+}
+
+// SubjectEffectKeys are the keys of the effects of the rule actions that the subject is in.
+func (m *Machine) SubjectEffectKeys(actionIDs []uuid.UUID, subjectID uuid.UUID) ([]string, error) {
+	if len(actionIDs) == 0 {
+		return nil, nil
+	}
+	var current []struct {
+		RuleActionID   uuid.UUID
+		AgentID        uuid.UUID
+		EffectorAction string
+		TargetIdentity string
+	}
+	if err := m.tx.Raw(`
+		SELECT e.rule_action_id, e.agent_id, e.effector_action, e.target_identity FROM ccf_effect_subjects es
+		JOIN ccf_effects e ON e.id = es.effect_id
+		WHERE e.rule_action_id IN ? AND es.subject_id = ?`, actionIDs, subjectID).Scan(&current).Error; err != nil {
+		return nil, fmt.Errorf("load subject effects: %w", err)
+	}
+	keys := make([]string, 0, len(current))
+	for _, c := range current {
+		keys = append(keys, effectKey(c.RuleActionID, c.AgentID, c.EffectorAction, c.TargetIdentity))
+	}
+	return keys, nil
 }
 
 func (m *Machine) lockEffects(ids []uuid.UUID) ([]effectors.Effect, error) {

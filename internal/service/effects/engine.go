@@ -99,8 +99,17 @@ func (e *Engine) evaluateRules(ctx context.Context, source string, subjectID uui
 		if err != nil {
 			return err
 		}
+		evals := make([]*ruleEval, len(list))
 		for i := range list {
-			if err := ev.ruleSubjectIsolated(&list[i], list[i].Actions, subjectID, doc); err != nil {
+			if evals[i], err = ev.evaluate(&list[i], list[i].Actions, doc); err != nil {
+				return err
+			}
+		}
+		if err := ev.lockEffectKeys(evals, subjectID); err != nil {
+			return err
+		}
+		for _, re := range evals {
+			if err := ev.applyIsolated(re, subjectID, doc); err != nil {
 				return err
 			}
 		}
@@ -225,7 +234,14 @@ func (e *Engine) backfillSubject(ctx context.Context, ruleID uuid.UUID, actionID
 		if err != nil {
 			return err
 		}
-		if err := ev.ruleSubjectIsolated(rule, actions, subjectID, doc); err != nil {
+		re, err := ev.evaluate(rule, actions, doc)
+		if err != nil {
+			return err
+		}
+		if err := ev.lockEffectKeys([]*ruleEval{re}, subjectID); err != nil {
+			return err
+		}
+		if err := ev.applyIsolated(re, subjectID, doc); err != nil {
 			return err
 		}
 		return out.Persist(tx, ev.now)
@@ -415,18 +431,19 @@ func (ev *evaluator) registeredAction(a *effectors.RuleAction) (*effectors.Effec
 // ruleSavepoint is the savepoint each rule's evaluation of a subject runs in.
 const ruleSavepoint = "rule_subject"
 
-// ruleSubjectIsolated is ruleSubject in a savepoint. A data error in one rule's evaluation
-// of the subject (a value Postgres can't store, a constraint, a size limit: isDataError)
-// rolls back that rule's changes and drops the jobs it decided, and is recorded as the
-// rule's error for the subject, so the subject's other rules are still evaluated and the
-// evaluation commits. Any other error (a lock, the connection, a cancellation) fails the
-// evaluation as before.
-func (ev *evaluator) ruleSubjectIsolated(rule *effectors.Rule, actions []effectors.RuleAction, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
+// applyIsolated is apply in a savepoint. A data error in one rule's evaluation of the
+// subject (a value Postgres can't store, a constraint, a size limit: isDataError) rolls back
+// that rule's changes and drops the jobs it decided, and is recorded as the rule's error for
+// the subject, so the subject's other rules are still evaluated and the evaluation commits.
+// Any other error (a lock, the connection, a cancellation) fails the evaluation as before.
+// The effect key locks were taken before the savepoint, so a rollback keeps them.
+func (ev *evaluator) applyIsolated(re *ruleEval, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
+	rule := re.rule
 	if err := ev.tx.SavePoint(ruleSavepoint).Error; err != nil {
 		return fmt.Errorf("savepoint: %w", err)
 	}
 	mark := ev.m.out.mark()
-	err := ev.ruleSubject(rule, actions, subjectID, doc)
+	err := ev.apply(re, subjectID, doc)
 	if err != nil {
 		if !isDataError(err) {
 			return err
@@ -488,54 +505,101 @@ type actionFailure struct {
 func (f *actionFailure) Error() string { return f.err.Error() }
 func (f *actionFailure) Unwrap() error { return f.err }
 
-// ruleSubject evaluates one rule (restricted to actions) against one subject (doc nil: the
-// subject is gone) and reconciles each action's effects.
-func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleAction, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
-	var plans []rules.ActionPlan
+// ruleEval is one rule's evaluation of a subject before anything is written: each action's
+// plan and its target's compile error, and the result.
+type ruleEval struct {
+	rule        *effectors.Rule
+	plans       []rules.ActionPlan
+	compileErrs []error // by plan
+	res         rules.SubjectResult
+	// evaluated: the when compiled and the subject exists, so res is its result.
+	evaluated    bool
+	nowDependent bool
+}
+
+// evaluate evaluates one rule (restricted to actions) against one subject (doc nil: the
+// subject is gone), writing nothing.
+func (ev *evaluator) evaluate(rule *effectors.Rule, actions []effectors.RuleAction, doc *rules.EvidenceSubject) (*ruleEval, error) {
+	re := &ruleEval{rule: rule, compileErrs: make([]error, len(actions))}
 	for i := range actions {
 		a := &actions[i]
 		plan := rules.ActionPlan{Action: *a}
 		if a.TargetExpr != nil {
 			// A target that no longer compiles resolves nothing (plan.Target stays nil).
-			compiled, err := ev.e.env.Compile(rules.ExprTarget, *a.TargetExpr)
-			if err != nil {
-				if err := rules.RecordError(ev.tx, rule.ID, &a.ID, subjectID, *a.TargetExpr, err, ev.now); err != nil {
-					return err
-				}
-			}
-			plan.Target = compiled
+			plan.Target, re.compileErrs[i] = ev.e.env.Compile(rules.ExprTarget, *a.TargetExpr)
 		}
 		// When the agent doesn't register the action (any more), identities are only
 		// checked against the grammar: the action is degraded, and its effects stay put
 		// rather than clearing because of a registration change.
 		registered, err := ev.registeredAction(a)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		plan.Registered = registered
-		plans = append(plans, plan)
+		re.plans = append(re.plans, plan)
 	}
+	if doc == nil {
+		return re, nil
+	}
+	when, err := ev.e.env.Compile(rules.ExprWhen, rule.WhenExpr)
+	if err != nil {
+		re.res.WhenErr = err
+		return re, nil
+	}
+	re.res = rules.EvaluateSubject(when, re.plans, doc, ev.now)
+	re.evaluated = true
+	// An error counts as no match, but a `when` that reads now may stop erroring as time
+	// passes (`now > subject.end + duration("24h") || subject.labels["x"] == "y"` without
+	// the label), so it's watched like any other now-dependent non-match. DependsOnNow is
+	// false for a `when` that doesn't read now.
+	re.nowDependent = when.DependsOnNow(doc)
+	return re, nil
+}
 
-	var res rules.SubjectResult
-	watch := false
-	if doc != nil {
-		when, err := ev.e.env.Compile(rules.ExprWhen, rule.WhenExpr)
-		if err != nil {
-			res.WhenErr = err
-		} else {
-			res = rules.EvaluateSubject(when, plans, doc, ev.now)
-			// An error counts as no match, but a `when` that reads now may stop erroring as
-			// time passes (`now > subject.end + duration("24h") || subject.labels["x"] == "y"`
-			// without the label), so it's watched like any other now-dependent non-match.
-			// DependsOnNow is false for a `when` that doesn't read now.
-			nowDependent := when.DependsOnNow(doc)
-			if res.Matched {
-				if err := ev.saveMatch(rule, subjectID, doc, nowDependent); err != nil {
-					return err
+// lockEffectKeys locks the keys of every effect the evaluations can touch, before any is
+// applied (Machine.LockEffectKeys): the effects the subject is in now and the targets'.
+func (ev *evaluator) lockEffectKeys(evals []*ruleEval, subjectID uuid.UUID) error {
+	var actionIDs []uuid.UUID
+	var keys []string
+	for _, re := range evals {
+		for i, plan := range re.plans {
+			a := plan.Action
+			actionIDs = append(actionIDs, a.ID)
+			if re.res.Matched {
+				for _, t := range re.res.Actions[i].Targets {
+					keys = append(keys, effectKey(a.ID, a.AgentID, a.EffectorAction, t))
 				}
-			} else {
-				watch = nowDependent
 			}
+		}
+	}
+	current, err := ev.m.SubjectEffectKeys(actionIDs, subjectID)
+	if err != nil {
+		return err
+	}
+	return ev.m.LockEffectKeys(append(keys, current...))
+}
+
+// apply writes one rule's evaluation of a subject: the match or watch, the errors, and each
+// action's effects (ReconcileSubject, whose keys are locked already).
+func (ev *evaluator) apply(re *ruleEval, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
+	rule, res := re.rule, re.res
+	for i, err := range re.compileErrs {
+		if err == nil {
+			continue
+		}
+		a := re.plans[i].Action
+		if err := rules.RecordError(ev.tx, rule.ID, &a.ID, subjectID, *a.TargetExpr, err, ev.now); err != nil {
+			return err
+		}
+	}
+	watch := false
+	if re.evaluated {
+		if res.Matched {
+			if err := ev.saveMatch(rule, subjectID, doc, re.nowDependent); err != nil {
+				return err
+			}
+		} else {
+			watch = re.nowDependent
 		}
 	}
 	if err := ev.saveWatch(rule.ID, subjectID, watch); err != nil {
@@ -557,7 +621,7 @@ func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleA
 		return fmt.Errorf("delete match: %w", err)
 	}
 
-	for i, plan := range plans {
+	for i, plan := range re.plans {
 		var targets []string
 		if res.Matched {
 			ar := res.Actions[i]

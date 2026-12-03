@@ -228,6 +228,14 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   the subject lock, and only evaluate rules still enabled and not deleted. Disabling or
   deleting a rule updates its row, so it serializes with them: no evaluation re-activates
   effects of a rule after its disable or delete.
+- An evaluation then evaluates every rule (writing nothing), and locks the keys of every
+  effect it can touch (the subject's current effects and the targets') in one go, before
+  writing: each key hashes to one of 256 lock stripes (`pg_advisory_xact_lock`), taken in
+  ascending order. A transaction holds at most 256 of these locks however many effects it
+  touches (Postgres's lock table is shared and sized at startup), keys sharing a stripe only
+  serialize, and the single acquisition in one global order keeps reconciles of different
+  subjects that share an effect from deadlocking over its row. A target resolves to at most
+  1000 identities per subject; more is the target's error.
 - Each delivered transition: `generation + 1`, a history row, and an `effects.deliver` job.
 - Rule disabled: every non-inactive effect gets `disabled`; the rule isn't evaluated.
 - Rule action deleted or repointed: its effects get `removed` (on the old agent).

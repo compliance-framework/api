@@ -14,6 +14,11 @@ import (
 // be stored, so it's an invalid target like any other the action can't accept.
 const MaxIdentityLength = 1024
 
+// MaxTargetsPerAction bounds how many distinct identities one action's target resolves to
+// for one subject. One more is the target expression's error, as if it had failed: the
+// action has no target for the subject.
+const MaxTargetsPerAction = 1000
+
 // CheckTarget checks an identity against an effector action the way the agent will: the
 // `scheme:value` grammar, a scheme the action declares, the scheme's value format, and the
 // action's include/exclude target patterns. Every identity is also bounded by

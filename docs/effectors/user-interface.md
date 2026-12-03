@@ -506,7 +506,9 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
   effect, and if it fails on a subject that was matching, that subject stops matching.
 - **A failing target expression produces no target** for that subject, so no effect is
   created for it. The same goes for an identity the effector action can't accept, or one
-  longer than 1024 bytes (an effect's key can't hold more).
+  longer than 1024 bytes (an effect's key can't hold more). A target expression that
+  resolves to more than 1000 distinct identities for one subject fails the same way: the
+  action has no target for that subject, and the error says how many it resolved to.
 - **One rule's failure never stops another's.** When the database rejects what a rule's
   evaluation of a subject would store (a data error), only that rule's changes for the
   subject are undone and the failure is recorded on the rule (with its SQLSTATE; the API log
