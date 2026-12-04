@@ -186,7 +186,8 @@ func NewServiceWithDigest(
 	}
 
 	// Initialize evidence integration and set it on the executor
-	evidenceIntegration := workflow.NewEvidenceIntegration(db, logger, gracePeriodDays)
+	// Workflow evidence feeds the effector rule engine like ingested evidence (see below).
+	evidenceIntegration := workflow.NewEvidenceIntegration(db, logger, gracePeriodDays).WithDomainEvents(digestCfg.EffectorDomainEvents())
 	executor.SetEvidenceIntegration(evidenceIntegration)
 
 	// Set evidence integration on step execution service
@@ -358,8 +359,21 @@ func NewServiceWithDigest(
 	periodicJobs = append(periodicJobs, NewSSPScopeAutoFiltersPeriodicJob(sspScopeAutoFiltersSchedule(digestCfg), logger))
 	periodicJobs = append(periodicJobs, NewSSPTemplateDiscoveryPeriodicJob(sspTemplateDiscoverySchedule(digestCfg), logger))
 
+	// The effector rule engine (docs/effectors): its workers, queues and periodic jobs, only
+	// when effectors are on. Evidence writes then record domain events for it to dispatch.
+	var effectorRT *effectorRuntime
+	if effectorsEnabled(digestCfg) {
+		if effectorRT, err = newEffectorRuntime(workers, db, pgxPool, digestCfg, nil, logger); err != nil {
+			return nil, err
+		}
+		periodicJobs = append(periodicJobs, effectorRT.periodic...)
+	}
+
 	// Create River client with pgxv5 driver
 	riverConfig := buildRiverConfig(cfg, workers, periodicJobs, aiConfigFromConfig(digestCfg), evidenceBatchConfigFromConfig(digestCfg))
+	if effectorRT != nil {
+		addEffectorQueues(&riverConfig)
+	}
 
 	// Create the client
 	client, err := river.NewClient(riverpgxv5.New(pgxPool), &riverConfig)
@@ -369,6 +383,9 @@ func NewServiceWithDigest(
 
 	// Update proxy with actual client
 	clientProxy.client = client
+	if effectorRT != nil {
+		effectorRT.scheduler.client = client
+	}
 
 	service := &Service{
 		client:     client,
