@@ -3778,9 +3778,224 @@ const docTemplate = `{
                 ]
             }
         },
+        "/agent/effects": {
+            "get": {
+                "description": "One page of the calling agent's held effects (wire-interface.md \"What the agent holds\"), ordered by ID, with documents built now. Pass meta.next-cursor as cursor for the next page. Agent JWT only; 403 until the agent registered effector actions.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Effectors"
+                ],
+                "summary": "List the effects the agent holds",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only effects of this effector plugin's actions",
+                        "name": "plugin",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only effects in this state",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor from the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataListResponse-github_com_compliance-framework_api_sdk_types_Effect"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/agent/effects/{id}": {
+            "get": {
+                "description": "One effect at its current generation, as delivered. 404 when the agent doesn't own it. Agent JWT only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Effectors"
+                ],
+                "summary": "Get one of the agent's effects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-github_com_compliance-framework_api_sdk_types_Effect"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/agent/effects/{id}/status": {
+            "put": {
+                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist. A link without a rel or an https href is dropped and the stored message says how many were. Agent JWT only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Effectors"
+                ],
+                "summary": "Report an effect's applied status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Status report",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.EffectStatusReport"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/agent/heartbeat": {
             "post": {
-                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats.",
+                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3804,7 +4019,10 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "201": {
-                        "description": "Created"
+                        "description": "Created; a body only for agent heartbeats with an effector block",
+                        "schema": {
+                            "$ref": "#/definitions/types.HeartbeatResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
@@ -3911,6 +4129,88 @@ const docTemplate = `{
                     },
                     "415": {
                         "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/agent/instances/{instanceId}/effector": {
+            "put": {
+                "description": "An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. Agent JWT only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Effectors"
+                ],
+                "summary": "Register an instance's effector actions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent instance ID",
+                        "name": "instanceId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Registration",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.EffectorRegistration"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-types_EffectorRegistrationResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -36923,6 +37223,57 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_compliance-framework_api_sdk_types.Effect": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "$ref": "#/definitions/types.EffectAction"
+                },
+                "active-since": {
+                    "type": "string"
+                },
+                "applied": {
+                    "$ref": "#/definitions/types.EffectApplied"
+                },
+                "exceptions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectException"
+                    }
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "links": {
+                    "description": "e.g. {\"ui\": \"https://…\"}",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "repeat-count": {
+                    "type": "integer"
+                },
+                "rule": {
+                    "$ref": "#/definitions/types.EffectRule"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "target": {
+                    "$ref": "#/definitions/types.EffectTarget"
+                },
+                "transition": {
+                    "type": "string"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/types.EffectTrigger"
+                }
+            }
+        },
         "gorm.DeletedAt": {
             "type": "object",
             "properties": {
@@ -37771,6 +38122,19 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/evidence.StatusCount"
+                    }
+                },
+                "meta": {}
+            }
+        },
+        "handler.GenericDataListResponse-github_com_compliance-framework_api_sdk_types_Effect": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Items from the list response",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_compliance-framework_api_sdk_types.Effect"
                     }
                 },
                 "meta": {}
@@ -38872,6 +39236,19 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/digest.EvidenceSummary"
+                        }
+                    ]
+                }
+            }
+        },
+        "handler.GenericDataResponse-github_com_compliance-framework_api_sdk_types_Effect": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Wrapped response data",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_compliance-framework_api_sdk_types.Effect"
                         }
                     ]
                 }
@@ -40394,6 +40771,19 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.GenericDataResponse-types_EffectorRegistrationResult": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Wrapped response data",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EffectorRegistrationResult"
+                        }
+                    ]
+                }
+            }
+        },
         "handler.GroupsHandler": {
             "type": "object"
         },
@@ -40414,6 +40804,14 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "effector": {
+                    "description": "Effector is sent by agents running effector plugins: the registration revision and\nthe digest of the effects the agent holds. Honored only on agent-authenticated\nheartbeats.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EffectorHeartbeat"
+                        }
+                    ]
                 },
                 "uuid": {
                     "description": "UUID is the agent instance id.",
@@ -55053,6 +55451,446 @@ const docTemplate = `{
                 "Minute",
                 "Hour"
             ]
+        },
+        "types.DeliveryKey": {
+            "type": "object",
+            "properties": {
+                "alg": {
+                    "description": "Ed25519",
+                    "type": "string"
+                },
+                "kid": {
+                    "type": "string"
+                },
+                "public-key": {
+                    "description": "base64 raw public key",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "current | next",
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectAction": {
+            "type": "object",
+            "properties": {
+                "effect": {
+                    "type": "string"
+                },
+                "effector-action": {
+                    "type": "string"
+                },
+                "max-repeats": {
+                    "description": "MaxRepeats is the rule action's max_repeats: how many ` + "`" + `repeated` + "`" + ` transitions an\nactivation gets before ` + "`" + `finished` + "`" + `. 0 (omitted) means unlimited, or no repeat.",
+                    "type": "integer"
+                },
+                "params": {
+                    "description": "Params are the rule action's parameters: only what the rule set ({} when none). The\nagent merges them with the schema's and the operator's defaults and applies the locks.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "rule-action-id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectApplied": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectLink"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "refs": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectChanges": {
+            "type": "object",
+            "properties": {
+                "entered": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "left": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.EffectEvent": {
+            "type": "object",
+            "properties": {
+                "document": {
+                    "type": "object"
+                },
+                "occurred-at": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectException": {
+            "type": "object",
+            "properties": {
+                "expires": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "poam-id": {
+                    "type": "string"
+                },
+                "ref": {
+                    "type": "string"
+                },
+                "risk-id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectLink": {
+            "type": "object",
+            "properties": {
+                "href": {
+                    "type": "string"
+                },
+                "rel": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectRule": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "state | event",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectStatusReport": {
+            "type": "object",
+            "properties": {
+                "generation": {
+                    "type": "integer"
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectLink"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "observed-at": {
+                    "type": "string"
+                },
+                "refs": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectSubject": {
+            "type": "object",
+            "properties": {
+                "document": {
+                    "type": "object"
+                },
+                "entered-at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "matched-since": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectTarget": {
+            "type": "object",
+            "properties": {
+                "identity": {
+                    "type": "string"
+                },
+                "scheme": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectTrigger": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "$ref": "#/definitions/types.EffectChanges"
+                },
+                "event": {
+                    "$ref": "#/definitions/types.EffectEvent"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "subjects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectSubject"
+                    }
+                }
+            }
+        },
+        "types.EffectorAction": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "effect": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "observations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorObservationType"
+                    }
+                },
+                "on-clear": {
+                    "type": "string"
+                },
+                "params": {
+                    "description": "Params is the action's parameter schema and the operator's defaults and locks\n(docs/effectors/action-parameters.md). Nil: the action takes no parameters.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EffectorActionParams"
+                        }
+                    ]
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "publish-targets": {
+                    "type": "boolean"
+                },
+                "rule-kinds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "supports-exceptions": {
+                    "type": "boolean"
+                },
+                "target-schemes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorTargetScheme"
+                    }
+                },
+                "targets": {
+                    "$ref": "#/definitions/types.EffectorActionTargets"
+                }
+            }
+        },
+        "types.EffectorActionParams": {
+            "type": "object",
+            "properties": {
+                "defaults": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "locked": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "schema": {
+                    "type": "object"
+                }
+            }
+        },
+        "types.EffectorActionTargets": {
+            "type": "object",
+            "properties": {
+                "exclude": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "include": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.EffectorHeartbeat": {
+            "type": "object",
+            "properties": {
+                "held_digest": {
+                    "description": "sha256 over the sorted (effect ID, generation) pairs held",
+                    "type": "string"
+                },
+                "registration_revision": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.EffectorHeartbeatResponse": {
+            "type": "object",
+            "properties": {
+                "deliveryKeys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.DeliveryKey"
+                    }
+                },
+                "resync": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.EffectorObservationType": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectorPlugin": {
+            "type": "object",
+            "properties": {
+                "digest": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectorRegistration": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorAction"
+                    }
+                },
+                "base-url": {
+                    "description": "the agent's effector.public_url",
+                    "type": "string"
+                },
+                "plugins": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorPlugin"
+                    }
+                },
+                "version": {
+                    "description": "agent version",
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectorRegistrationResult": {
+            "type": "object",
+            "properties": {
+                "delivery-keys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.DeliveryKey"
+                    }
+                },
+                "revision": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.EffectorTargetScheme": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "example": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "value-pattern": {
+                    "description": "RE2, anchored",
+                    "type": "string"
+                }
+            }
+        },
+        "types.HeartbeatResponse": {
+            "type": "object",
+            "properties": {
+                "effector": {
+                    "$ref": "#/definitions/types.EffectorHeartbeatResponse"
+                }
+            }
         },
         "workflow.EvidenceSubmission": {
             "type": "object",

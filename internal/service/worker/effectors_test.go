@@ -74,3 +74,14 @@ func TestEngineJobParams(t *testing.T) {
 	require.NoError(t, err, "a backfill of the whole rule has no payload")
 	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
 }
+
+// The API gets nil effector jobs, not a nil scheduler in an interface, when the rule engine
+// doesn't run: its handlers check for nil.
+func TestEffectorJobsAccessor(t *testing.T) {
+	var disabled *Service
+	assert.True(t, disabled.EffectorJobs() == nil)
+	assert.True(t, (&Service{}).EffectorJobs() == nil)
+	scheduler := &riverEffectScheduler{}
+	jobs := (&Service{effectorRT: &effectorRuntime{scheduler: scheduler}}).EffectorJobs()
+	assert.Same(t, scheduler, jobs)
+}

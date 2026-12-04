@@ -322,6 +322,40 @@ definitions:
       status:
         type: string
     type: object
+  github_com_compliance-framework_api_sdk_types.Effect:
+    properties:
+      action:
+        $ref: '#/definitions/types.EffectAction'
+      active-since:
+        type: string
+      applied:
+        $ref: '#/definitions/types.EffectApplied'
+      exceptions:
+        items:
+          $ref: '#/definitions/types.EffectException'
+        type: array
+      generation:
+        type: integer
+      id:
+        type: string
+      links:
+        additionalProperties:
+          type: string
+        description: 'e.g. {"ui": "https://…"}'
+        type: object
+      repeat-count:
+        type: integer
+      rule:
+        $ref: '#/definitions/types.EffectRule'
+      state:
+        type: string
+      target:
+        $ref: '#/definitions/types.EffectTarget'
+      transition:
+        type: string
+      trigger:
+        $ref: '#/definitions/types.EffectTrigger'
+    type: object
   gorm.DeletedAt:
     properties:
       time:
@@ -946,6 +980,15 @@ definitions:
         description: Items from the list response
         items:
           $ref: '#/definitions/evidence.StatusCount'
+        type: array
+      meta: {}
+    type: object
+  handler.GenericDataListResponse-github_com_compliance-framework_api_sdk_types_Effect:
+    properties:
+      data:
+        description: Items from the list response
+        items:
+          $ref: '#/definitions/github_com_compliance-framework_api_sdk_types.Effect'
         type: array
       meta: {}
     type: object
@@ -1702,6 +1745,13 @@ definitions:
       data:
         allOf:
         - $ref: '#/definitions/digest.EvidenceSummary'
+        description: Wrapped response data
+    type: object
+  handler.GenericDataResponse-github_com_compliance-framework_api_sdk_types_Effect:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/github_com_compliance-framework_api_sdk_types.Effect'
         description: Wrapped response data
     type: object
   handler.GenericDataResponse-handler_CreatedEvidenceResponse:
@@ -2522,6 +2572,13 @@ definitions:
         description: Wrapped response data
         type: string
     type: object
+  handler.GenericDataResponse-types_EffectorRegistrationResult:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/types.EffectorRegistrationResult'
+        description: Wrapped response data
+    type: object
   handler.GroupsHandler:
     type: object
   handler.HeartbeatCreateRequest:
@@ -2537,6 +2594,13 @@ definitions:
         type: integer
       created_at:
         type: string
+      effector:
+        allOf:
+        - $ref: '#/definitions/types.EffectorHeartbeat'
+        description: |-
+          Effector is sent by agents running effector plugins: the registration revision and
+          the digest of the effects the agent holds. Honored only on agent-authenticated
+          heartbeats.
       uuid:
         description: UUID is the agent instance id.
         type: string
@@ -12453,6 +12517,301 @@ definitions:
     - Second
     - Minute
     - Hour
+  types.DeliveryKey:
+    properties:
+      alg:
+        description: Ed25519
+        type: string
+      kid:
+        type: string
+      public-key:
+        description: base64 raw public key
+        type: string
+      status:
+        description: current | next
+        type: string
+    type: object
+  types.EffectAction:
+    properties:
+      effect:
+        type: string
+      effector-action:
+        type: string
+      max-repeats:
+        description: |-
+          MaxRepeats is the rule action's max_repeats: how many `repeated` transitions an
+          activation gets before `finished`. 0 (omitted) means unlimited, or no repeat.
+        type: integer
+      params:
+        additionalProperties: {}
+        description: |-
+          Params are the rule action's parameters: only what the rule set ({} when none). The
+          agent merges them with the schema's and the operator's defaults and applies the locks.
+        type: object
+      rule-action-id:
+        type: string
+    type: object
+  types.EffectApplied:
+    properties:
+      at:
+        type: string
+      generation:
+        type: integer
+      links:
+        items:
+          $ref: '#/definitions/types.EffectLink'
+        type: array
+      message:
+        type: string
+      refs:
+        additionalProperties: {}
+        type: object
+      status:
+        type: string
+    type: object
+  types.EffectChanges:
+    properties:
+      entered:
+        items:
+          type: string
+        type: array
+      left:
+        items:
+          type: string
+        type: array
+    type: object
+  types.EffectEvent:
+    properties:
+      document:
+        type: object
+      occurred-at:
+        type: string
+      type:
+        type: string
+    type: object
+  types.EffectException:
+    properties:
+      expires:
+        type: string
+      kind:
+        type: string
+      poam-id:
+        type: string
+      ref:
+        type: string
+      risk-id:
+        type: string
+    type: object
+  types.EffectLink:
+    properties:
+      href:
+        type: string
+      rel:
+        type: string
+      title:
+        type: string
+    type: object
+  types.EffectRule:
+    properties:
+      id:
+        type: string
+      kind:
+        description: state | event
+        type: string
+      name:
+        type: string
+    type: object
+  types.EffectStatusReport:
+    properties:
+      generation:
+        type: integer
+      links:
+        items:
+          $ref: '#/definitions/types.EffectLink'
+        type: array
+      message:
+        type: string
+      observed-at:
+        type: string
+      refs:
+        additionalProperties: {}
+        type: object
+      status:
+        type: string
+    type: object
+  types.EffectSubject:
+    properties:
+      document:
+        type: object
+      entered-at:
+        type: string
+      id:
+        type: string
+      matched-since:
+        type: string
+      title:
+        type: string
+      url:
+        type: string
+    type: object
+  types.EffectTarget:
+    properties:
+      identity:
+        type: string
+      scheme:
+        type: string
+      value:
+        type: string
+    type: object
+  types.EffectTrigger:
+    properties:
+      changes:
+        $ref: '#/definitions/types.EffectChanges'
+      event:
+        $ref: '#/definitions/types.EffectEvent'
+      source:
+        type: string
+      subjects:
+        items:
+          $ref: '#/definitions/types.EffectSubject'
+        type: array
+    type: object
+  types.EffectorAction:
+    properties:
+      description:
+        type: string
+      effect:
+        type: string
+      name:
+        type: string
+      observations:
+        items:
+          $ref: '#/definitions/types.EffectorObservationType'
+        type: array
+      on-clear:
+        type: string
+      params:
+        allOf:
+        - $ref: '#/definitions/types.EffectorActionParams'
+        description: |-
+          Params is the action's parameter schema and the operator's defaults and locks
+          (docs/effectors/action-parameters.md). Nil: the action takes no parameters.
+      plugin:
+        type: string
+      publish-targets:
+        type: boolean
+      rule-kinds:
+        items:
+          type: string
+        type: array
+      supports-exceptions:
+        type: boolean
+      target-schemes:
+        items:
+          $ref: '#/definitions/types.EffectorTargetScheme'
+        type: array
+      targets:
+        $ref: '#/definitions/types.EffectorActionTargets'
+    type: object
+  types.EffectorActionParams:
+    properties:
+      defaults:
+        additionalProperties: {}
+        type: object
+      locked:
+        items:
+          type: string
+        type: array
+      schema:
+        type: object
+    type: object
+  types.EffectorActionTargets:
+    properties:
+      exclude:
+        items:
+          type: string
+        type: array
+      include:
+        items:
+          type: string
+        type: array
+    type: object
+  types.EffectorHeartbeat:
+    properties:
+      held_digest:
+        description: sha256 over the sorted (effect ID, generation) pairs held
+        type: string
+      registration_revision:
+        type: integer
+    type: object
+  types.EffectorHeartbeatResponse:
+    properties:
+      deliveryKeys:
+        items:
+          $ref: '#/definitions/types.DeliveryKey'
+        type: array
+      resync:
+        type: boolean
+    type: object
+  types.EffectorObservationType:
+    properties:
+      kind:
+        type: string
+      type:
+        type: string
+    type: object
+  types.EffectorPlugin:
+    properties:
+      digest:
+        type: string
+      name:
+        type: string
+      version:
+        type: string
+    type: object
+  types.EffectorRegistration:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/types.EffectorAction'
+        type: array
+      base-url:
+        description: the agent's effector.public_url
+        type: string
+      plugins:
+        items:
+          $ref: '#/definitions/types.EffectorPlugin'
+        type: array
+      version:
+        description: agent version
+        type: string
+    type: object
+  types.EffectorRegistrationResult:
+    properties:
+      delivery-keys:
+        items:
+          $ref: '#/definitions/types.DeliveryKey'
+        type: array
+      revision:
+        type: integer
+    type: object
+  types.EffectorTargetScheme:
+    properties:
+      description:
+        type: string
+      example:
+        type: string
+      name:
+        type: string
+      value-pattern:
+        description: RE2, anchored
+        type: string
+    type: object
+  types.HeartbeatResponse:
+    properties:
+      effector:
+        $ref: '#/definitions/types.EffectorHeartbeatResponse'
+    type: object
   workflow.EvidenceSubmission:
     properties:
       description:
@@ -15907,6 +16266,152 @@ paths:
       summary: Get this agent's configuration overlay
       tags:
       - Agents
+  /agent/effects:
+    get:
+      description: One page of the calling agent's held effects (wire-interface.md
+        "What the agent holds"), ordered by ID, with documents built now. Pass meta.next-cursor
+        as cursor for the next page. Agent JWT only; 403 until the agent registered
+        effector actions.
+      parameters:
+      - description: Only effects of this effector plugin's actions
+        in: query
+        name: plugin
+        type: string
+      - description: Only effects in this state
+        in: query
+        name: state
+        type: string
+      - description: Cursor from the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataListResponse-github_com_compliance-framework_api_sdk_types_Effect'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: List the effects the agent holds
+      tags:
+      - Effectors
+  /agent/effects/{id}:
+    get:
+      description: One effect at its current generation, as delivered. 404 when the
+        agent doesn't own it. Agent JWT only.
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-github_com_compliance-framework_api_sdk_types_Effect'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Get one of the agent's effects
+      tags:
+      - Effectors
+  /agent/effects/{id}/status:
+    put:
+      consumes:
+      - application/json
+      description: Status and message are replaced, refs merged key by key (null removes
+        a key), links replaced when present. 409 for a generation lower than one already
+        reported; 404 when the agent doesn't own the effect; 422 for an unknown status
+        or a generation that doesn't exist. A link without a rel or an https href
+        is dropped and the stored message says how many were. Agent JWT only.
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Status report
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.EffectStatusReport'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Report an effect's applied status
+      tags:
+      - Effectors
   /agent/heartbeat:
     post:
       consumes:
@@ -15916,7 +16421,9 @@ paths:
         (new agents, mode != off) it records config_revision/config_digest and registers
         the instance if needed. That registration is authorized by heartbeat:ingest,
         not agent:sync: removing sync from an agent''s role stops overlay fetches
-        and config reports, not instance registration by heartbeats.'
+        and config reports, not instance registration by heartbeats. An agent-authenticated
+        heartbeat with an effector block gets a body: {"effector": {"resync", "delivery_keys"}}
+        (snake_case); others get none.'
       parameters:
       - description: Heartbeat payload
         in: body
@@ -15928,7 +16435,10 @@ paths:
       - application/json
       responses:
         "201":
-          description: Created
+          description: Created; a body only for agent heartbeats with an effector
+            block
+          schema:
+            $ref: '#/definitions/types.HeartbeatResponse'
         "400":
           description: Bad Request
           schema:
@@ -16021,6 +16531,63 @@ paths:
       summary: Report this instance's effective configuration
       tags:
       - Agents
+  /agent/instances/{instanceId}/effector:
+    put:
+      consumes:
+      - application/json
+      description: 'An agent instance registers its effector actions and its base
+        URL. The actions are stored (and the agent instance upserted) even when the
+        base URL differs from the one the admin set, which answers 409. Idempotent:
+        the same body returns the same revision. The response carries the delivery
+        keys. Agent JWT only.'
+      parameters:
+      - description: Agent instance ID
+        in: path
+        name: instanceId
+        required: true
+        type: string
+      - description: Registration
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/types.EffectorRegistration'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-types_EffectorRegistrationResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Register an instance's effector actions
+      tags:
+      - Effectors
   /agent/risk-templates/batch:
     post:
       consumes:
