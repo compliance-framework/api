@@ -276,7 +276,11 @@ func (h *FilterHandler) PublicBadge(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
 	}
 	state, err := h.badgeStates.get(*filter.ID, filter.Filter.Data(), func() (badge.State, error) {
-		return h.badgeState(ctx.Request().Context(), &filter)
+		// The query is shared by every coalesced caller, so one client's disconnect must
+		// not cancel it for the others; bound it by the cache TTL instead.
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx.Request().Context()), badgeStateTTL)
+		defer cancel()
+		return h.badgeState(shared, &filter)
 	})
 	if err != nil {
 		h.sugar.Errorw("Failed to aggregate badge evidence", "filterID", filter.ID, "error", err)
