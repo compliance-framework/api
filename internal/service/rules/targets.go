@@ -51,3 +51,8 @@ func CheckTarget(identity string, action *effectors.EffectorAction) (targets.Ide
 	}
 	return id, nil
 }
+
+// SupportsKind reports whether an effector action registered a rule kind.
+func SupportsKind(action *effectors.EffectorAction, kind string) bool {
+	return slices.Contains([]string(action.RuleKinds), kind)
+}

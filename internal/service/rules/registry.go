@@ -2,13 +2,54 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+// ErrAgentNotFound and ErrAgentAmbiguous are agent resolution failures.
+var (
+	ErrAgentNotFound  = errors.New("agent not found")
+	ErrAgentAmbiguous = errors.New("agent name is ambiguous")
+)
+
+// ResolveAgent resolves a rule action's agent reference: an agent ID, or a name exactly one
+// active agent has.
+func ResolveAgent(ctx context.Context, db *gorm.DB, ref string) (*relational.Agent, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, ErrAgentNotFound
+	}
+	db = db.WithContext(ctx)
+	if id, err := uuid.Parse(ref); err == nil {
+		var agent relational.Agent
+		if err := db.First(&agent, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, fmt.Errorf("%w: no agent with ID %s", ErrAgentNotFound, ref)
+			}
+			return nil, err
+		}
+		return &agent, nil
+	}
+	var agents []relational.Agent
+	if err := db.Where("name = ? AND is_active", ref).Limit(2).Find(&agents).Error; err != nil {
+		return nil, err
+	}
+	switch len(agents) {
+	case 0:
+		return nil, fmt.Errorf("%w: no active agent named %q", ErrAgentNotFound, ref)
+	case 1:
+		return &agents[0], nil
+	default:
+		return nil, fmt.Errorf("%w: several active agents are named %q; use the agent's ID", ErrAgentAmbiguous, ref)
+	}
+}
 
 // RegisteredAction is an effector action as an agent registered it, and whether a fresh
 // instance of the agent registered it.

@@ -5,6 +5,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -29,6 +30,18 @@ func RecordError(tx *gorm.DB, ruleID uuid.UUID, actionID *uuid.UUID, subjectID u
 		return fmt.Errorf("record rule error: %w", err)
 	}
 	return nil
+}
+
+// ClearErrors deletes a rule's recorded errors for its `when` (actionID nil) or for one
+// action, after that expression changed.
+func ClearErrors(tx *gorm.DB, ruleID uuid.UUID, actionID *uuid.UUID) error {
+	q := tx.Where("rule_id = ?", ruleID)
+	if actionID == nil {
+		q = q.Where("rule_action_id IS NULL")
+	} else {
+		q = q.Where("rule_action_id = ?", *actionID)
+	}
+	return q.Delete(&effectors.RuleError{}).Error
 }
 
 // truncateUTF8 cuts s to at most n bytes without splitting a UTF-8 sequence (Postgres rejects
