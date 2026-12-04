@@ -1,0 +1,281 @@
+package rules
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func testEnv(t *testing.T) *Env {
+	t.Helper()
+	env, err := NewEvidenceEnv(0)
+	require.NoError(t, err)
+	return env
+}
+
+func sampleSubject() *EvidenceSubject {
+	end := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	return &EvidenceSubject{
+		ID: "4d1a", Title: "Branch protection", Status: "not-satisfied",
+		Labels: map[string]string{"team": "payments", "owner": "U123", "organization": "acme", "repository": "repo-1"},
+		Start:  end.Add(-time.Minute), End: end,
+		Subjects: []EvidenceSubjectRef{{
+			ID: "s1", Type: "component", Title: "repo-1",
+			Props: []EvidenceProp{{Name: "kind", Value: "repo"}},
+			Links: []EvidenceLink{{Href: "https://github.com/acme/repo-1"}},
+		}},
+		Components: []EvidenceComponent{
+			{ID: "c1", Title: "repo-1", Labels: map[string]string{"repository": "repo-1"}},
+			{ID: "c2", Title: "tool", Labels: map[string]string{}},
+		},
+	}
+}
+
+func TestCompileWhenEvaluates(t *testing.T) {
+	env := testEnv(t)
+	cases := []struct {
+		expr string
+		want bool
+	}{
+		{`subject.status == "not-satisfied"`, true},
+		{`subject.labels["team"] == "payments" && subject.status == "not-satisfied"`, true},
+		{`"team" in subject.labels && subject.labels["team"] == "core"`, false},
+		{`has(subject.expires) && subject.expires < now`, false},
+		{`subject.end < now`, true},
+		{`subject.components.exists(c, "repository" in c.labels)`, true},
+		{`subject.subjects.exists(s, s.links.exists(l, l.href.startsWith("https://github.com/")))`, true},
+		{`subject.title.lowerAscii().contains("branch")`, true},
+		{`math.greatest(1, 2) == 2`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.expr, func(t *testing.T) {
+			c, err := env.Compile(ExprWhen, tc.expr)
+			require.NoError(t, err)
+			got, err := c.EvalBool(Activation{Subject: sampleSubject(), Now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestCompileRejects(t *testing.T) {
+	env := testEnv(t)
+	cases := []struct {
+		kind, expr, wantMsg string
+	}{
+		{ExprWhen, `subject.staus == "x"`, "undefined field 'staus'"},
+		{ExprWhen, `subject.title`, "expected bool"},
+		{ExprWhen, ``, "empty"},
+		{ExprWhen, `subject.status ==`, "Syntax error"},
+		{ExprTarget, `subject.labels`, "expected string or list(string)"},
+		{ExprTarget, `size(subject.subjects)`, "expected string or list(string)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.expr, func(t *testing.T) {
+			_, err := env.Compile(tc.kind, tc.expr)
+			var ce *CompileError
+			require.ErrorAs(t, err, &ce)
+			assert.Contains(t, ce.Error(), tc.wantMsg)
+		})
+	}
+}
+
+func TestCompileErrorHasPosition(t *testing.T) {
+	_, err := testEnv(t).Compile(ExprWhen, "subject.status == \"x\" &&\n  subject.staus == \"y\"")
+	var ce *CompileError
+	require.ErrorAs(t, err, &ce)
+	require.NotEmpty(t, ce.Issues)
+	assert.Equal(t, 2, ce.Issues[0].Line)
+	assert.Positive(t, ce.Issues[0].Column)
+	assert.True(t, strings.HasPrefix(ce.Error(), "line 2, col "))
+}
+
+func TestCompileCostLimit(t *testing.T) {
+	env, err := NewEvidenceEnv(50)
+	require.NoError(t, err)
+	_, err = env.Compile(ExprWhen, `subject.subjects.exists(s, s.props.exists(p, p.value.contains("x")))`)
+	var ce *CompileError
+	require.ErrorAs(t, err, &ce)
+	assert.Contains(t, ce.Error(), "exceeds the limit 50")
+
+	c, err := testEnv(t).Compile(ExprWhen, `subject.status == "x"`)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, c.Cost.Max, uint64(100))
+}
+
+func TestCompileTargets(t *testing.T) {
+	env := testEnv(t)
+	single, err := env.Compile(ExprTarget, `"github-repo:github.com/" + subject.labels["organization"] + "/" + subject.labels["repository"]`)
+	require.NoError(t, err)
+	got, err := single.EvalTargets(Activation{Subject: sampleSubject()})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"github-repo:github.com/acme/repo-1"}, got)
+
+	list, err := env.Compile(ExprTarget, `subject.components.filter(c, "repository" in c.labels).map(c, "github-repo:github.com/acme/" + c.labels["repository"])`)
+	require.NoError(t, err)
+	got, err = list.EvalTargets(Activation{Subject: sampleSubject()})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"github-repo:github.com/acme/repo-1"}, got)
+	assert.Empty(t, list.Warnings, "the lookup is guarded inside the filter")
+}
+
+func TestEvalErrorOnMissingKey(t *testing.T) {
+	c, err := testEnv(t).Compile(ExprTarget, `"slack-user:" + subject.labels["missing"]`)
+	require.NoError(t, err)
+	_, err = c.EvalTargets(Activation{Subject: sampleSubject()})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no such key")
+}
+
+func TestUnguardedMapLookupWarnings(t *testing.T) {
+	env := testEnv(t)
+	c, err := env.Compile(ExprWhen, `subject.labels["team"] == "payments"`)
+	require.NoError(t, err)
+	require.Len(t, c.Warnings, 1)
+	assert.Contains(t, c.Warnings[0].Message, `subject.labels["team"]`)
+	assert.Contains(t, c.Warnings[0].Message, `"team" in subject.labels`)
+	assert.Equal(t, 1, c.Warnings[0].Line)
+
+	guarded, err := env.Compile(ExprWhen, `"team" in subject.labels && subject.labels["team"] == "payments"`)
+	require.NoError(t, err)
+	assert.Empty(t, guarded.Warnings)
+
+	// The dotted form reads the key too, and fails the same way at runtime.
+	dotted, err := env.Compile(ExprTarget, `"slack-handle:" + subject.labels.owner`)
+	require.NoError(t, err)
+	require.Len(t, dotted.Warnings, 1)
+	assert.Contains(t, dotted.Warnings[0].Message, `subject.labels.owner`)
+	assert.Contains(t, dotted.Warnings[0].Message, `"owner" in subject.labels`)
+	assert.Equal(t, 1, dotted.Warnings[0].Line)
+	_, err = dotted.EvalTargets(Activation{Subject: &EvidenceSubject{Labels: map[string]string{"team": "payments"}}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no such key")
+
+	for _, expr := range []string{
+		`has(subject.labels.owner) && subject.labels.owner == "payments"`,
+		`"owner" in subject.labels && subject.labels.owner == "payments"`,
+		`has(subject.labels.owner) && subject.labels["owner"] == "payments"`,
+		`has(subject.labels.owner)`,
+	} {
+		c, err := env.Compile(ExprWhen, expr)
+		require.NoError(t, err, expr)
+		assert.Empty(t, c.Warnings, "%s: has() and in are guards, not lookups", expr)
+	}
+}
+
+func TestUsesNow(t *testing.T) {
+	env := testEnv(t)
+	c, err := env.Compile(ExprWhen, `has(subject.expires) && subject.expires < now`)
+	require.NoError(t, err)
+	assert.True(t, c.UsesNow)
+	c, err = env.Compile(ExprWhen, `subject.status == "x"`)
+	require.NoError(t, err)
+	assert.False(t, c.UsesNow)
+}
+
+func TestDependsOnNow(t *testing.T) {
+	env := testEnv(t)
+	subject := sampleSubject() // not-satisfied
+	cases := []struct {
+		expr string
+		want bool
+	}{
+		{`subject.status == "not-satisfied"`, false},                                       // no now
+		{`subject.status == "not-satisfied" && now - subject.end > duration("1h")`, true},  // undetermined
+		{`subject.status == "satisfied" && now - subject.end > duration("1h")`, false},     // false whatever now is
+		{`subject.status == "not-satisfied" || now - subject.end > duration("1h")`, false}, // true whatever now is
+	}
+	for _, tc := range cases {
+		c, err := env.Compile(ExprWhen, tc.expr)
+		require.NoError(t, err, tc.expr)
+		assert.Equal(t, tc.want, c.DependsOnNow(subject), tc.expr)
+	}
+}
+
+func TestHasExpires(t *testing.T) {
+	c, err := testEnv(t).Compile(ExprWhen, `has(subject.expires)`)
+	require.NoError(t, err)
+	subject := sampleSubject()
+	got, err := c.EvalBool(Activation{Subject: subject})
+	require.NoError(t, err)
+	assert.False(t, got)
+	subject.Expires = time.Now()
+	got, err = c.EvalBool(Activation{Subject: subject})
+	require.NoError(t, err)
+	assert.True(t, got)
+}
+
+func TestCompileCaches(t *testing.T) {
+	env := testEnv(t)
+	a, err := env.Compile(ExprWhen, `true`)
+	require.NoError(t, err)
+	b, err := env.Compile(ExprWhen, `true`)
+	require.NoError(t, err)
+	assert.Same(t, a, b)
+}
+
+func TestSubjectDocumentJSON(t *testing.T) {
+	raw, err := sampleSubject().Document()
+	require.NoError(t, err)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	assert.Equal(t, "not-satisfied", doc["status"])
+	assert.NotContains(t, doc, "expires", "an unset expiry is omitted")
+	subjects := doc["subjects"].([]any)
+	prop := subjects[0].(map[string]any)["props"].([]any)[0].(map[string]any)
+	assert.NotContains(t, prop, "ns")
+}
+
+func TestSourcesDescribeEveryField(t *testing.T) {
+	src, ok := SourceByName("evidence")
+	require.True(t, ok)
+	assert.Equal(t, []string{"state"}, src.Kinds)
+	assert.Equal(t, "Subject", src.Subject)
+	byName := map[string]TypeDecl{}
+	for _, decl := range src.Types {
+		byName[decl.Name] = decl
+		assert.NotEmpty(t, decl.Description, decl.Name)
+		for _, f := range decl.Fields {
+			assert.NotEmpty(t, f.Description, decl.Name+"."+f.Name)
+		}
+	}
+	subject := byName["Subject"]
+	types := map[string]string{}
+	optional := map[string]bool{}
+	for _, f := range subject.Fields {
+		types[f.Name] = f.Type
+		optional[f.Name] = f.Optional
+	}
+	assert.Equal(t, "map(string, string)", types["labels"])
+	assert.Equal(t, "timestamp", types["end"])
+	assert.Equal(t, "list(SubjectRef)", types["subjects"])
+	assert.Equal(t, "list(Component)", types["components"])
+	assert.True(t, optional["expires"])
+	_, ok = SourceByName("risk")
+	assert.False(t, ok)
+}
+
+func TestCompileUnknownKindAndCacheBound(t *testing.T) {
+	env := testEnv(t)
+	_, err := env.Compile("other", `true`)
+	require.Error(t, err)
+	var ce *CompileError
+	assert.False(t, errors.As(err, &ce), "an unknown kind is a programming error, not a rejected expression")
+
+	first, err := env.Compile(ExprWhen, `1 == 0`)
+	require.NoError(t, err)
+	for i := range maxCachedPrograms {
+		_, err := env.Compile(ExprWhen, fmt.Sprintf("%d == %d", i, i))
+		require.NoError(t, err)
+	}
+	assert.LessOrEqual(t, len(env.cache), maxCachedPrograms)
+	again, err := env.Compile(ExprWhen, `1 == 0`)
+	require.NoError(t, err)
+	assert.NotSame(t, first, again, "a full cache starts over")
+}
