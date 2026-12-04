@@ -97,9 +97,10 @@ type effectResponse struct {
 	// Applied is what the agent last reported.
 	Applied *effectAppliedResponse `json:"applied,omitempty"`
 	// DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or
-	// the agent refused it (400, 413, 422, 431; the reason quotes its answer). The agent
-	// applies it when it next fetches its effects (at its next start), or when a person
-	// re-sends it.
+	// the agent answered without taking it and a retry wouldn't change that (401, 421
+	// wrong-recipient, 400, 413, 422, 431, 410, or any other answer but 2xx, 409, 403, 429
+	// and 5xx; the reason quotes its answer). The agent applies it when it next fetches its
+	// effects (at its next start), or when a person re-sends it.
 	DeliveryFailed *effectDeliveryFailedResponse `json:"delivery-failed,omitempty"`
 	Held           bool                          `json:"held"`
 	Subjects       []effectSubjectResponse       `json:"subjects"`
@@ -351,7 +352,7 @@ func (h *EffectsHandler) Deliveries(ctx *echo.Context) error {
 // Redeliver godoc
 //
 //	@Summary		Redeliver an effect
-//	@Description	Re-sends an effect. When its latest generation is undelivered (delivery-failed shows that generation: retries ran out or the agent refused it), that same generation is delivered again, in any state, with no new generation: this is how a lost cleared reaches the agent. Otherwise an active or finished effect is applied again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied; any other effect is a 409.
+//	@Description	Re-sends an effect. When its latest generation is undelivered (delivery-failed shows that generation: retries ran out, or the agent answered without taking it), that same generation is delivered again, in any state, with no new generation: this is how a lost cleared reaches the agent. Otherwise an active or finished effect is applied again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied; any other effect is a 409.
 //	@Tags			Rules
 //	@Produce		json
 //	@Param			id	path		string	true	"Effect ID"
