@@ -1,0 +1,5 @@
+lisa-design:
+- D5: the recipient is the envelope's existing `agent-id` field (kebab-case, as effector.verify already sends it), set on effect.apply and effect.clear in effects.Webhook, so it is inside the signed bytes. No new SDK field: agents at #180 already decode it, so the change is additive (protocol version 1).
+- The user-facing GET /api/effects/{id} embeds the same webhook as `document`, so it now shows `agent-id` too; harmless (the effect view already names its agent).
+- 421 Misdirected Request with error code `wrong-recipient` is the answer the API expects from an agent that refuses a delivery for another agent. It is a permanent refusal (recorded as undelivered, not retried) and, like 400/413/422/431, does not flip the agent to failing (Decision to confirm). A wrong-recipient answer means the admin-set URL reaches another agent; verification with the same agent-id check would already keep such an agent pending-verify.
+- The agent should require `agent-id` (no released API omits it: all before rc1) and also check it on effector.verify; that is the separate agent PR.
