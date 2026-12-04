@@ -54,6 +54,10 @@ type Client struct {
 	AgentConfig *agentConfigClient
 
 	Artifact *artifactClient
+
+	// Effector registers effector actions, fetches held effects and reports their status.
+	// Every route requires agent credentials (Config.AgentAuth).
+	Effector *effectorClient
 }
 
 func NewClient(client *http.Client, config *Config) *Client {
@@ -76,6 +80,7 @@ func NewClient(client *http.Client, config *Config) *Client {
 	c.Playback = &playbackClient{client: c}
 	c.AgentConfig = &agentConfigClient{client: c}
 	c.Artifact = &artifactClient{client: c}
+	c.Effector = &effectorClient{client: c}
 
 	return c
 }

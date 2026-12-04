@@ -260,6 +260,9 @@ type Heartbeat struct {
 	// mode off) stays distinguishable server-side.
 	ConfigRevision *int64 `json:"config_revision,omitempty"`
 	ConfigDigest   string `json:"config_digest,omitempty"` // Digest(effective); required when mode != off (R11)
+	// Effector is sent by agents with effector plugins enabled; honored only on
+	// agent-authenticated heartbeats. Use Client.Heartbeat.Send to read the response.
+	Effector *EffectorHeartbeat `json:"effector,omitempty"`
 }
 
 // PolicyArtifacts are the digests of the artifacts a policy evaluation used, as returned by
