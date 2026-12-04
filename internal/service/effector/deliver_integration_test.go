@@ -206,6 +206,43 @@ func (s *DelivererSuite) TestResponses() {
 	}
 }
 
+// An answer the agent will give again on a retry (a body or headers it can't take) is
+// recorded like a give-up, for people to see and re-send: undelivered, with the agent's
+// answer. It isn't retried, and the agent, which answered, stays ready.
+func (s *DelivererSuite) TestPermanentRefusalsAreRecorded() {
+	effect, agentID := s.seed(effectors.AgentEffectorReady)
+	d := s.deliverer()
+	for _, tc := range []struct {
+		status int
+		body   string
+		reason string
+	}{
+		{http.StatusBadRequest, `{"error":"malformed-body","message":"missing effect"}`, "(400, not retried): malformed-body: missing effect"},
+		{http.StatusRequestEntityTooLarge, `{"error":"too-large","message":"body exceeds 10 MiB"}`, "(413, not retried): too-large: body exceeds 10 MiB"},
+		{http.StatusUnprocessableEntity, `{"error":"unknown-event","message":"unknown event type effect.apply"}`, "(422, not retried): unknown-event"},
+		{http.StatusRequestHeaderFieldsTooLarge, "", "(431, not retried): Request Header Fields Too Large"},
+	} {
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
+			Updates(map[string]any{"undelivered_generation": nil, "undelivered_at": nil, "undelivered_reason": nil}).Error)
+		s.mu.Lock()
+		s.status, s.body = tc.status, tc.body
+		s.mu.Unlock()
+		s.Equal(Done, d.Deliver(context.Background(), effect.ID, 1, 1, time.Now(), false).Next, "%d isn't retried", tc.status)
+
+		var e effectors.Effect
+		s.Require().NoError(s.DB.First(&e, "id = ?", effect.ID).Error)
+		s.Require().NotNil(e.UndeliveredGeneration, "%d", tc.status)
+		s.Equal(int64(1), *e.UndeliveredGeneration)
+		s.NotNil(e.UndeliveredAt)
+		s.Require().NotNil(e.UndeliveredReason)
+		s.Contains(*e.UndeliveredReason, tc.reason)
+		s.Nil(e.AppliedGeneration, "a refusal isn't a report")
+		var ae effectors.AgentEffector
+		s.Require().NoError(s.DB.First(&ae, "agent_id = ?", agentID).Error)
+		s.Equal(effectors.AgentEffectorReady, ae.Status, "%d doesn't make the agent failing", tc.status)
+	}
+}
+
 func (s *DelivererSuite) TestTimeoutRetries() {
 	effect, agentID := s.seed(effectors.AgentEffectorReady)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

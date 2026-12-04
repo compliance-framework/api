@@ -96,8 +96,10 @@ type effectResponse struct {
 	LastRepeatAt *time.Time `json:"last-repeat-at,omitempty"`
 	// Applied is what the agent last reported.
 	Applied *effectAppliedResponse `json:"applied,omitempty"`
-	// DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it
-	// when it next fetches its effects (at its next start), or when a person re-sends it.
+	// DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or
+	// the agent refused it (400, 413, 422, 431; the reason quotes its answer). The agent
+	// applies it when it next fetches its effects (at its next start), or when a person
+	// re-sends it.
 	DeliveryFailed *effectDeliveryFailedResponse `json:"delivery-failed,omitempty"`
 	Held           bool                          `json:"held"`
 	Subjects       []effectSubjectResponse       `json:"subjects"`
