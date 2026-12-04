@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
@@ -27,14 +28,16 @@ import (
 // is set (409).
 var ErrBaseURLMismatch = errors.New("base URL mismatch")
 
-// Service stores agents' effector registrations and keeps their rule actions' status in
-// line with them.
+// Service is the API side of agents' effectors: their registrations (and the status of the
+// rule actions that use them), the effects they hold, their status reports and the
+// heartbeat's effector block.
 type Service struct {
 	db         *gorm.DB
 	signer     *Signer
 	jobs       Jobs
 	instances  *agentcfg.Service
 	staleAfter time.Duration
+	webBaseURL string
 	logger     *zap.SugaredLogger
 	now        func() time.Time
 }
@@ -51,6 +54,7 @@ func NewService(db *gorm.DB, cfg *config.Config, signer *Signer, jobs Jobs, inst
 		if cfg.Agents != nil && cfg.Agents.InstanceStaleAfter > 0 {
 			s.staleAfter = cfg.Agents.InstanceStaleAfter
 		}
+		s.webBaseURL = strings.TrimRight(cfg.WebBaseURL, "/")
 	}
 	return s
 }
