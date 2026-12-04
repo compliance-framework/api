@@ -1,0 +1,5 @@
+lisa-design:
+- E1: every answer that ends a delivery without delivering it records the generation (recordUndelivered, reason via refusalReason: bounded, NUL-free). 401 and 421 also set the agent failing (setAgentStatus ready->failing, the 401 path); a failing agent still gets deliveries and its next success turns it ready. There is no verify path for a failing agent (needsVerify only re-verifies pending-verify or a stale kid), so none is triggered.
+- E1: 410 is recorded too, a deliberate deviation from "keep 410 as is": the stated reason (RedeliverAction brings effects back on re-registration) doesn't hold. RecheckRuleActions (effector/service.go) only flips the rule action to ok; RedeliverAction is called only for params changes (effects/engine.go ActionChanged/ActionParamsChanged). Without the record a 410'd clear is lost. Decision to confirm.
+- E1: 403 stays a rule-action error (not an effect record): re-sending to the same target can't succeed.
+- E2: fields deleted, not deprecated; neither was in a release (agent pins v0.23.0-rc1, which has no effector SDK), so the commit isn't marked breaking.
