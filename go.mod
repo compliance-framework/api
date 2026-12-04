@@ -5,12 +5,12 @@ go 1.26.1
 toolchain go1.27.4
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.13.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.15.0
 	github.com/aws/aws-sdk-go-v2 v1.48.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.21
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.3
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.80.0
-	github.com/cedar-policy/cedar-go v1.9.3
+	github.com/cedar-policy/cedar-go v1.9.4
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/defenseunicorns/go-oscal v0.7.2
 	github.com/go-jose/go-jose/v4 v4.1.9
