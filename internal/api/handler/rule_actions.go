@@ -81,7 +81,7 @@ func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
 		return forbiddenSource(ctx, src)
 	}
 	fe := fieldErrors{}
-	v := h.validateAction(ctx.Request().Context(), "", req, rule.Kind, fe)
+	v := h.validateAction(ctx.Request().Context(), "", req, rule.Kind, h.ruleCondition(rule), fe)
 	if v == nil {
 		return unprocessable(ctx, fe)
 	}
@@ -175,7 +175,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 		return forbiddenSource(ctx, src)
 	}
 	fe := fieldErrors{}
-	v := h.validateAction(ctx.Request().Context(), "", req, rule.Kind, fe)
+	v := h.validateAction(ctx.Request().Context(), "", req, rule.Kind, h.ruleCondition(rule), fe)
 	if v == nil {
 		return unprocessable(ctx, fe)
 	}

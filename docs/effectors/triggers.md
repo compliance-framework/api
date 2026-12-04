@@ -93,6 +93,10 @@ as no match and are kept visible on the rule
    `bool`; target expressions must return `string` or `list(string)`.
 2. Estimate the cost. Over the limit → `422` with the estimate.
 3. `on` lists only event types the source declares.
+4. Warn (not reject) about map lookups with a literal key that nothing guards with `key in
+   map` or `has(map.key)`. A target expression runs only for subjects the rule's condition
+   holds for, so the guards `&&`-joined at the top of `when` (state rules) or `if` (event
+   rules) count for it; guards under `||`, `!` or a ternary don't.
 
 Errors come back with the expression, line and column.
 

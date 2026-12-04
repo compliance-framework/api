@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -98,8 +99,27 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 		return err
 	}
 	out := renderRule(*updated, h.agentNames(ctx.Request().Context(), []effectors.Rule{*updated}))
-	out.Warnings = trigger.warnings
+	out.Warnings = append(append([]string{}, trigger.warnings...), h.targetWarnings(updated, trigger.compiled)...)
 	return ctx.JSON(http.StatusOK, GenericDataResponse[ruleResponse]{Data: out})
+}
+
+// targetWarnings are the warnings of the rule's target expressions under its condition, so a
+// changed when that no longer guards a key its targets look up shows here.
+func (h *RulesHandler) targetWarnings(rule *effectors.Rule, condition *rules.Compiled) []string {
+	var out []string
+	for i, a := range rule.Actions {
+		if a.TargetExpr == nil {
+			continue
+		}
+		c, err := h.env.Compile(rules.ExprTarget, *a.TargetExpr)
+		if err != nil {
+			continue
+		}
+		for _, w := range c.WarningsGiven(condition) {
+			out = append(out, fmt.Sprintf("actions[%d].target.expr: %s", i, w))
+		}
+	}
+	return out
 }
 
 // Delete godoc
