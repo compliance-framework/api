@@ -18275,9 +18275,13 @@ paths:
       - Rules
   /effects/{id}/redeliver:
     post:
-      description: 'Applies an active or finished effect again: a new generation with
-        transition redelivered and the same content, so the agent doesn''t drop it
-        as already applied. 409 for a pending or inactive effect.'
+      description: 'Re-sends an effect. When its latest generation is undelivered
+        (delivery-failed shows that generation: retries ran out or the agent refused
+        it), that same generation is delivered again, in any state, with no new generation:
+        this is how a lost cleared reaches the agent. Otherwise an active or finished
+        effect is applied again: a new generation with transition redelivered and
+        the same content, so the agent doesn''t drop it as already applied; any other
+        effect is a 409.'
       parameters:
       - description: Effect ID
         in: path

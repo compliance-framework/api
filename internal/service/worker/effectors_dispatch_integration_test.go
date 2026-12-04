@@ -146,11 +146,13 @@ func (s *DomainEventsDispatchSuite) TestDispatchEnqueuesEngineJobs() {
 	s.Require().NoError(err)
 	_, err = outbox.WriteJob(s.DB, effectors.DomainEventRuleBackfill, ruleID, effects.BackfillPayload{RuleActionID: &actionID}, time.Now())
 	s.Require().NoError(err)
+	_, err = outbox.WriteJob(s.DB, effectors.DomainEventEffectDeliver, effectID, effects.DeliverPayload{Generation: 3, Resend: 7}, time.Now())
+	s.Require().NoError(err)
 
 	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
 
 	jobs := s.jobs()
-	s.Require().Len(jobs, 3)
+	s.Require().Len(jobs, 4)
 	var tick effects.TickArgs
 	s.Equal(effects.JobKindTick, jobs[0].Kind)
 	s.Require().NoError(json.Unmarshal(jobs[0].Args, &tick))
@@ -166,6 +168,9 @@ func (s *DomainEventsDispatchSuite) TestDispatchEnqueuesEngineJobs() {
 	s.Require().NoError(json.Unmarshal(jobs[2].Args, &backfill))
 	s.Equal(ruleID, backfill.RuleID)
 	s.Equal(actionID, *backfill.RuleActionID)
+	var resend effects.DeliverArgs
+	s.Require().NoError(json.Unmarshal(jobs[3].Args, &resend))
+	s.Equal(effects.DeliverArgs{EffectID: effectID, Generation: 3, Resend: 7}, resend, "a re-send keeps its resend")
 	s.Zero(s.unprocessed())
 }
 
@@ -329,10 +334,10 @@ func (s *DomainEventsDispatchSuite) TestScheduler() {
 	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	for range 2 {
 		s.Require().NoError(sched.EnqueueTick(ctx, effectID, at))
-		s.Require().NoError(sched.EnqueueDeliver(ctx, effectID, 2))
+		s.Require().NoError(sched.EnqueueDeliver(ctx, effects.DeliverArgs{EffectID: effectID, Generation: 2}))
 		s.Require().NoError(sched.EnqueueEffectorVerify(ctx, agentID))
 	}
-	s.Require().NoError(sched.EnqueueDeliver(ctx, effectID, 3))
+	s.Require().NoError(sched.EnqueueDeliver(ctx, effects.DeliverArgs{EffectID: effectID, Generation: 3}))
 	s.Require().NoError(sched.EnqueueBackfill(ctx, ruleID, nil, 0))
 
 	jobs := s.jobs()
@@ -350,6 +355,27 @@ func (s *DomainEventsDispatchSuite) TestScheduler() {
 		}
 	}
 	s.Equal(map[string]int{effects.JobKindTick: 1, effects.JobKindDeliver: 2, effector.JobKindVerify: 1, rules.JobKindBackfill: 1}, kinds)
+
+	// River keeps a completed job, and a delivery with the same args is that job: a re-send of
+	// generation 2 after its delivery ended needs its own resend to run. The same re-send
+	// enqueued twice (after commit and by the dispatcher) is one job.
+	s.Require().NoError(s.DB.Exec(`UPDATE river_job SET state = 'completed', finalized_at = now() WHERE kind = ?`, effects.JobKindDeliver).Error)
+	s.Require().NoError(sched.EnqueueDeliver(ctx, effects.DeliverArgs{EffectID: effectID, Generation: 2}))
+	s.Equal(2, s.countJobs(effects.JobKindDeliver), "the completed job swallows the same args")
+	for range 2 {
+		s.Require().NoError(sched.EnqueueDeliver(ctx, effects.DeliverArgs{EffectID: effectID, Generation: 2, Resend: 1764500000000000000}))
+	}
+	s.Equal(3, s.countJobs(effects.JobKindDeliver), "a re-send is a new job, once")
+}
+
+func (s *DomainEventsDispatchSuite) countJobs(kind string) int {
+	n := 0
+	for _, j := range s.jobs() {
+		if j.Kind == kind {
+			n++
+		}
+	}
+	return n
 }
 
 // The workers run the engine: an evaluation activates an effect, its delivery reaches the

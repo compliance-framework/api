@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/compliance-framework/api/sdk/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
+	"gorm.io/gorm"
 )
 
 func TestDelivererIntegration(t *testing.T) {
@@ -376,6 +378,46 @@ func (s *DelivererSuite) TestGiveUpIsNotAReport() {
 	s.Equal(Done, d.Deliver(ctx, effect.ID, 4, 1, time.Now(), false).Next)
 	s.Nil(reload().UndeliveredGeneration)
 	s.Equal(int64(2), *reload().AppliedGeneration, "a delivery isn't a report either")
+}
+
+// A cleared generation the agent never got is re-sent as that generation (Machine.Redeliver):
+// the agent gets the clear, and the successful delivery clears the undelivered record.
+func (s *DelivererSuite) TestResendOfAnUndeliveredClear() {
+	ctx := context.Background()
+	effect, _ := s.seed(effectors.AgentEffectorReady)
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
+		Updates(map[string]any{"generation": 2, "state": effectors.EffectStateInactive, "transition": types.EffectTransitionCleared}).Error)
+	d := s.deliverer()
+	s.mu.Lock()
+	s.status = http.StatusUnprocessableEntity
+	s.mu.Unlock()
+	s.Equal(Done, d.Deliver(ctx, effect.ID, 2, 1, time.Now(), false).Next)
+
+	out := &effects.Outcome{}
+	var resent *effectors.Effect
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		resent, err = effects.NewMachine(tx, time.Now(), out).Redeliver(effect.ID)
+		return err
+	}))
+	s.Equal(int64(2), resent.Generation, "no new generation")
+	s.Require().Len(out.Deliveries, 1)
+	s.Equal(int64(2), out.Deliveries[0].Generation)
+	s.NotZero(out.Deliveries[0].Resend)
+
+	s.mu.Lock()
+	s.status = http.StatusAccepted
+	s.received = nil
+	s.mu.Unlock()
+	s.Equal(Done, d.Deliver(ctx, effect.ID, out.Deliveries[0].Generation, 1, time.Now(), false).Next)
+	s.Require().Len(s.received, 1)
+	s.Equal(types.EffectEventClear, s.received[0].hook.Type)
+	s.Equal(int64(2), s.received[0].hook.Effect.Generation)
+	s.Equal(WebhookID(effect.ID, 2), s.received[0].header.Get(HeaderWebhookID), "the generation's webhook-id")
+	var e effectors.Effect
+	s.Require().NoError(s.DB.First(&e, "id = ?", effect.ID).Error)
+	s.Nil(e.UndeliveredGeneration)
+	s.Nil(e.UndeliveredReason)
 }
 
 func (s *DelivererSuite) TestOtherOutcomes() {

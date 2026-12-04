@@ -351,7 +351,7 @@ func (h *EffectsHandler) Deliveries(ctx *echo.Context) error {
 // Redeliver godoc
 //
 //	@Summary		Redeliver an effect
-//	@Description	Applies an active or finished effect again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied. 409 for a pending or inactive effect.
+//	@Description	Re-sends an effect. When its latest generation is undelivered (delivery-failed shows that generation: retries ran out or the agent refused it), that same generation is delivered again, in any state, with no new generation: this is how a lost cleared reaches the agent. Otherwise an active or finished effect is applied again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied; any other effect is a 409.
 //	@Tags			Rules
 //	@Produce		json
 //	@Param			id	path		string	true	"Effect ID"
@@ -395,7 +395,7 @@ func (h *EffectsHandler) Redeliver(ctx *echo.Context) error {
 	}
 	enqueued := true
 	for _, d := range out.Deliveries {
-		if err := h.jobs.EnqueueEffectDeliver(reqCtx, d.EffectID, d.Generation); err != nil {
+		if err := h.jobs.EnqueueEffectDeliver(reqCtx, d); err != nil {
 			// The outbox row stays; the dispatcher enqueues it.
 			h.sugar.Warnw("Enqueuing a redelivery failed; the outbox dispatcher will", "effect_id", d.EffectID, "error", err)
 			enqueued = false

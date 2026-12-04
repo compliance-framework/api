@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -307,5 +308,5 @@ func nonNilSlice[T any](s []T) []T {
 // deliveries (an admin's redeliver). The worker service implements it.
 type Jobs interface {
 	EnqueueEffectorVerify(ctx context.Context, agentID uuid.UUID) error
-	EnqueueEffectDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
+	EnqueueEffectDeliver(ctx context.Context, d effects.DeliverArgs) error
 }

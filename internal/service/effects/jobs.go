@@ -14,7 +14,7 @@ import (
 )
 
 // Job kinds of the effect engine. Their args are stable: the delivery job's are
-// {effect_id, generation}.
+// {effect_id, generation}, plus resend for a person's re-send of an undelivered generation.
 const (
 	JobKindTick    = "effects.tick"
 	JobKindDeliver = "effects.deliver"
@@ -34,6 +34,11 @@ func (TickArgs) Kind() string { return JobKindTick }
 type DeliverArgs struct {
 	EffectID   uuid.UUID `json:"effect_id"`
 	Generation int64     `json:"generation"`
+	// Resend is set on a person's re-send of an undelivered generation (Machine.Redeliver),
+	// to the time of the re-send in Unix nanoseconds. Deliveries are unique by their args,
+	// and River keeps the generation's first job, completed, for a while: without it the
+	// re-send would be that job and never run. 0 (omitted) on every other delivery.
+	Resend int64 `json:"resend,omitempty"`
 }
 
 // Kind implements river.JobArgs.
@@ -44,7 +49,7 @@ func (DeliverArgs) Kind() string { return JobKindDeliver }
 // here only delays them until the dispatcher runs.
 type Scheduler interface {
 	EnqueueTick(ctx context.Context, effectID uuid.UUID, at time.Time) error
-	EnqueueDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
+	EnqueueDeliver(ctx context.Context, d DeliverArgs) error
 	// EnqueueBackfill enqueues rules.backfill; eventID is the outbox row that asked for it
 	// (one job per row).
 	EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error
@@ -97,6 +102,7 @@ type (
 	// DeliverPayload is the payload of an effect.deliver row.
 	DeliverPayload struct {
 		Generation int64 `json:"generation"`
+		Resend     int64 `json:"resend,omitempty"`
 	}
 	// BackfillPayload is the payload of a rule.backfill row.
 	BackfillPayload struct {
@@ -131,6 +137,11 @@ func (o *Outcome) expireAt(source string, subjectID uuid.UUID, at time.Time) {
 
 func (o *Outcome) deliver(effectID uuid.UUID, generation int64) {
 	o.Deliveries = append(o.Deliveries, DeliverArgs{EffectID: effectID, Generation: generation})
+}
+
+// resend delivers a generation again at a person's request (DeliverArgs.Resend).
+func (o *Outcome) resend(effectID uuid.UUID, generation int64, at time.Time) {
+	o.Deliveries = append(o.Deliveries, DeliverArgs{EffectID: effectID, Generation: generation, Resend: at.UnixNano()})
 }
 
 // earliestTicks deduplicates ticks per effect: the earliest wins (a tick re-schedules the
@@ -181,7 +192,7 @@ func (o *Outcome) Persist(tx *gorm.DB, now time.Time) error {
 		}
 	}
 	for _, d := range o.Deliveries {
-		if err := write(effectors.DomainEventEffectDeliver, d.EffectID, DeliverPayload{Generation: d.Generation}); err != nil {
+		if err := write(effectors.DomainEventEffectDeliver, d.EffectID, DeliverPayload{Generation: d.Generation, Resend: d.Resend}); err != nil {
 			return err
 		}
 	}
@@ -211,7 +222,7 @@ func (o *Outcome) Flush(ctx context.Context, db *gorm.DB, s Scheduler) error {
 		enqueues = append(enqueues, func() error { return s.EnqueueTick(ctx, t.EffectID, t.At) })
 	}
 	for _, d := range o.Deliveries {
-		enqueues = append(enqueues, func() error { return s.EnqueueDeliver(ctx, d.EffectID, d.Generation) })
+		enqueues = append(enqueues, func() error { return s.EnqueueDeliver(ctx, d) })
 	}
 	for _, b := range o.Backfills {
 		eventID := o.persistedAt(len(enqueues))

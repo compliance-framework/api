@@ -38,14 +38,9 @@ func TestEffectorAgentApi(t *testing.T) {
 type recordingEffectorJobs struct {
 	mu         sync.Mutex
 	verify     []uuid.UUID
-	deliveries []effectsDeliverCall
+	deliveries []effects.DeliverArgs
 	// failDeliver makes EnqueueEffectDeliver fail.
 	failDeliver bool
-}
-
-type effectsDeliverCall struct {
-	EffectID   uuid.UUID
-	Generation int64
 }
 
 func (j *recordingEffectorJobs) EnqueueEffectorVerify(_ context.Context, agentID uuid.UUID) error {
@@ -55,13 +50,13 @@ func (j *recordingEffectorJobs) EnqueueEffectorVerify(_ context.Context, agentID
 	return nil
 }
 
-func (j *recordingEffectorJobs) EnqueueEffectDeliver(_ context.Context, effectID uuid.UUID, generation int64) error {
+func (j *recordingEffectorJobs) EnqueueEffectDeliver(_ context.Context, d effects.DeliverArgs) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.failDeliver {
 		return errors.New("queue down")
 	}
-	j.deliveries = append(j.deliveries, effectsDeliverCall{effectID, generation})
+	j.deliveries = append(j.deliveries, d)
 	return nil
 }
 

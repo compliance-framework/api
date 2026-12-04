@@ -45,10 +45,10 @@ func (r *recordingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.U
 func (r *recordingScheduler) EnqueueExpiry(context.Context, string, uuid.UUID, time.Time) error {
 	return nil
 }
-func (r *recordingScheduler) EnqueueDeliver(_ context.Context, id uuid.UUID, gen int64) error {
+func (r *recordingScheduler) EnqueueDeliver(_ context.Context, d effects.DeliverArgs) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.deliveries = append(r.deliveries, effects.DeliverArgs{EffectID: id, Generation: gen})
+	r.deliveries = append(r.deliveries, d)
 	return nil
 }
 

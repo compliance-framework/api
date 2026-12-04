@@ -519,19 +519,38 @@ func compareUUID(a, b uuid.UUID) int {
 	return 0
 }
 
-// ErrNotRedeliverable is returned by Redeliver for an effect that isn't active or finished.
-var ErrNotRedeliverable = errors.New("only an active or finished effect can be redelivered")
+// ErrNotRedeliverable is returned by Redeliver for an effect that isn't active or finished
+// and whose latest generation was delivered.
+var ErrNotRedeliverable = errors.New("only an active or finished effect, or one whose latest generation wasn't delivered, can be redelivered")
 
-// Redeliver applies an effect again (an admin's redeliver): a new generation with transition
-// redelivered and the same content, so the agent doesn't drop it as already applied. Only
-// active and finished effects can be redelivered.
+// Redeliver is a person's redeliver of an effect. Two cases:
+//
+//   - The effect's latest generation is undelivered (UndeliveredGeneration == Generation: its
+//     delivery failed for good, and the agent never accepted it). That same generation is
+//     delivered again, in any state, without a new generation: it isn't a duplicate to the
+//     agent, and an agent that fetched it since answers duplicate, which is harmless. This is
+//     how a lost cleared reaches the agent, which otherwise keeps acting as if the effect is
+//     active. A successful delivery clears the undelivered record.
+//   - Otherwise an active or finished effect is applied again: a new generation with
+//     transition redelivered and the same content, so the agent doesn't drop it as already
+//     applied. Any other effect is ErrNotRedeliverable.
 func (m *Machine) Redeliver(effectID uuid.UUID) (*effectors.Effect, error) {
+	return m.redeliver(effectID, true)
+}
+
+// redeliver is Redeliver; resendUndelivered false always applies the effect again (a new
+// generation), as RedeliverAction needs for changed params.
+func (m *Machine) redeliver(effectID uuid.UUID, resendUndelivered bool) (*effectors.Effect, error) {
 	e, err := m.LockEffect(effectID)
 	if err != nil {
 		return nil, err
 	}
 	if e == nil {
 		return nil, ErrEffectNotFound
+	}
+	if resendUndelivered && e.UndeliveredGeneration != nil && *e.UndeliveredGeneration == e.Generation {
+		m.out.resend(e.ID, e.Generation, m.now)
+		return e, nil
 	}
 	if e.State != effectors.EffectStateActive && e.State != effectors.EffectStateFinished {
 		return nil, ErrNotRedeliverable
@@ -548,9 +567,10 @@ func (m *Machine) Redeliver(effectID uuid.UUID) (*effectors.Effect, error) {
 }
 
 // RedeliverAction redelivers every active or finished effect of a rule action on its current
-// agent and effector action (its params changed): plugins re-render what they posted. Pending
-// and inactive effects aren't delivered as applied, so their next delivery simply carries the
-// new params.
+// agent and effector action (its params changed): plugins re-render what they posted, so each
+// gets a new generation, even one whose latest generation is undelivered (the agent may hold
+// that one with the old params). Pending and inactive effects aren't delivered as applied, so
+// their next delivery simply carries the new params.
 func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 	var ids []uuid.UUID
 	if err := m.tx.Model(&effectors.Effect{}).
@@ -560,7 +580,7 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 		return fmt.Errorf("list the action's effects: %w", err)
 	}
 	for _, id := range ids {
-		if _, err := m.Redeliver(id); err != nil && !errors.Is(err, ErrNotRedeliverable) && !errors.Is(err, ErrEffectNotFound) {
+		if _, err := m.redeliver(id, false); err != nil && !errors.Is(err, ErrNotRedeliverable) && !errors.Is(err, ErrEffectNotFound) {
 			return err
 		}
 	}

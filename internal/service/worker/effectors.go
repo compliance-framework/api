@@ -103,7 +103,8 @@ func tickInsertOpts(at time.Time) *river.InsertOpts {
 // limit is what gives up.
 const deliverMaxAttempts = 50
 
-// deliverInsertOpts: one effects.deliver per (effect, generation).
+// deliverInsertOpts: one effects.deliver per (effect, generation), and per re-send of it
+// (DeliverArgs.Resend).
 func deliverInsertOpts() *river.InsertOpts {
 	return &river.InsertOpts{Queue: EffectsQueue, MaxAttempts: deliverMaxAttempts,
 		UniqueOpts: river.UniqueOpts{ByArgs: true}}
@@ -136,7 +137,7 @@ func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
 			return river.InsertManyParams{}, fmt.Errorf("deliver payload: %w", err)
 		}
-		return river.InsertManyParams{Args: effects.DeliverArgs{EffectID: j.SubjectID, Generation: p.Generation}, InsertOpts: deliverInsertOpts()}, nil
+		return river.InsertManyParams{Args: effects.DeliverArgs{EffectID: j.SubjectID, Generation: p.Generation, Resend: p.Resend}, InsertOpts: deliverInsertOpts()}, nil
 	case effectors.DomainEventRuleBackfill:
 		var p effects.BackfillPayload
 		if len(j.Payload) > 0 {
@@ -600,9 +601,10 @@ func (s *riverEffectScheduler) EnqueueTick(ctx context.Context, effectID uuid.UU
 	return s.insert(ctx, effects.TickArgs{EffectID: effectID, At: at}, tickInsertOpts(at))
 }
 
-// EnqueueDeliver enqueues effects.deliver for one generation; one per (effect, generation).
-func (s *riverEffectScheduler) EnqueueDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error {
-	return s.insert(ctx, effects.DeliverArgs{EffectID: effectID, Generation: generation}, deliverInsertOpts())
+// EnqueueDeliver enqueues effects.deliver for one generation; one per (effect, generation),
+// and one per re-send of it.
+func (s *riverEffectScheduler) EnqueueDeliver(ctx context.Context, d effects.DeliverArgs) error {
+	return s.insert(ctx, d, deliverInsertOpts())
 }
 
 // EnqueueEffectorVerify enqueues effector.verify for an agent; at most one per agent per
@@ -615,8 +617,8 @@ func (s *riverEffectScheduler) EnqueueEffectorVerify(ctx context.Context, agentI
 }
 
 // EnqueueEffectDeliver is EnqueueDeliver, for the API's redeliver route (effector.Jobs).
-func (s *riverEffectScheduler) EnqueueEffectDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error {
-	return s.EnqueueDeliver(ctx, effectID, generation)
+func (s *riverEffectScheduler) EnqueueEffectDeliver(ctx context.Context, d effects.DeliverArgs) error {
+	return s.EnqueueDeliver(ctx, d)
 }
 
 // EnqueueBackfill enqueues rules.backfill for a rule or one action, once per outbox row.
