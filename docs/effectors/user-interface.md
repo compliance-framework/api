@@ -227,7 +227,7 @@ stays active unless:
 | `repeat` elapses | `repeated` | Once per interval, until the last repeat |
 | The last repeat (`max_repeats`) is reached | `finished` | Once, instead of that repeat |
 | `when` stops holding | `cleared` | Once |
-| An admin redelivers it | `redelivered` | Once per request |
+| An admin redelivers it, and its latest generation was delivered | `redelivered` | Once per request |
 
 Every delivery carries a new generation, and the effector drops generations it has already
 applied, so retries and duplicate webhooks can't fire an action twice. If the condition
@@ -658,11 +658,14 @@ the action `degraded`, and a warning.
 | View | Shows |
 | --- | --- |
 | Rule | State per target: inactive, pending (inside `for`), active. When each turned on. |
-| Effect | Desired generation vs applied generation, applied status (`in-progress`, `waiting`, `applied`, `failed`, `dismissed`) and for how long, delivery failed (a generation whose delivery gave up after 24h: when and why), the links the plugin reported (the message, the pull request, the settings page), the subjects that caused it |
+| Effect | Desired generation vs applied generation, applied status (`in-progress`, `waiting`, `applied`, `failed`, `dismissed`) and for how long, delivery failed (a generation whose delivery gave up after 24h, or that the agent refused for good: when and why, with the agent's answer), the links the plugin reported (the message, the pull request, the settings page), the subjects that caused it |
 | Deliveries | Each webhook attempt in the last 24 hours: generation, event, response, retries |
 | History | Every generation with its transition and reason, for the last 24 hours ([retention](operations.md#retention)) |
 
-Actions: **redeliver** an effect, **resync** an effector, **disable** a rule.
+Actions: **redeliver** an effect (a failed delivery is re-sent as is, whatever the effect's
+state), **disable** a rule. There's no resync of an effector: an agent fetches its effects at
+startup, and failed deliveries are re-sent one effect at a time
+([recovery](wire-interface.md#recovery)).
 
 **Disabling a rule clears its effects.** Every active effect gets `effect.clear` with
 transition `disabled`, so blocks are lifted and notifications resolved, and every effect of
@@ -727,7 +730,6 @@ User routes take a user JWT.
 | `DELETE /api/admin/agents/{id}?confirm=delete-rules` | Delete an agent and the rules that use it. Without `confirm`, `409` lists those rules. Where the rule engine isn't running, `503` lists them |
 | `PUT /api/admin/agents/{id}/effector` | Set the agent's webhook URL (`https`); starts verification |
 | `GET /api/admin/agents/{id}/effector` | An agent's effector side: instances, webhook status, effector actions, rule actions using them |
-| `POST /api/admin/agents/{id}/effector/resync` | Ask the agent to resync all its effects |
 | `GET /api/effector-actions` | Registered effector actions across agents; filter by `agent`, `kind`, `effect`, `target-scheme` |
 | `GET /api/effector-actions/{agent}/{action}/targets?q=` | Targets for the dropdown: published by the agent, plus matching components |
 | `GET /api/rules/sources` | The trigger catalogue: per source, the CEL type declarations of its subject and events, with a description per field |
@@ -738,7 +740,7 @@ User routes take a user JWT.
 | Every rule and rule action write | `503` on a server whose rule engine isn't running (effectors off or `CCF_WORKER_ENABLED=false`): the change couldn't be applied to effects, so it isn't saved. Reads and the dry run still work |
 | `GET /api/rules/{id}/effects` | Effects of a rule |
 | `GET /api/effects/{id}`, `.../history`, `.../deliveries` | One effect |
-| `POST /api/effects/{id}/redeliver` | Apply again: creates a new generation with transition `redelivered` and the same content, so the agent doesn't drop it as already applied |
+| `POST /api/effects/{id}/redeliver` | Re-send. When the latest generation is undelivered, sends that generation again, in any state, without a new one. Otherwise, for an active or finished effect, applies again: a new generation with transition `redelivered` and the same content, so the agent doesn't drop it as already applied; any other effect is a `409` |
 | `GET /api/observations?decision=pending` | Decision queue |
 | `POST /api/observations/{id}/decision` | Accept or reject |
 

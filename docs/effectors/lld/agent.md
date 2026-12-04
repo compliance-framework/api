@@ -11,7 +11,7 @@ and [plugin runtime](../plugin-runtime.md); where they disagree with this LLD, t
 | `plugins.<p>.type`, `actions`, the `effector` block, validation | `HandleExternal` routing and `/ext/…` (no phase 1 plugin needs provider webhooks) |
 | Long-lived, supervised effector plugin processes | `ListTargets`, published targets |
 | The listener: `/v1/webhook`, `/healthz`, `/readyz`, `/metrics` | Observations and context calls in `EffectorHelper` (stubs returning `Unimplemented`) |
-| Registration, verification answer, effects fetch, status reports, heartbeat block and resync | Leader election, multiple replicas |
+| Registration, verification answer, effects fetch at startup, status reports, heartbeat block | Leader election, multiple replicas |
 | Per-effect ordering, retries, timeouts, `on_stale: keep` (staleness tracked, no effect changes) | `on_stale` behaviours other than `keep` (future work) |
 | Remote config classification of effector fields, re-register on overlay apply | |
 | The `effector` Go package plugin authors import, and a `validate` subcommand | |
@@ -103,8 +103,8 @@ Validation (in `pkg/agentconfig`, run by the agent at startup and on overlay app
 | `Store` | In-memory effects: ID → latest document, held generation |
 | `Queue` | Per-effect serialization, newest generation wins, `max_concurrency` per plugin, retries with backoff (30s doubling, up to 1h) |
 | `Receiver` | `net/http` server on `effector.listen` (TLS optional): `POST /v1/webhook`, `GET /healthz`, `GET /readyz`, `GET /metrics` |
-| `Verifier` | Standard Webhooks `v1a` (Ed25519) against `delivery_keys`; 5-minute timestamp window; `webhook-id` LRU for 10 minutes |
-| `Registrar` | Registration after startup and after each applied config change; `delivery_keys` refresh from registration and heartbeat responses |
+| `Verifier` | Standard Webhooks `v1a` (Ed25519) against the delivery keys; 5-minute timestamp window; `webhook-id` LRU for 10 minutes; `agent-id` must be the agent's own (`421 wrong-recipient`) |
+| `Registrar` | Registration after startup and after each applied config change; delivery keys refresh from registration (`delivery-keys`) and heartbeat (`delivery_keys`) responses |
 | `Reporter` | Forwards `Result`s and `ReportStatus` calls to `PUT /api/agent/effects/{id}/status`, dropping reports for older generations |
 | `Reconciler` | Timer per plugin (`reconcile_interval`), skipped while that plugin has calls in flight |
 | `Staleness` | Tracks the last successful API call; past `stale_after` the agent is stale (log and metric). Phase 1 has only `on_stale: keep`, so staleness changes no effect: the API may still reach the agent through webhooks. Other `on_stale` behaviours are future work |
@@ -135,9 +135,10 @@ apply/clear what's behind → `Reconcile` → ready.
 ### Heartbeat
 
 The existing heartbeat cron (`setupHeartbeatCron`) adds the `effector` block
-(`registration_revision`, `held_digest` over sorted (effect ID, generation)) when effector
-plugins are enabled, using the new SDK method that returns the response. `resync: true`
-triggers a full fetch and `Reconcile`; `delivery_keys` replace the Verifier's keys.
+(`registration_revision`) when effector plugins are enabled, using the new SDK method that
+returns the response. Its `delivery_keys` replace the Verifier's keys. The agent fetches its
+effects at startup only: the heartbeat never triggers a fetch, and the API recovers missed
+deliveries ([recovery](../wire-interface.md#recovery)).
 
 ### Remote configuration
 
@@ -153,7 +154,7 @@ changed actions only → `ValidateAction` and `Registry` update; then re-registe
 - A fake effector plugin binary (`internal/effector/testdata/fakeplugin`) that records calls,
   used for Supervisor restart, timeouts and replay tests.
 - An integration test against a fake API (`httptest`) for registration, fetch, status
-  forwarding, heartbeat resync.
+  forwarding, heartbeat delivery keys.
 - `make reviewable` and the existing golden config tests (`cmd/config_golden_test.go`) updated.
 
 ## PRs
@@ -166,7 +167,7 @@ One stack in the `gusfcarvalho/agent` fork, never merged.
    builds against it through a `replace` to this stack's top.
 3. Runtime core: Supervisor, Registry, Store, Queue, calls, timeouts, retries.
 4. Listener: Receiver, Verifier, `/healthz`, `/readyz`, `/metrics`.
-5. API integration: Registrar, effects fetch, Reporter, heartbeat block and resync, startup
-   order, Staleness.
+5. API integration: Registrar, effects fetch, Reporter, heartbeat block, startup order,
+   Staleness.
 6. Remote config apply for effector plugins; `validate` subcommand; docs
    (`docs/configuration.md`, README).

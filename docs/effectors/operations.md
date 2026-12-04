@@ -7,9 +7,10 @@ existing notification system, and the order to build it in.
 
 | Failure | What happens | Visible as |
 | --- | --- | --- |
-| Effector unreachable | Deliveries retry for 24h. Whatever was applied last stays in place: a block stays, a cleared effect stays cleared | Effect `delivery-failed`; instance `stale`, then `offline`; admins notified |
+| Effector unreachable | Deliveries retry for 24h, then each generation is recorded as undelivered and the agent's effector turns `failing`. Whatever was applied last stays in place: a block stays, a cleared effect stays cleared. A person re-sends the failed deliveries; a restart fetches every effect | Effect `delivery-failed`; instance `stale`, then `offline`; admins notified |
 | Effector loses the API | The agent's own calls to the API fail; past `stale_after` it counts as stale. Webhooks from the API may still arrive and are handled. `on_stale` is `keep` only in phase 1, so effects stay as they are; other behaviours are future work | Host logs and the stale metric; the API sees missed heartbeats |
-| Missed or reordered webhooks | Each webhook carries the whole document, older generations are dropped, heartbeat digests trigger resync | Digest mismatch count |
+| Missed or reordered webhooks | Each webhook carries the whole document, and older generations are dropped. A delivery that doesn't arrive is retried for 24h, then recorded as undelivered for a person to re-send ([recovery](wire-interface.md#recovery)). The agent fetches its effects at startup only | Effect `delivery-failed` |
+| Agent refuses a delivery (`400`, `413`, `421`, `422`, `431`) | Not retried: recorded as undelivered with the agent's answer, for a person to re-send after fixing the cause | Effect `delivery-failed` with the agent's answer |
 | Plugin crash | The agent restarts it and replays the current effect document for each of its effects | Plugin restart count |
 | Provider rejects a call (rate limit, permission) | Plugin reports `failed`; the agent retries with backoff | Effect `failed` with the provider's message |
 | Effector action removed (config change) | Rule actions using it become `degraded`; effects are kept and redelivered when the action returns or the rule action is pointed at another effector | Rule shows a degraded action |
@@ -32,7 +33,7 @@ existing notification system, and the order to build it in.
 
 - Deliveries received, rejected (by reason: signature, unknown action, target mismatch, stale generation).
 - Plugin calls by plugin, method and result; latency.
-- Effects held in memory per plugin; time since the last successful fetch from the API.
+- Effects held in memory per plugin; time since the startup fetch from the API.
 
 The UI shows desired vs applied per effect. That's the first place to look when someone asks
 "why is this still blocked?".
