@@ -5,6 +5,7 @@ package tests
 import (
 	"github.com/compliance-framework/api/internal/service"
 	"github.com/compliance-framework/api/internal/service/relational"
+	effectorsrel "github.com/compliance-framework/api/internal/service/relational/effectors"
 	poamrel "github.com/compliance-framework/api/internal/service/relational/poam"
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
 	suggestionrel "github.com/compliance-framework/api/internal/service/relational/suggestions"
@@ -217,6 +218,12 @@ func (t *TestMigrator) Up() error {
 	); err != nil {
 		return err
 	}
+	if err := t.db.AutoMigrate(effectorsrel.Models()...); err != nil {
+		return err
+	}
+	if err := effectorsrel.EnsureIndexes(t.db); err != nil {
+		return err
+	}
 	if err := riskrel.EnsureIndexes(t.db); err != nil {
 		return err
 	}
@@ -399,6 +406,9 @@ func (t *TestMigrator) Up() error {
 }
 
 func (t *TestMigrator) Down() error {
+	if err := t.db.Migrator().DropTable(effectorsrel.ModelsReversed()...); err != nil {
+		return err
+	}
 	return t.db.Migrator().DropTable(
 		&relational.Location{},
 		&relational.Party{},
