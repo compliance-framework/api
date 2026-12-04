@@ -74,6 +74,15 @@ definitions:
           Mode is off, report, apply_safe or apply_all. Unset means report for an agent with
           credentials (it reports but never applies), off without (see Normalize).
         type: string
+      overridable_action_config_flags:
+        description: |-
+          OverridableActionConfigFlags lists effector action config keys an overlay may change
+          (Safe), as "<plugin>:<action>:<key>" entries matched segment by segment
+          (MatchOverridableActionConfigFlag). Separate from OverridableConfigFlags so existing
+          entries such as "*" never make action config overridable.
+        items:
+          type: string
+        type: array
       overridable_config_flags:
         description: default []
         items:

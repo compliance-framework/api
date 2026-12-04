@@ -241,7 +241,7 @@ func (cl classifier) classifyPlugin(ptr, name string, bp, ep *Plugin) []Change {
 		dataOnly("enabled", bp.IsEnabled(), ep.IsEnabled())
 	}
 	dataOnly("policy_data", nilIfEmptyMap(bp.PolicyData), nilIfEmptyMap(ep.PolicyData))
-	out = append(out, cl.classifyEffectorFields(ptr, bp, ep)...)
+	out = append(out, cl.classifyEffectorFields(ptr, name, bp, ep)...)
 
 	if bp.Source != ep.Source {
 		out = append(out, cl.sourceClass(ptr+"/source", ep.Source))

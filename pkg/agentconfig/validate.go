@@ -32,9 +32,12 @@ import (
 //	    remotely, only deleted with null
 //	O7  schedule parses with ParseSchedule
 //	O8  source (when non-null) and policy entries are non-empty
-//	O9  ${env:NAME} only in plugins.*.config values; NAME must not be forbidden
-//	O12 effector plugin fields: type in {"", collector, effector}; on_stale in its
-//	    vocabulary; durations positive; max_concurrency an integer >= 0
+//	O9  ${env:NAME} only in plugins.*.config values and plugins.*.actions.*.config strings
+//	    (any depth); NAME must not be forbidden
+//	O12 effector plugin fields: type in {"", collector, effector}; action names match
+//	    ActionNamePattern; effect a slug; target patterns parse (pkg/effector/targets);
+//	    rule_kinds, on_clear and on_stale in their vocabularies; durations positive;
+//	    publish_targets bool; config an object; max_concurrency an integer >= 0
 //	O10 no string value equals MaskedValue
 //	O11 no key or string value contains a NUL character (Postgres cannot store it)
 func ValidateOverlay(overlay json.RawMessage) error {
@@ -91,7 +94,7 @@ func ValidateOverlay(overlay json.RawMessage) error {
 		if s == MaskedValue {
 			ov.add(ptr, FieldCodeMaskedValue, "redacted placeholder %q cannot be submitted; set the real value or omit the key", MaskedValue)
 		}
-		ov.envRefs(ptr, s, isPluginConfigValuePointer(ptr))
+		ov.envRefs(ptr, s, isEnvRefPointer(ptr))
 	})
 
 	return asError(ov.errs)
@@ -204,7 +207,7 @@ func (ov *overlayValidator) plugins(ptr string, v any) {
 			if fv == nil {
 				switch key {
 				case "enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior",
-					"type", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency":
+					"type", "actions", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency":
 					continue // null deletes the key; the agent default applies
 				}
 			}
@@ -244,7 +247,7 @@ func (ov *overlayValidator) plugins(ptr string, v any) {
 						ov.stringArray(appendPointer(fptr, k), behavior[k])
 					}
 				}
-			case "type", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency":
+			case "type", "actions", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency":
 				ov.effectorPluginField(fptr, key, fv)
 			default:
 				ov.add(fptr, FieldCodeUnknownField, "unknown field %q", key)
@@ -303,7 +306,7 @@ func (ov *overlayValidator) envRefs(ptr, s string, inPluginConfig bool) {
 		return
 	}
 	if !inPluginConfig {
-		ov.add(ptr, FieldCodeEnvLocation, "${env:...} references are only resolved in plugins.*.config values")
+		ov.add(ptr, FieldCodeEnvLocation, "${env:...} references are only resolved in plugins.*.config and plugins.*.actions.*.config values")
 		return
 	}
 	for _, n := range names {
@@ -317,6 +320,18 @@ func (ov *overlayValidator) envRefs(ptr, s string, inPluginConfig bool) {
 func isPluginConfigValuePointer(ptr string) bool {
 	segs := SplitPointer(ptr)
 	return len(segs) == 4 && segs[0] == "plugins" && segs[2] == "config"
+}
+
+// isActionConfigValuePointer reports whether ptr is under /plugins/<p>/actions/<a>/config/
+// (any depth: action config is free-form).
+func isActionConfigValuePointer(ptr string) bool {
+	segs := SplitPointer(ptr)
+	return len(segs) >= 6 && segs[0] == "plugins" && segs[2] == "actions" && segs[4] == "config"
+}
+
+// isEnvRefPointer reports whether ${env:NAME} placeholders are resolved at ptr (O9).
+func isEnvRefPointer(ptr string) bool {
+	return isPluginConfigValuePointer(ptr) || isActionConfigValuePointer(ptr)
 }
 
 // walkStrings calls fn for every string value in a decoded JSON tree (object keys are not
@@ -372,15 +387,16 @@ func checkDuration(s string, min time.Duration) string {
 // overlay, so it never rejects masked values or a missing client secret. Rules: verbosity >=
 // 0; agent_evidence.interval a non-negative duration; every plugin non-nil with a non-empty
 // source, a parseable schedule, protocol_version in {0,1,2} and non-empty policy entries;
-// effector plugin rules (effectorPlugin); env references obey O9.
+// effector plugin rules (effectorPlugin; action names unique across the agent); env
+// references obey O9.
 func (c Config) ValidateEditable() error {
 	return asError(c.validateEditable())
 }
 
 // Validate is the agent's full check of an effective config: ValidateEditable plus the api
 // block (url required, both or neither credential, client_id a UUID), remote_config (mode
-// enum, poll_interval >= MinPollInterval, valid glob patterns) and the effector block
-// (validateEffector). File-origin leniency (R34)
+// enum, poll_interval >= MinPollInterval, valid glob patterns, overridable_action_config_flags
+// entries of three segments) and the effector block (validateEffector). File-origin leniency (R34)
 // and the explicit-0 protocol_version file check (R9) are agent concerns: the agent chooses
 // which FieldErrors to downgrade.
 func (c Config) Validate() error {
@@ -424,12 +440,13 @@ func (c Config) validateEditable() []FieldError {
 		}
 		ov.effectorPlugin(pptr, p)
 	}
+	ov.uniqueActionNames(c.Plugins)
 
 	// O9 over the editable part of the document.
 	if raw, err := json.Marshal(c.clone().editableView()); err == nil {
 		if doc, err := decodeAny(raw); err == nil {
 			walkStrings("", doc, func(ptr, s string) {
-				ov.envRefs(ptr, s, isPluginConfigValuePointer(ptr))
+				ov.envRefs(ptr, s, isEnvRefPointer(ptr))
 			})
 		}
 	}
@@ -494,6 +511,20 @@ func (c Config) validateRemoteConfig() []FieldError {
 		for _, g := range globs {
 			if _, err := path.Match(g, ""); err != nil {
 				ov.add("/remote_config/overridable_config_flags/"+strconv.Itoa(i), FieldCodePattern, "invalid glob pattern %q", entry)
+				break
+			}
+		}
+	}
+	for i, entry := range rc.OverridableActionConfigFlags {
+		ptr := "/remote_config/overridable_action_config_flags/" + strconv.Itoa(i)
+		segs, ok := splitActionConfigFlag(entry)
+		if !ok {
+			ov.add(ptr, FieldCodePattern, "entry %q must be <plugin>:<action>:<key>", entry)
+			continue
+		}
+		for _, g := range segs {
+			if _, err := path.Match(g, ""); err != nil {
+				ov.add(ptr, FieldCodePattern, "invalid glob pattern %q", entry)
 				break
 			}
 		}
