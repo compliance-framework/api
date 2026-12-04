@@ -175,6 +175,7 @@ func (suite *RulesApiIntegrationSuite) TestActions() {
 	updated := decodeData[ruleActionResponse](suite, rec)
 	suite.Equal(created.ID, updated.ID)
 	suite.Equal("1d", updated.Repeat)
+	suite.True(suite.lastChange().RepeatsChanged, "finished effects with repeats left resume")
 
 	// Repointing to another agent.
 	other := suite.registerAgent("eu-notify", time.Now())

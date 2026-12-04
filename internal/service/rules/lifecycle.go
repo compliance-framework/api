@@ -44,6 +44,9 @@ type Change struct {
 	// ParamsChanged: the action's params changed (ActionChanged, ActionParamsChanged): its
 	// active and finished effects are redelivered.
 	ParamsChanged bool
+	// RepeatsChanged: the action's repeat or max repeats changed (ActionChanged): its
+	// finished effects with repeats left resume.
+	RepeatsChanged bool
 }
 
 // AfterCommit is work to run once the transaction that saved a change commits (enqueuing
