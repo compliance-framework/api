@@ -1894,6 +1894,13 @@ definitions:
         - $ref: '#/definitions/handler.riskResponse'
         description: Wrapped response data
     type: object
+  handler.GenericDataResponse-handler_ruleActionResponse:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/handler.ruleActionResponse'
+        description: Wrapped response data
+    type: object
   handler.GenericDataResponse-handler_ruleResponse:
     properties:
       data:
@@ -4089,6 +4096,11 @@ definitions:
         type: string
       identity:
         type: string
+    type: object
+  handler.ruleEnabledRequest:
+    properties:
+      enabled:
+        type: boolean
     type: object
   handler.ruleErrorResponse:
     properties:
@@ -11572,6 +11584,21 @@ definitions:
       data:
         items:
           $ref: '#/definitions/handler.riskScoreResponse'
+        type: array
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  service.ListResponse-handler_ruleResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/handler.ruleResponse'
         type: array
       limit:
         type: integer
@@ -36140,6 +36167,53 @@ paths:
       tags:
       - Risks
   /rules:
+    get:
+      description: Lists rules with their actions, newest first, paginated.
+      parameters:
+      - description: Only rules over this source
+        in: query
+        name: source
+        type: string
+      - description: Only enabled (true) or disabled (false) rules
+        in: query
+        name: enabled
+        type: boolean
+      - description: Page number (from 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.ListResponse-handler_ruleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: List rules
+      tags:
+      - Rules
     post:
       consumes:
       - application/json
@@ -36189,6 +36263,43 @@ paths:
       tags:
       - Rules
   /rules/{id}:
+    delete:
+      description: Deletes a rule and its actions. Its effects are cleared on their
+        agents (transition removed).
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Delete a rule
+      tags:
+      - Rules
     get:
       description: A rule with its actions and its recent evaluation errors.
       parameters:
@@ -36227,6 +36338,318 @@ paths:
       security:
       - OAuth2Password: []
       summary: Get a rule
+      tags:
+      - Rules
+    put:
+      consumes:
+      - application/json
+      description: 'Changes the rule''s own fields: name, description and trigger
+        (its source can''t change). Actions change through their own routes. A trigger
+        change re-evaluates the rule; effects are diffed by (action, target), so unchanged
+        effects keep their state and generation. Needs type-level read on the source''s
+        resource.'
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rule (actions are ignored)
+        in: body
+        name: rule
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ruleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Update a rule
+      tags:
+      - Rules
+  /rules/{id}/actions:
+    post:
+      consumes:
+      - application/json
+      description: 'Adds an action to a rule; the API assigns its ID, which never
+        changes. Validated like the actions of a new rule, params included (checked
+        against the registered parameter schema and the operator''s locks: 422 with
+        params.<path> fields). Needs type-level read on the source''s resource.'
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rule action
+        in: body
+        name: action
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ruleActionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleActionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Add a rule action
+      tags:
+      - Rules
+  /rules/{id}/actions/{actionId}:
+    delete:
+      description: Removes an action; its effects are cleared (transition removed).
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rule action ID
+        in: path
+        name: actionId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Remove a rule action
+      tags:
+      - Rules
+    get:
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rule action ID
+        in: path
+        name: actionId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleActionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Get a rule action
+      tags:
+      - Rules
+    put:
+      consumes:
+      - application/json
+      description: Replaces an action's effector, target, delay, repeat, max repeats
+        and params. A changed agent or effector action clears the action's effects
+        on the old agent (transition removed) and evaluates it from scratch; other
+        changes re-evaluate it, diffing effects by target. Changed params are checked
+        against the registered parameter schema and the operator's locks (422 with
+        params.<path> fields) and redeliver every active or finished effect of the
+        action (transition redelivered). Needs type-level read on the source's resource.
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rule action ID
+        in: path
+        name: actionId
+        required: true
+        type: string
+      - description: Rule action
+        in: body
+        name: action
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ruleActionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleActionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Change a rule action
+      tags:
+      - Rules
+  /rules/{id}/enabled:
+    put:
+      consumes:
+      - application/json
+      description: Disabling clears every effect of the rule (transition disabled)
+        and stops evaluating it. Enabling evaluates it again from scratch. Needs type-level
+        read on the source's resource.
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Enabled
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ruleEnabledRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Enable or disable a rule
       tags:
       - Rules
   /subjects:
