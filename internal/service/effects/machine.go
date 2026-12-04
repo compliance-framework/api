@@ -1,0 +1,282 @@
+package effects
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/google/uuid"
+	"gorm.io/datatypes"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// Machine is the effect state machine over one transaction
+// (docs/effectors/triggers.md, "Grouping and deduplication").
+type Machine struct {
+	tx  *gorm.DB
+	now time.Time
+	out *Outcome
+}
+
+// NewMachine runs state transitions in tx at time now, collecting jobs into out.
+func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
+	return &Machine{tx: tx, now: now.UTC(), out: out}
+}
+
+// ReconcileSubject applies one subject's evaluation to one rule action: the targets it
+// resolves to now (none when it doesn't match), and since when it has matched. The subject
+// joins the effect of every target in targets and leaves every other effect of the action.
+func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleAction, subjectID uuid.UUID, targets []string, matchedSince time.Time) error {
+	// Effects the subject belongs to now.
+	var current []struct {
+		EffectID       uuid.UUID
+		TargetIdentity string
+	}
+	if err := m.tx.Raw(`
+		SELECT es.effect_id, e.target_identity FROM ccf_effect_subjects es
+		JOIN ccf_effects e ON e.id = es.effect_id
+		WHERE e.rule_action_id = ? AND es.subject_id = ?`, action.ID, subjectID).Scan(&current).Error; err != nil {
+		return fmt.Errorf("load subject effects: %w", err)
+	}
+
+	want := map[string]bool{}
+	for _, t := range targets {
+		want[t] = true
+	}
+	ids := map[uuid.UUID]struct{}{}
+	for _, c := range current {
+		ids[c.EffectID] = struct{}{}
+	}
+	// Create or find each target's effect. The no-op update on conflict locks an existing
+	// row until commit, so retention can't prune it between here and the subject joining.
+	for _, t := range targets {
+		var row struct{ ID uuid.UUID }
+		if err := m.tx.Raw(`
+			INSERT INTO ccf_effects (id, rule_id, rule_action_id, agent_id, effector_action, target_identity, state, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (rule_action_id, agent_id, effector_action, target_identity)
+			DO UPDATE SET target_identity = EXCLUDED.target_identity
+			RETURNING id`,
+			uuid.New(), rule.ID, action.ID, action.AgentID, action.EffectorAction, t, effectors.EffectStateInactive, m.now, m.now,
+		).Scan(&row).Error; err != nil {
+			return fmt.Errorf("create effect: %w", err)
+		}
+		ids[row.ID] = struct{}{}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	effects, err := m.lockEffects(keys(ids))
+	if err != nil {
+		return err
+	}
+	for i := range effects {
+		e := &effects[i]
+		var left []string
+		belongs := want[e.TargetIdentity] && e.AgentID == action.AgentID && e.EffectorAction == action.EffectorAction
+		if belongs {
+			row := effectors.EffectSubject{EffectID: e.ID, SubjectID: subjectID, MatchedSince: matchedSince.UTC()}
+			if err := m.tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+				return fmt.Errorf("add effect subject: %w", err)
+			}
+		} else {
+			var removed []effectors.EffectSubject
+			if err := m.tx.Clauses(clause.Returning{}).
+				Where("effect_id = ? AND subject_id = ?", e.ID, subjectID).
+				Delete(&removed).Error; err != nil {
+				return fmt.Errorf("remove effect subject: %w", err)
+			}
+			for _, r := range removed {
+				if r.EnteredAt != nil {
+					left = append(left, r.SubjectID.String())
+				}
+			}
+		}
+		if err := m.Settle(e, rule, action, left); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Machine) lockEffects(ids []uuid.UUID) ([]effectors.Effect, error) {
+	var effects []effectors.Effect
+	if err := m.tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id IN ?", ids).Order("id").Find(&effects).Error; err != nil {
+		return nil, fmt.Errorf("lock effects: %w", err)
+	}
+	return effects, nil
+}
+
+// LockEffect loads one effect FOR UPDATE, or nil when it doesn't exist.
+func (m *Machine) LockEffect(id uuid.UUID) (*effectors.Effect, error) {
+	effects, err := m.lockEffects([]uuid.UUID{id})
+	if err != nil || len(effects) == 0 {
+		return nil, err
+	}
+	return &effects[0], nil
+}
+
+// Settle runs the state machine for a locked effect: subjects whose for + delay elapsed
+// enter, and the effect activates, updates, repeats, finishes or clears accordingly. left are
+// subjects that had entered and just left. Each delivered transition bumps the generation,
+// records history and enqueues a delivery; the next due time is scheduled as a tick.
+func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effectors.RuleAction, left []string) error {
+	var subjects []effectors.EffectSubject
+	if err := m.tx.Where("effect_id = ?", e.ID).Order("subject_id").Find(&subjects).Error; err != nil {
+		return fmt.Errorf("load effect subjects: %w", err)
+	}
+
+	entryDelay := time.Duration(rule.ForSeconds+action.DelaySeconds) * time.Second
+	var entered []string
+	var nextEntry *time.Time
+	enteredCount := 0
+	for i := range subjects {
+		s := &subjects[i]
+		if s.EnteredAt != nil {
+			enteredCount++
+			continue
+		}
+		due := s.MatchedSince.Add(entryDelay)
+		if !m.now.Before(due) {
+			now := m.now
+			s.EnteredAt = &now
+			if err := m.tx.Model(&effectors.EffectSubject{}).
+				Where("effect_id = ? AND subject_id = ?", s.EffectID, s.SubjectID).
+				Update("entered_at", now).Error; err != nil {
+				return fmt.Errorf("enter subject: %w", err)
+			}
+			entered = append(entered, s.SubjectID.String())
+			enteredCount++
+			continue
+		}
+		if nextEntry == nil || due.Before(*nextEntry) {
+			d := due
+			nextEntry = &d
+		}
+	}
+
+	transition := ""
+	prev := e.State
+	repeat := time.Duration(action.RepeatSeconds) * time.Second
+	switch {
+	case enteredCount == 0:
+		if prev == effectors.EffectStateActive || prev == effectors.EffectStateFinished {
+			transition = TransitionCleared
+			e.State = effectors.EffectStateInactive
+			e.ActiveSince, e.LastRepeatAt, e.RepeatCount = nil, nil, 0
+		} else if len(subjects) > 0 {
+			e.State = effectors.EffectStatePending
+		} else {
+			e.State = effectors.EffectStateInactive
+		}
+	case prev == effectors.EffectStateInactive || prev == effectors.EffectStatePending:
+		transition = TransitionActivated
+		e.State = effectors.EffectStateActive
+		now := m.now
+		e.ActiveSince, e.LastRepeatAt, e.RepeatCount = &now, &now, 0
+	case prev == effectors.EffectStateFinished:
+		switch {
+		case len(entered) > 0:
+			// A new subject entered a finished effect: it acts again, repeats counted afresh.
+			transition = TransitionActivated
+			e.State = effectors.EffectStateActive
+			now := m.now
+			e.LastRepeatAt, e.RepeatCount = &now, 0
+		case len(left) > 0:
+			// Subjects left but others still hold: delivered as updated so the plugin can act
+			// on the ones that left (resolve their messages). It stays finished: no repeats.
+			transition = TransitionUpdated
+		}
+	case prev == effectors.EffectStateActive:
+		switch {
+		case len(entered) > 0 || len(left) > 0:
+			transition = TransitionUpdated
+			if len(entered) > 0 {
+				now := m.now
+				e.LastRepeatAt, e.RepeatCount = &now, 0
+			}
+		case repeat > 0 && e.LastRepeatAt != nil && !m.now.Before(e.LastRepeatAt.Add(repeat)):
+			// The Nth (last) repeat is itself delivered as finished, with repeat-count N.
+			now := m.now
+			e.RepeatCount++
+			if action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats {
+				transition = TransitionFinished
+				e.State = effectors.EffectStateFinished
+			} else {
+				transition = TransitionRepeated
+			}
+			e.LastRepeatAt = &now
+		}
+	}
+
+	if transition != "" {
+		if err := m.bump(e, transition, entered, left); err != nil {
+			return err
+		}
+	}
+	if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+		"state": e.State, "generation": e.Generation, "transition": e.Transition,
+		"repeat_count": e.RepeatCount, "active_since": e.ActiveSince, "last_repeat_at": e.LastRepeatAt,
+		"held": e.Held, "updated_at": m.now,
+	}).Error; err != nil {
+		return fmt.Errorf("save effect: %w", err)
+	}
+
+	next := nextEntry
+	if e.State == effectors.EffectStateActive && repeat > 0 && e.LastRepeatAt != nil {
+		r := e.LastRepeatAt.Add(repeat)
+		if next == nil || r.Before(*next) {
+			next = &r
+		}
+	}
+	if next != nil {
+		m.out.tick(e.ID, *next)
+	}
+	return nil
+}
+
+// bump records a delivered transition: generation + 1, a history row and a delivery job.
+// Every delivered generation is in the agent's held set until the agent reports it final
+// (wire-interface.md "What the agent holds").
+func (m *Machine) bump(e *effectors.Effect, transition string, entered, left []string) error {
+	e.Generation++
+	e.Transition = transition
+	e.Held = true
+	sort.Strings(entered)
+	sort.Strings(left)
+	history := effectors.EffectHistory{
+		EffectID: e.ID, Generation: e.Generation, Transition: transition, State: e.State,
+		Entered: datatypes.NewJSONSlice(nonNil(entered)), Left: datatypes.NewJSONSlice(nonNil(left)),
+		RepeatCount: e.RepeatCount, At: m.now,
+	}
+	if err := m.tx.Create(&history).Error; err != nil {
+		return fmt.Errorf("record effect history: %w", err)
+	}
+	m.out.deliver(e.ID, e.Generation)
+	return nil
+}
+
+func keys(m map[uuid.UUID]struct{}) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return compareUUID(a, b) })
+	return out
+}
+
+func compareUUID(a, b uuid.UUID) int {
+	for i := range a {
+		if a[i] != b[i] {
+			if a[i] < b[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}

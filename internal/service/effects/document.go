@@ -1,4 +1,5 @@
-// Package effects builds effect documents (docs/effectors/wire-interface.md, "The effect
+// Package effects runs the effect state machine (docs/effectors/triggers.md, "Grouping and
+// deduplication") and builds effect documents (docs/effectors/wire-interface.md, "The effect
 // document"): what a webhook delivery and the agent's effect routes carry for an effect.
 package effects
 
@@ -114,7 +115,9 @@ func Document(in DocumentInput) types.Effect {
 			Document:     s.Document,
 		}
 		if base != "" && in.Rule.Source == effectors.SourceEvidence {
-			subject.URL = base + "/evidence/" + s.ID
+			// An evidence subject's ID is its stream UUID; the UI's /evidence/:id page
+			// loads a single evidence record by record id, so link the stream's history.
+			subject.URL = base + "/evidence/history/" + s.ID
 		}
 		doc.Trigger.Subjects = append(doc.Trigger.Subjects, subject)
 	}

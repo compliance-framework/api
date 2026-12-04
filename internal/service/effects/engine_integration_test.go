@@ -1,0 +1,515 @@
+//go:build integration
+
+package effects_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/compliance-framework/api/internal/service/effects"
+	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
+	"github.com/compliance-framework/api/internal/tests"
+	"github.com/compliance-framework/api/sdk/types"
+	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/suite"
+	"gorm.io/datatypes"
+)
+
+func TestEffectEngine(t *testing.T) {
+	suite.Run(t, new(EngineSuite))
+}
+
+func (f *fakeScheduler) lastTick(id uuid.UUID) *time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.ticks) - 1; i >= 0; i-- {
+		if f.ticks[i].EffectID == id {
+			at := f.ticks[i].At
+			return &at
+		}
+	}
+	return nil
+}
+
+type EngineSuite struct {
+	tests.IntegrationTestSuite
+	sched  *fakeScheduler
+	engine *effects.Engine
+	clock  time.Time
+	agent  *relational.Agent
+	rule   effectors.Rule
+	t0     time.Time
+}
+
+func (s *EngineSuite) SetupTest() {
+	s.Require().NoError(s.Migrator.Refresh())
+	s.sched = &fakeScheduler{}
+	env, err := rules.NewEvidenceEnv(0)
+	s.Require().NoError(err)
+	s.t0 = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	s.clock = s.t0
+	s.engine = effects.NewEngine(s.DB, env, s.sched, 10*time.Minute, nil).WithClock(func() time.Time { return s.clock })
+	s.agent = s.registerAgent("platform-notify")
+	s.rule = s.createRule(10*time.Minute, `"slack-user:" + subject.labels["owner"]`, time.Hour, 2)
+}
+
+func (s *EngineSuite) registerAgent(name string) *relational.Agent {
+	agent, err := s.CreateAgent(name)
+	s.Require().NoError(err)
+	instance := uuid.New()
+	now := time.Now()
+	s.Require().NoError(s.DB.Create(&effectors.AgentEffectorInstance{AgentID: *agent.ID, InstanceID: instance, RegisteredAt: now, HeartbeatAt: &now}).Error)
+	s.Require().NoError(s.DB.Create(&effectors.EffectorAction{
+		AgentID: *agent.ID, InstanceID: instance, Name: "notify-owner", Plugin: "slack", Effect: "notify",
+		RuleKinds:     datatypes.NewJSONSlice([]string{"state"}),
+		Targets:       datatypes.NewJSONType(types.EffectorActionTargets{Include: []string{"slack-user:*"}}),
+		TargetSchemes: datatypes.NewJSONSlice([]types.EffectorTargetScheme{{Name: "slack-user", ValuePattern: "U[A-Z0-9]+"}}),
+	}).Error)
+	return agent
+}
+
+func (s *EngineSuite) createRule(forDur time.Duration, target string, repeat time.Duration, maxRepeats int) effectors.Rule {
+	rule := effectors.Rule{
+		Name: "failing evidence", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState,
+		WhenExpr: `subject.status == "not-satisfied"`, ForSeconds: int64(forDur / time.Second), Enabled: true,
+		Actions: []effectors.RuleAction{{
+			AgentID: *s.agent.ID, EffectorAction: "notify-owner", TargetExpr: &target,
+			RepeatSeconds: int64(repeat / time.Second), MaxRepeats: maxRepeats, Status: effectors.RuleActionStatusOK,
+		}},
+	}
+	s.Require().NoError(s.DB.Create(&rule).Error)
+	return rule
+}
+
+// collect stores evidence for a stream, ending now.
+func (s *EngineSuite) collect(stream uuid.UUID, owner, status string) {
+	labels := []relational.Labels{}
+	if owner != "" {
+		labels = append(labels, relational.Labels{Name: "owner", Value: owner})
+	}
+	s.Require().NoError(s.DB.Create(&relational.Evidence{
+		UUID: stream, Title: "stream " + owner, Start: s.clock.Add(-time.Second), End: s.clock,
+		Status: datatypes.NewJSONType(oscalTypes_1_1_3.ObjectiveStatus{State: status}),
+		Labels: labels,
+	}).Error)
+}
+
+func (s *EngineSuite) evaluate(stream uuid.UUID) {
+	s.Require().NoError(s.engine.EvaluateSubject(context.Background(), effectors.SourceEvidence, stream))
+}
+
+func (s *EngineSuite) at(d time.Duration) { s.clock = s.t0.Add(d) }
+
+func (s *EngineSuite) effect(target string) effectors.Effect {
+	var e effectors.Effect
+	s.Require().NoError(s.DB.First(&e, "target_identity = ?", target).Error)
+	return e
+}
+
+func (s *EngineSuite) tick(target string) {
+	s.Require().NoError(s.engine.Tick(context.Background(), s.effect(target).ID))
+}
+
+func (s *EngineSuite) history(id uuid.UUID) []effectors.EffectHistory {
+	var rows []effectors.EffectHistory
+	s.Require().NoError(s.DB.Where("effect_id = ?", id).Order("generation").Find(&rows).Error)
+	return rows
+}
+
+func (s *EngineSuite) deliveredGenerations(id uuid.UUID) []int64 {
+	var out []int64
+	for _, d := range s.sched.deliveries {
+		if d.EffectID == id {
+			out = append(out, d.Generation)
+		}
+	}
+	return out
+}
+
+func (s *EngineSuite) TestLifecycle() {
+	const alice = "slack-user:UALICE"
+	a, b := uuid.New(), uuid.New()
+
+	// A starts failing: the effect is pending inside `for`; nothing is delivered.
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	e := s.effect(alice)
+	s.Equal(effectors.EffectStatePending, e.State)
+	s.Zero(e.Generation)
+	s.Empty(s.sched.deliveries)
+	s.Require().NotNil(s.sched.lastTick(e.ID))
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(10 * time.Minute)))
+
+	// Another collection of the still-failing stream inside `for` changes nothing.
+	s.at(5 * time.Minute)
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.Equal(effectors.EffectStatePending, s.effect(alice).State)
+
+	// `for` elapsed: activated.
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(int64(1), e.Generation)
+	s.Equal(effects.TransitionActivated, e.Transition)
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(70*time.Minute)), "the next repeat is scheduled")
+
+	// Re-evaluating an active effect whose subjects didn't change delivers nothing.
+	s.at(30 * time.Minute)
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.Equal(int64(1), s.effect(alice).Generation)
+
+	// A repeat.
+	s.at(70 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(1, e.RepeatCount)
+
+	// B joins Alice's effect: pending until its own `for` elapses, then updated with the
+	// repeat count reset.
+	s.at(80 * time.Minute)
+	s.collect(b, "UALICE", "not-satisfied")
+	s.evaluate(b)
+	s.Equal(int64(2), s.effect(alice).Generation)
+	s.at(90 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionUpdated, e.Transition)
+	s.Equal(0, e.RepeatCount)
+	s.Equal(int64(3), e.Generation)
+
+	// One more repeat, then the second (last, max_repeats 2) repeat is itself delivered
+	// as finished, with repeat-count 2.
+	s.at(150 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(1, e.RepeatCount)
+	s.at(210 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(2, e.RepeatCount)
+	s.Equal(int64(5), e.Generation)
+
+	// No more repeats: a later tick changes nothing.
+	s.at(270 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(5), s.effect(alice).Generation)
+
+	// A passes: B still holds. Delivered as updated (A left) and still finished, with the
+	// repeat count kept.
+	s.at(280 * time.Minute)
+	s.collect(a, "UALICE", "satisfied")
+	s.evaluate(a)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(effects.TransitionUpdated, e.Transition)
+	s.Equal(2, e.RepeatCount)
+	s.Equal(int64(6), e.Generation)
+
+	// Still no repeats after that update.
+	s.at(340 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(6), s.effect(alice).Generation)
+
+	// B passes: cleared.
+	s.at(350 * time.Minute)
+	s.collect(b, "UALICE", "satisfied")
+	s.evaluate(b)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateInactive, e.State)
+	s.Equal(effects.TransitionCleared, e.Transition)
+	s.Equal(int64(7), e.Generation)
+
+	s.Equal([]int64{1, 2, 3, 4, 5, 6, 7}, s.deliveredGenerations(e.ID))
+	h := s.history(e.ID)
+	s.Require().Len(h, 7)
+	transitions := []string{}
+	for _, row := range h {
+		transitions = append(transitions, row.Transition)
+	}
+	s.Equal([]string{"activated", "repeated", "updated", "repeated", "finished", "updated", "cleared"}, transitions)
+	s.Equal(2, h[4].RepeatCount, "the finished delivery is repeat 2 of 2")
+	s.Equal([]string{a.String()}, []string(h[0].Entered))
+	s.Equal([]string{b.String()}, []string(h[2].Entered))
+	s.Equal([]string{a.String()}, []string(h[5].Left))
+	s.Equal(effectors.EffectStateFinished, h[5].State)
+	s.Equal([]string{b.String()}, []string(h[6].Left))
+
+	var matches int64
+	s.Require().NoError(s.DB.Model(&effectors.RuleSubjectMatch{}).Count(&matches).Error)
+	s.Zero(matches)
+}
+
+func (s *EngineSuite) TestFinishedEffectActsAgainWhenASubjectEnters() {
+	rule := s.rule
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("rule_id = ?", rule.ID).Update("max_repeats", 0).Error)
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("rule_id = ?", rule.ID).Update("repeat_seconds", 0).Error)
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("for_seconds", 0).Error)
+	const alice = "slack-user:UALICE"
+	a, b := uuid.New(), uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	e := s.effect(alice)
+	s.Equal(effectors.EffectStateActive, e.State, "no for: activated at once")
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Update("state", effectors.EffectStateFinished).Error)
+
+	s.at(time.Minute)
+	s.collect(b, "UALICE", "not-satisfied")
+	s.evaluate(b)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(effects.TransitionActivated, e.Transition)
+	s.Equal(0, e.RepeatCount)
+}
+
+func (s *EngineSuite) TestFlappingInsideForNeverDelivers() {
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(5 * time.Minute)
+	s.collect(a, "UALICE", "satisfied")
+	s.evaluate(a)
+	e := s.effect("slack-user:UALICE")
+	s.Equal(effectors.EffectStateInactive, e.State)
+
+	s.at(10 * time.Minute)
+	s.tick("slack-user:UALICE")
+	s.Equal(effectors.EffectStateInactive, s.effect("slack-user:UALICE").State)
+	s.Empty(s.sched.deliveries)
+
+	// Failing again restarts `for` from now.
+	s.at(20 * time.Minute)
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(29 * time.Minute)
+	s.tick("slack-user:UALICE")
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State)
+	s.at(30 * time.Minute)
+	s.tick("slack-user:UALICE")
+	s.Equal(effectors.EffectStateActive, s.effect("slack-user:UALICE").State)
+}
+
+func (s *EngineSuite) TestTargetChangeMovesTheSubject() {
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick("slack-user:UALICE")
+
+	// The owner label changes: A leaves Alice's effect and enters Bob's. A has matched
+	// since t0, so it counts for Bob at once.
+	s.at(20 * time.Minute)
+	s.collect(a, "UBOB", "not-satisfied")
+	s.evaluate(a)
+	alice := s.effect("slack-user:UALICE")
+	s.Equal(effectors.EffectStateInactive, alice.State)
+	s.Equal(effects.TransitionCleared, alice.Transition)
+	bob := s.effect("slack-user:UBOB")
+	s.Equal(effectors.EffectStateActive, bob.State)
+	s.Equal(effects.TransitionActivated, bob.Transition)
+}
+
+func (s *EngineSuite) TestDelayIsPerAction() {
+	target := `"slack-user:" + subject.labels["owner"]`
+	s.Require().NoError(s.DB.Create(&effectors.RuleAction{
+		RuleID: s.rule.ID, AgentID: *s.agent.ID, EffectorAction: "notify-owner", TargetExpr: &target,
+		DelaySeconds: int64((7 * 24 * time.Hour) / time.Second),
+	}).Error)
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	var list []effectors.Effect
+	s.Require().NoError(s.DB.Order("created_at").Find(&list).Error)
+	s.Require().Len(list, 2)
+	for _, e := range list {
+		s.Require().NoError(s.engine.Tick(context.Background(), e.ID))
+	}
+	states := map[uuid.UUID]string{}
+	s.Require().NoError(s.DB.Find(&list).Error)
+	for _, e := range list {
+		states[e.RuleActionID] = e.State
+	}
+	s.Equal(effectors.EffectStateActive, states[s.rule.Actions[0].ID])
+	pending := 0
+	for _, st := range states {
+		if st == effectors.EffectStatePending {
+			pending++
+		}
+	}
+	s.Equal(1, pending, "the delayed action waits 7 days more")
+}
+
+func (s *EngineSuite) TestEvaluationErrorsAreRecorded() {
+	noOwner, badOwner := uuid.New(), uuid.New()
+	s.collect(noOwner, "", "not-satisfied")
+	s.collect(badOwner, "bob", "not-satisfied")
+	s.evaluate(noOwner)
+	s.evaluate(badOwner)
+	s.evaluate(noOwner)
+
+	var errs []effectors.RuleError
+	s.Require().NoError(s.DB.Order("subject_id").Find(&errs).Error)
+	s.Require().Len(errs, 2)
+	bySubject := map[uuid.UUID]effectors.RuleError{}
+	for _, e := range errs {
+		bySubject[e.SubjectID] = e
+	}
+	s.Contains(bySubject[noOwner].Error, "no such key")
+	s.Equal(int64(2), bySubject[noOwner].Count)
+	s.Contains(bySubject[badOwner].Error, "must match")
+	var effectCount int64
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Count(&effectCount).Error)
+	s.Zero(effectCount, "no target, no effect")
+
+	// A failing when counts as no match.
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", s.rule.ID).Update("when_expr", `subject.labels["missing"] == "x"`).Error)
+	s.evaluate(noOwner)
+	var whenErr effectors.RuleError
+	s.Require().NoError(s.DB.First(&whenErr, "rule_action_id IS NULL").Error)
+	s.Equal(noOwner, whenErr.SubjectID)
+}
+
+func (s *EngineSuite) countRows(model any) int64 {
+	var n int64
+	s.Require().NoError(s.DB.Model(model).Count(&n).Error)
+	return n
+}
+
+func (s *EngineSuite) TestDisabledRulesAreNotEvaluated() {
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", s.rule.ID).Update("enabled", false).Error)
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	var count int64
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Count(&count).Error)
+	s.Zero(count)
+}
+
+// The engine writes its jobs to the outbox with the transaction that decided them: once
+// enqueued they're marked processed, and when the enqueue fails they stay for the
+// dispatcher, the evaluation still succeeding.
+func (s *EngineSuite) TestJobsAreWrittenToTheOutbox() {
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	pending, err := engineJobs(s.DB, false)
+	s.Require().NoError(err)
+	s.Empty(pending)
+	done, err := engineJobs(s.DB, true)
+	s.Require().NoError(err)
+	s.Len(done, 1, "the tick at the end of `for`, enqueued")
+
+	env, err := rules.NewEvidenceEnv(0)
+	s.Require().NoError(err)
+	failing := effects.NewEngine(s.DB, env, failingScheduler{}, 10*time.Minute, nil).WithClock(func() time.Time { return s.clock })
+	s.at(10 * time.Minute)
+	s.Require().NoError(failing.Tick(context.Background(), s.effect("slack-user:UALICE").ID))
+	e := s.effect("slack-user:UALICE")
+	s.Equal(int64(1), e.Generation)
+
+	pending, err = engineJobs(s.DB, false)
+	s.Require().NoError(err)
+	s.Require().Len(pending, 2, "the delivery and the next repeat's tick")
+	byKind := map[string]effectors.DomainEvent{}
+	for _, row := range pending {
+		byKind[row.Kind] = row
+	}
+	deliver := byKind[effectors.DomainEventEffectDeliver]
+	s.Equal(e.ID, deliver.SubjectID)
+	var dp effects.DeliverPayload
+	s.Require().NoError(json.Unmarshal(deliver.Payload, &dp))
+	s.Equal(int64(1), dp.Generation)
+	var tp effects.TickPayload
+	s.Require().NoError(json.Unmarshal(byKind[effectors.DomainEventEffectTick].Payload, &tp))
+	s.True(tp.At.Equal(s.t0.Add(70*time.Minute)), "next repeat at %s", tp.At)
+}
+
+// A tick for an effect whose action was deleted or repointed, or whose rule was disabled,
+// changes nothing; so does a tick for an effect that doesn't exist.
+func (s *EngineSuite) TestTickSkipsGoneActionsAndDisabledRules() {
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	action := s.rule.Actions[0]
+
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", s.rule.ID).Update("enabled", false).Error)
+	s.tick("slack-user:UALICE")
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State, "disabled rule")
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", s.rule.ID).Update("enabled", true).Error)
+
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("id = ?", action.ID).Update("effector_action", "other").Error)
+	s.tick("slack-user:UALICE")
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State, "repointed action")
+
+	s.Require().NoError(s.DB.Delete(&effectors.RuleAction{}, "id = ?", action.ID).Error)
+	s.tick("slack-user:UALICE")
+	s.Equal(effectors.EffectStatePending, s.effect("slack-user:UALICE").State, "deleted action")
+
+	s.Require().NoError(s.engine.Tick(context.Background(), uuid.New()))
+	s.Empty(s.sched.deliveries)
+	s.Equal(int64(0), s.effect("slack-user:UALICE").Generation)
+}
+
+// A stream whose evidence is gone leaves its effects.
+func (s *EngineSuite) TestGoneSubjectLeaves() {
+	s.Require().NoError(s.DB.Model(&effectors.Rule{}).Where("id = ?", s.rule.ID).Update("for_seconds", 0).Error)
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.Equal(effectors.EffectStateActive, s.effect("slack-user:UALICE").State)
+
+	s.Require().NoError(s.DB.Exec(`DELETE FROM evidences WHERE uuid = ?`, a).Error)
+	s.evaluate(a)
+	e := s.effect("slack-user:UALICE")
+	s.Equal(effectors.EffectStateInactive, e.State)
+	s.Equal(effects.TransitionCleared, e.Transition)
+	s.Zero(s.countRows(&effectors.RuleSubjectMatch{}))
+}
+
+// A rule whose `when` reads now records which subjects depend on it: a match whose result
+// could change as time passes is flagged, a non-match that could start matching is watched,
+// and one decided by its data alone is neither.
+func (s *EngineSuite) TestNowDependentSubjectsAreRecorded() {
+	bob := "slack-user:UBOB"
+	stale := effectors.Rule{
+		Name: "stale failing evidence", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState,
+		WhenExpr: `subject.status == "not-satisfied" && now - subject.end > duration("1h")`, Enabled: true,
+		Actions: []effectors.RuleAction{{AgentID: *s.agent.ID, EffectorAction: "notify-owner", TargetIdentity: &bob, Status: effectors.RuleActionStatusOK}},
+	}
+	s.Require().NoError(s.DB.Create(&stale).Error)
+
+	failing, passing := uuid.New(), uuid.New()
+	s.collect(failing, "UALICE", "not-satisfied")
+	s.collect(passing, "UALICE", "satisfied")
+	s.evaluate(failing)
+	s.evaluate(passing)
+	var watches []effectors.RuleSubjectWatch
+	s.Require().NoError(s.DB.Find(&watches).Error)
+	s.Require().Len(watches, 1, "only the failing stream can start matching as time passes")
+	s.Equal(failing, watches[0].SubjectID)
+	s.Equal(stale.ID, watches[0].RuleID)
+
+	// Two hours on, the failing stream matches: flagged now-dependent, no longer watched.
+	s.at(2 * time.Hour)
+	s.evaluate(failing)
+	var match effectors.RuleSubjectMatch
+	s.Require().NoError(s.DB.First(&match, "rule_id = ? AND subject_id = ?", stale.ID, failing).Error)
+	s.True(match.NowDependent)
+	s.Zero(s.countRows(&effectors.RuleSubjectWatch{}))
+	var other effectors.RuleSubjectMatch
+	s.Require().NoError(s.DB.First(&other, "rule_id = ? AND subject_id = ?", s.rule.ID, failing).Error)
+	s.False(other.NowDependent, "the status-only rule doesn't read now")
+}
