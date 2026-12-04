@@ -298,8 +298,6 @@ definitions:
         items:
           $ref: '#/definitions/effector.EffectorInstanceView'
         type: array
-      resync-requested:
-        type: boolean
       status:
         description: Status is not-set, pending-verify, ready or failing.
         type: string
@@ -15069,44 +15067,6 @@ paths:
       security:
       - OAuth2Password: []
       summary: Set an agent's effector base URL
-      tags:
-      - Agents
-  /admin/agents/{id}/effector/resync:
-    post:
-      description: 'Asks the agent to fetch every effect again: its next heartbeat
-        is answered with resync.'
-      parameters:
-      - description: Agent ID
-        in: path
-        name: id
-        required: true
-        type: string
-      responses:
-        "202":
-          description: Accepted
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/api.Error'
-      security:
-      - OAuth2Password: []
-      summary: Resync an agent's effects
       tags:
       - Agents
   /admin/agents/{id}/instances:

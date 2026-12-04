@@ -740,64 +740,6 @@
                 ]
             }
         },
-        "/admin/agents/{id}/effector/resync": {
-            "post": {
-                "description": "Asks the agent to fetch every effect again: its next heartbeat is answered with resync.",
-                "tags": [
-                    "Agents"
-                ],
-                "summary": "Resync an agent's effects",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Agent ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "202": {
-                        "description": "Accepted"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "OAuth2Password": []
-                    }
-                ]
-            }
-        },
         "/admin/agents/{id}/instances": {
             "get": {
                 "description": "One page of summaries of the instances that reported or heartbeated with a config digest, most recently seen first, with the derived status (pending and unknown are server-derived), sync status and staleness. meta.counts and meta.desired-revision cover all of the agent's instances, not just the page; meta.page, meta.limit, meta.total and meta.total-pages describe the page. A limit above 25 is capped at 25, since one instance's summary can reach about 3 MiB once encoded. Base/effective configs are on the instance detail route.",
@@ -38735,9 +38677,6 @@
                     "items": {
                         "$ref": "#/definitions/effector.EffectorInstanceView"
                     }
-                },
-                "resync-requested": {
-                    "type": "boolean"
                 },
                 "status": {
                     "description": "Status is not-set, pending-verify, ready or failing.",

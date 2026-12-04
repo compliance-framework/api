@@ -297,14 +297,13 @@ func (RuleError) TableName() string { return "ccf_rule_errors" }
 // AgentEffector is an agent's effector side: where the API delivers to and whether that URL
 // is verified.
 type AgentEffector struct {
-	AgentID         uuid.UUID  `gorm:"type:uuid;primaryKey"`
-	BaseURL         string     `gorm:"type:text"`
-	Status          string     `gorm:"type:text;not null;default:'not-set'"`
-	VerifiedAt      *time.Time `gorm:""`
-	VerifiedKid     *string    `gorm:"type:text"`
-	ResyncRequested bool       `gorm:"not null;default:false"`
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	AgentID     uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	BaseURL     string     `gorm:"type:text"`
+	Status      string     `gorm:"type:text;not null;default:'not-set'"`
+	VerifiedAt  *time.Time `gorm:""`
+	VerifiedKid *string    `gorm:"type:text"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 func (AgentEffector) TableName() string { return "ccf_agent_effectors" }

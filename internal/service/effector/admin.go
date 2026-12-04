@@ -26,15 +26,14 @@ type AgentEffectorView struct {
 	BaseURL    string `json:"base-url,omitempty"`
 	WebhookURL string `json:"webhook-url,omitempty"`
 	// Status is not-set, pending-verify, ready or failing.
-	Status          string                 `json:"status"`
-	VerifiedAt      *time.Time             `json:"verified-at,omitempty"`
-	VerifiedKid     string                 `json:"verified-kid,omitempty"`
-	ResyncRequested bool                   `json:"resync-requested"`
-	Instances       []EffectorInstanceView `json:"instances"`
-	Actions         []EffectorActionView   `json:"actions"`
-	UsedBy          []RuleActionUseView    `json:"used-by"`
-	Deliveries      EffectorDeliveriesView `json:"deliveries"`
-	DeliveryKeys    []types.DeliveryKey    `json:"delivery-keys"`
+	Status       string                 `json:"status"`
+	VerifiedAt   *time.Time             `json:"verified-at,omitempty"`
+	VerifiedKid  string                 `json:"verified-kid,omitempty"`
+	Instances    []EffectorInstanceView `json:"instances"`
+	Actions      []EffectorActionView   `json:"actions"`
+	UsedBy       []RuleActionUseView    `json:"used-by"`
+	Deliveries   EffectorDeliveriesView `json:"deliveries"`
+	DeliveryKeys []types.DeliveryKey    `json:"delivery-keys"`
 }
 
 // EffectorInstanceView is one registered instance.
@@ -149,23 +148,6 @@ func (s *Service) SetBaseURL(ctx context.Context, agentID uuid.UUID, raw string)
 	return s.View(ctx, agentID)
 }
 
-// RequestResync asks the agent to fetch every effect again on its next heartbeat.
-func (s *Service) RequestResync(ctx context.Context, agentID uuid.UUID) error {
-	if _, err := s.loadAgent(ctx, agentID); err != nil {
-		return err
-	}
-	now := s.now().UTC()
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockLiveAgent(tx, agentID); err != nil {
-			return err
-		}
-		return tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "agent_id"}},
-			DoUpdates: clause.Assignments(map[string]any{"resync_requested": true, "updated_at": now}),
-		}).Create(&effectors.AgentEffector{AgentID: agentID, Status: effectors.AgentEffectorNotSet, ResyncRequested: true, CreatedAt: now, UpdatedAt: now}).Error
-	})
-}
-
 // View returns the agent's effector side.
 func (s *Service) View(ctx context.Context, agentID uuid.UUID) (*AgentEffectorView, error) {
 	agent, err := s.loadAgent(ctx, agentID)
@@ -184,7 +166,7 @@ func (s *Service) View(ctx context.Context, agentID uuid.UUID) (*AgentEffectorVi
 		return nil, err
 	}
 	if ae != nil {
-		out.BaseURL, out.Status, out.VerifiedAt, out.ResyncRequested = ae.BaseURL, ae.Status, ae.VerifiedAt, ae.ResyncRequested
+		out.BaseURL, out.Status, out.VerifiedAt = ae.BaseURL, ae.Status, ae.VerifiedAt
 		if ae.BaseURL != "" {
 			out.WebhookURL = WebhookURL(ae.BaseURL)
 		}

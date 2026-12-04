@@ -179,16 +179,15 @@ func (s *EffectorAdminApiSuite) TestDeleteAgentRacingRuleSave() {
 	s.True(kept.IsActive)
 }
 
-// Setting an agent's base URL or asking for a resync while the agent's delete runs waits for
-// the delete (both share-lock the agent's row in their transaction), then answers 404: no
-// effector row is re-created for the deleted agent and no verification is enqueued.
+// Setting an agent's base URL while the agent's delete runs waits for the delete (it
+// share-locks the agent's row in its transaction), then answers 404: no effector row is
+// re-created for the deleted agent and no verification is enqueued.
 func (s *EffectorAdminApiSuite) TestEffectorWritesRacingAgentDelete() {
 	for _, write := range []struct {
 		name, method, suffix string
 		body                 any
 	}{
 		{"base url", http.MethodPut, "/effector", map[string]any{"base-url": "https://new.example"}},
-		{"resync", http.MethodPost, "/effector/resync", nil},
 	} {
 		s.Run(write.name, func() {
 			agent, err := s.CreateAgent("deleted-meanwhile-" + write.method)
