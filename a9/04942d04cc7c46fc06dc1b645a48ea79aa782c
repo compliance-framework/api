@@ -1,0 +1,5 @@
+lisa-design:
+- D6: MinReconcileInterval (1m) lives in pkg/agentconfig next to the other effector defaults; refusals use FieldCodeInvalidValue and the agent's exact message, so the API and the agent agree. A value that doesn't parse or isn't positive keeps FieldCodeDuration (one error per field). Effectors are unreleased, so no stored overlay can start failing.
+- After the agent bumps this module, its own reconcileIntervalErrors (cmd/config.go) duplicates this check on the same path; the agent can drop it or use agentconfig.MinReconcileInterval.
+- D7: implementation-plan.md is a record of what each PR built: its rows keep "resync"; a note after the stack-3 table points to the removal instead of rewriting history.
+- D7: the docs describe the agent's recipient check (421 wrong-recipient) as protocol, though the agent implements it in a separate PR.
