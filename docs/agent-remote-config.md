@@ -107,7 +107,7 @@ codes:
 
 | Change | Class |
 | --- | --- |
-| `api`, `daemon` or `remote_config` (locked keys; a save rejects them anyway) | forbidden, `locked-key` |
+| `api`, `daemon`, `remote_config` or `effector` (locked keys; a save rejects them anyway) | forbidden, `locked-key` |
 | `verbosity`, `agent_evidence.*` | safe, `logging` |
 | A plugin's `schedule`, `labels`, `policy_behavior`, `protocol_version`, `policy_data`, or disabling it | safe, `data-only` |
 | Removing a plugin or some of its `policies` | safe, `reduces-scope` |
@@ -119,6 +119,10 @@ codes:
 | any other config value | unsafe, `config-not-overridable` |
 | A config value with a new `${env:NAME}` reference | unsafe, `new-env-reference`; forbidden for `CCF_API_AUTH_*`, `forbidden-env-reference` |
 | Re-enabling a plugin the file disables | unsafe, `reenables-plugin`, or safe when its source is trusted. Its sources and env references are classified as new ones, so a local source is forbidden unless `apply_all` allows local sources. |
+| A plugin's `type` (including a new plugin with `type: effector`) | forbidden, `plugin-type` |
+| Re-enabling an effector plugin the file disables | forbidden, `widens-effector` |
+| An effector plugin's `on_stale` | unsafe, `effector-behavior` |
+| An effector plugin's `reconcile_interval`, `targets_refresh`, `apply_timeout`, `reconcile_timeout`, `max_concurrency` | safe, `data-only` |
 
 A new plugin takes the class of its parts. So by design `apply_safe` lets an admin change
 the policy inputs that decide pass/fail (`policy_data`) or stop a plugin, with no host

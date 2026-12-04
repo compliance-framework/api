@@ -20,7 +20,7 @@ import (
 //
 //	O1  must be a JSON object ({} allowed)
 //	O2  compact size <= MaxOverlayBytes
-//	O3  no locked key (api, daemon, remote_config), even with a null value
+//	O3  no locked key (api, daemon, remote_config, effector), even with a null value
 //	O4  unknown keys are rejected
 //	O5  types: verbosity integer 0-2; agent_evidence.{enabled,emit_on_run_completion} bool,
 //	    interval a Go duration >= 0; plugins.*.config and labels values strings (or null);
@@ -33,6 +33,8 @@ import (
 //	O7  schedule parses with ParseSchedule
 //	O8  source (when non-null) and policy entries are non-empty
 //	O9  ${env:NAME} only in plugins.*.config values; NAME must not be forbidden
+//	O12 effector plugin fields: type in {"", collector, effector}; on_stale in its
+//	    vocabulary; durations positive; max_concurrency an integer >= 0
 //	O10 no string value equals MaskedValue
 //	O11 no key or string value contains a NUL character (Postgres cannot store it)
 func ValidateOverlay(overlay json.RawMessage) error {
@@ -57,7 +59,7 @@ func ValidateOverlay(overlay json.RawMessage) error {
 		val := obj[key]
 		ptr := Pointer(key)
 		switch key {
-		case "api", "daemon", "remote_config":
+		case "api", "daemon", "remote_config", "effector":
 			ov.add(ptr, FieldCodeLockedKey, "%s is set locally only and cannot be changed remotely", key)
 		case "verbosity":
 			if val != nil {
@@ -201,7 +203,8 @@ func (ov *overlayValidator) plugins(ptr string, v any) {
 			fptr := appendPointer(pptr, key)
 			if fv == nil {
 				switch key {
-				case "enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior":
+				case "enabled", "protocol_version", "schedule", "source", "policies", "config", "labels", "policy_data", "policy_behavior",
+					"type", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency":
 					continue // null deletes the key; the agent default applies
 				}
 			}
@@ -241,6 +244,8 @@ func (ov *overlayValidator) plugins(ptr string, v any) {
 						ov.stringArray(appendPointer(fptr, k), behavior[k])
 					}
 				}
+			case "type", "reconcile_interval", "targets_refresh", "on_stale", "apply_timeout", "reconcile_timeout", "max_concurrency":
+				ov.effectorPluginField(fptr, key, fv)
 			default:
 				ov.add(fptr, FieldCodeUnknownField, "unknown field %q", key)
 			}
@@ -363,24 +368,26 @@ func checkDuration(s string, min time.Duration) string {
 }
 
 // ValidateEditable checks an effective config except the locked blocks (api, daemon,
-// remote_config). The API uses it on redacted reported bases merged with an overlay, so it
-// never rejects masked values or a missing client secret. Rules: verbosity >= 0;
-// agent_evidence.interval a non-negative duration; every plugin non-nil with a non-empty
+// remote_config, effector). The API uses it on redacted reported bases merged with an
+// overlay, so it never rejects masked values or a missing client secret. Rules: verbosity >=
+// 0; agent_evidence.interval a non-negative duration; every plugin non-nil with a non-empty
 // source, a parseable schedule, protocol_version in {0,1,2} and non-empty policy entries;
-// env references obey O9.
+// effector plugin rules (effectorPlugin); env references obey O9.
 func (c Config) ValidateEditable() error {
 	return asError(c.validateEditable())
 }
 
 // Validate is the agent's full check of an effective config: ValidateEditable plus the api
-// block (url required, both or neither credential, client_id a UUID) and remote_config (mode
-// enum, poll_interval >= MinPollInterval, valid glob patterns). File-origin leniency (R34)
+// block (url required, both or neither credential, client_id a UUID), remote_config (mode
+// enum, poll_interval >= MinPollInterval, valid glob patterns) and the effector block
+// (validateEffector). File-origin leniency (R34)
 // and the explicit-0 protocol_version file check (R9) are agent concerns: the agent chooses
 // which FieldErrors to downgrade.
 func (c Config) Validate() error {
 	errs := c.validateEditable()
 	errs = append(errs, c.validateAPI()...)
 	errs = append(errs, c.validateRemoteConfig()...)
+	errs = append(errs, c.validateEffector()...)
 	return asError(errs)
 }
 
@@ -415,6 +422,7 @@ func (c Config) validateEditable() []FieldError {
 		for i, e := range p.Policies {
 			ov.policyEntry(pptr+"/policies/"+strconv.Itoa(i), e)
 		}
+		ov.effectorPlugin(pptr, p)
 	}
 
 	// O9 over the editable part of the document.
@@ -434,6 +442,7 @@ func (c Config) editableView() Config {
 	out.API = nil
 	out.RemoteConfig = nil
 	out.Daemon = false
+	out.Effector = nil
 	return out
 }
 
