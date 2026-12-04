@@ -391,6 +391,25 @@ func (s *Service) TouchFromHeartbeat(ctx context.Context, agentID uuid.UUID, cre
 	return err
 }
 
+// TouchFromEffectorRegistration records an effector registration against the instance
+// registry: an effector needs an instance row whatever its remote config mode
+// (wire-interface.md "PUT /api/agent/instances/{instanceId}/effector"). It upserts
+// last_seen_at and credential_id; at the per-agent cap (every counted instance fresh) it fails
+// with ErrInstanceLimit instead of skipping, as heartbeats do.
+func (s *Service) TouchFromEffectorRegistration(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID) error {
+	now := s.now()
+	row := &relational.AgentInstance{
+		AgentID:      agentID,
+		InstanceID:   instanceID,
+		CredentialID: credentialID,
+		FirstSeenAt:  now,
+		LastSeenAt:   now,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	return s.upsert(ctx, row, []string{"last_seen_at", "credential_id", "updated_at"}, false)
+}
+
 // upsert updates the instance row when it exists, else inserts it after the cap check under
 // a lock on the agent row (so concurrent first reports cannot overshoot the cap). The update
 // writes exactly the given columns from row, zero values included; UpdateColumns (no hooks)
