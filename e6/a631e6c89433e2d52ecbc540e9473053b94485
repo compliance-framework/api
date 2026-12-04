@@ -1,4 +1,0 @@
-lisa-design:
-- Owner decision 2026-12-04 (not to re-litigate): the heartbeat held-digest resync and the admin resync are gone; the agent fetches effects at startup only; recovery is the API's (retries, 24h give-up, failures recorded, a person re-sends).
-- sdk/types keeps EffectorHeartbeat.HeldDigest (json:"-") and EffectorHeartbeatResponse.Resync (never marshalled or read) as Deprecated fields, so the agent at #180, which still references them, builds against this SDK (spec rule: an sdk/ change must stay buildable by the agent). Drop them once the agent stops referencing them. Never reference them outside sdk/types (staticcheck SA1019 is on).
-- No migration for dropped columns (held_digest, resync_requested): the models are unreleased; AutoMigrate leaves any dev column in place, harmlessly.
