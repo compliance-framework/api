@@ -44,7 +44,6 @@ type EffectorInstanceView struct {
 	Revision     int64      `json:"revision"`
 	RegisteredAt time.Time  `json:"registered-at"`
 	HeartbeatAt  *time.Time `json:"heartbeat-at,omitempty"`
-	HeldDigest   string     `json:"held-digest,omitempty"`
 	// Fresh: seen within the API's instance stale-after window.
 	Fresh bool `json:"fresh"`
 }
@@ -208,9 +207,6 @@ func (s *Service) View(ctx context.Context, agentID uuid.UUID) (*AgentEffectorVi
 		v := EffectorInstanceView{
 			InstanceID: i.InstanceID, Version: i.Version, Revision: i.Revision, RegisteredAt: i.RegisteredAt,
 			HeartbeatAt: i.HeartbeatAt, Fresh: !seen.Before(now.Add(-s.staleAfter)),
-		}
-		if i.HeldDigest != nil {
-			v.HeldDigest = *i.HeldDigest
 		}
 		out.Instances = append(out.Instances, v)
 	}

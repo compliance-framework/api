@@ -4273,7 +4273,7 @@ const docTemplate = `{
         },
         "/agent/heartbeat": {
             "post": {
-                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none. A NUL character in effector.held_digest is a 400.",
+                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"delivery_keys\"}} (snake_case); others get none. The effector block's held_digest, which older agents send, is ignored, and the response has no resync: agents fetch their effects at startup only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -38828,9 +38828,6 @@ const docTemplate = `{
                 "heartbeat-at": {
                     "type": "string"
                 },
-                "held-digest": {
-                    "type": "string"
-                },
                 "instance-id": {
                     "type": "string"
                 },
@@ -42639,7 +42636,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "effector": {
-                    "description": "Effector is sent by agents running effector plugins: the registration revision and\nthe digest of the effects the agent holds. Honored only on agent-authenticated\nheartbeats.",
+                    "description": "Effector is sent by agents running effector plugins: the registration revision.\nHonored only on agent-authenticated heartbeats. A held_digest older agents send is\nignored.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.EffectorHeartbeat"
@@ -44122,7 +44119,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "delivery-failed": {
-                    "description": "DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it\nwhen it next fetches its effects (a resync once it's back).",
+                    "description": "DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it\nwhen it next fetches its effects (at its next start), or when a person re-sends it.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handler.effectDeliveryFailedResponse"
@@ -58463,10 +58460,6 @@ const docTemplate = `{
         "types.EffectorHeartbeat": {
             "type": "object",
             "properties": {
-                "held_digest": {
-                    "description": "sha256 over the sorted (effect ID, generation) pairs held",
-                    "type": "string"
-                },
                 "registration_revision": {
                     "type": "integer"
                 }
@@ -58480,9 +58473,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.DeliveryKey"
                     }
-                },
-                "resync": {
-                    "type": "boolean"
                 }
             }
         },

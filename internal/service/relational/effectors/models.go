@@ -317,7 +317,6 @@ type AgentEffectorInstance struct {
 	BodyDigest   string     `gorm:"type:text"`
 	Version      string     `gorm:"type:text"`
 	RegisteredAt time.Time  `gorm:"not null"`
-	HeldDigest   *string    `gorm:"type:text"`
 	HeartbeatAt  *time.Time `gorm:""`
 }
 

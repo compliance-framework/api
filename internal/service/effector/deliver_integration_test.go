@@ -253,7 +253,7 @@ func (s *DelivererSuite) TestTransportErrorIsStorable() {
 
 // agentEntry is the agent's effect store entry (compliance-framework/agent,
 // internal/effector/entry.go), verbatim but for its name and the fields the test doesn't
-// use. On a resync and at startup the agent applies a fetched effect only when Behind.
+// use. At startup the agent applies a fetched effect only when Behind.
 type agentEntry struct {
 	Effect types.Effect
 }
@@ -270,7 +270,7 @@ func (e *agentEntry) Behind() bool {
 }
 
 // A delivery that gives up isn't a report of its generation: the applied report stays the
-// agent's last one, so the effect the agent fetches on a resync is behind and the agent
+// agent's last one, so the effect the agent fetches at its next start is behind and the agent
 // applies it. The agent's report of that generation releases it (held) and clears the
 // undelivered record, and so does a later generation's successful delivery.
 func (s *DelivererSuite) TestGiveUpIsNotAReport() {
@@ -307,7 +307,7 @@ func (s *DelivererSuite) TestGiveUpIsNotAReport() {
 	s.Contains(*e.UndeliveredReason, "503")
 	s.True(e.Held)
 
-	// The agent is back: the resync fetches its effects, and generation 2 is behind.
+	// The agent restarts: it fetches its effects, and generation 2 is behind.
 	docs, _, err := svc.ListEffects(ctx, agentID, "", "", "", 100)
 	s.Require().NoError(err)
 	s.Require().Len(docs, 1)

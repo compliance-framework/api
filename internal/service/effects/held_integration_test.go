@@ -16,8 +16,8 @@ import (
 // A cleared effect whose subject matches again before its clear is reported: it turns
 // pending (inside for) without a new generation, and the agent, which holds it as inactive,
 // then reports the cleared generation applied. That drops it from the held set as the agent
-// drops it (wire-interface.md, What the agent holds), and the held digests match; it stays
-// dropped if the subject passes again before entering.
+// drops it (wire-interface.md, What the agent holds); it stays dropped if the subject passes
+// again before entering.
 func (s *EngineSuite) TestClearedReportWhilePending() {
 	ctx := context.Background()
 	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil)
@@ -46,10 +46,7 @@ func (s *EngineSuite) TestClearedReportWhilePending() {
 	s.Require().Equal(int64(2), e.Generation, "no new generation while pending")
 
 	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 2, Status: types.EffectStatusApplied}))
-	s.False(s.effect(aliceTarget).Held, "the applied cleared generation is final")
-	digest, err := svc.DesiredHeldDigest(ctx, *s.agent.ID)
-	s.Require().NoError(err)
-	s.Equal(effector.HeldDigest(nil), digest, "the agent dropped it too")
+	s.False(s.effect(aliceTarget).Held, "the applied cleared generation is final, as the agent drops it")
 
 	s.at(20 * time.Minute)
 	s.collect(stream, "UALICE", "satisfied")

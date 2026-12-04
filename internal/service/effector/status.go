@@ -2,14 +2,11 @@ package effector
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -38,72 +35,19 @@ var (
 // DefaultEffectsPageSize is the page size of the agent's effects list.
 const DefaultEffectsPageSize = 100
 
-// HeldPair is one (effect ID, generation) of a held set.
-type HeldPair struct {
-	ID         string
-	Generation int64
-}
-
-// HeldDigest is the heartbeat's held_digest over pairs, in the agent's format: "sha256:" and
-// the hex SHA-256 over "<effect-id> <generation>\n" lines sorted by effect ID. An empty set
-// hashes the empty string.
-func HeldDigest(pairs []HeldPair) string {
-	sorted := slices.Clone(pairs)
-	slices.SortFunc(sorted, func(a, b HeldPair) int { return strings.Compare(a.ID, b.ID) })
-	h := sha256.New()
-	for _, p := range sorted {
-		h.Write([]byte(p.ID))
-		h.Write([]byte{' '})
-		h.Write([]byte(strconv.FormatInt(p.Generation, 10)))
-		h.Write([]byte{'\n'})
-	}
-	return "sha256:" + hex.EncodeToString(h.Sum(nil))
-}
-
-// DesiredHeldDigest is the digest of the set the API wants the agent to hold.
-func (s *Service) DesiredHeldDigest(ctx context.Context, agentID uuid.UUID) (string, error) {
-	var rows []struct {
-		ID         uuid.UUID
-		Generation int64
-	}
-	if err := s.db.WithContext(ctx).Model(&effectors.Effect{}).Select("id", "generation").
-		Where("agent_id = ? AND held", agentID).Scan(&rows).Error; err != nil {
-		return "", err
-	}
-	pairs := make([]HeldPair, 0, len(rows))
-	for _, r := range rows {
-		pairs = append(pairs, HeldPair{ID: r.ID.String(), Generation: r.Generation})
-	}
-	return HeldDigest(pairs), nil
-}
-
-// Heartbeat handles a heartbeat's effector block: it stores the held digest, re-checks the
-// agent's rule actions, compares the digest with the desired held set, consumes an admin's
-// resync request, and enqueues verification while it's pending.
-func (s *Service) Heartbeat(ctx context.Context, agentID, instanceID uuid.UUID, block types.EffectorHeartbeat) (*types.EffectorHeartbeatResponse, error) {
-	db := s.db.WithContext(ctx)
+// Heartbeat handles a heartbeat's effector block: it records the instance's heartbeat,
+// re-checks the agent's rule actions, and enqueues verification while it's pending. It
+// answers with the delivery keys. The agent fetches its effects at startup only: recovering
+// a failed delivery is the API's (its retries, the 24h give-up, a person's re-send).
+func (s *Service) Heartbeat(ctx context.Context, agentID, instanceID uuid.UUID) (*types.EffectorHeartbeatResponse, error) {
 	now := s.now().UTC()
-	digest := block.HeldDigest
-	if err := db.Model(&effectors.AgentEffectorInstance{}).Where("agent_id = ? AND instance_id = ?", agentID, instanceID).
-		Updates(map[string]any{"held_digest": digest, "heartbeat_at": now}).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&effectors.AgentEffectorInstance{}).Where("agent_id = ? AND instance_id = ?", agentID, instanceID).
+		Update("heartbeat_at", now).Error; err != nil {
 		return nil, err
 	}
 	// A heartbeat keeps the instance fresh: rule actions degraded while it was stale recover.
 	if err := s.RecheckRuleActions(ctx, s.db, agentID); err != nil {
 		s.logger.Warnw("Failed to re-check the agent's rule actions", "agent_id", agentID, "error", err)
-	}
-	desired, err := s.DesiredHeldDigest(ctx, agentID)
-	if err != nil {
-		return nil, err
-	}
-	resync := desired != digest
-	res := db.Model(&effectors.AgentEffector{}).Where("agent_id = ? AND resync_requested", agentID).
-		Updates(map[string]any{"resync_requested": false, "updated_at": now})
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	if res.RowsAffected > 0 {
-		resync = true
 	}
 	ae, err := s.agentEffector(ctx, s.db, agentID)
 	if err != nil {
@@ -112,7 +56,7 @@ func (s *Service) Heartbeat(ctx context.Context, agentID, instanceID uuid.UUID, 
 	if s.needsVerify(ae) {
 		s.enqueueVerify(ctx, agentID)
 	}
-	return &types.EffectorHeartbeatResponse{Resync: resync, DeliveryKeys: s.DeliveryKeys()}, nil
+	return &types.EffectorHeartbeatResponse{DeliveryKeys: s.DeliveryKeys()}, nil
 }
 
 // hasActions reports whether the agent has registered any effector action.

@@ -30,7 +30,7 @@ func (h *heartbeatClient) Create(ctx context.Context, heartbeat types.Heartbeat)
 }
 
 // Send posts a heartbeat (POST /api/agent/heartbeat) and returns the response body. Use it
-// to send the effector block: a 201 with {"effector": {"resync", "delivery_keys"}} answers
+// to send the effector block: a 201 with {"effector": {"delivery_keys"}} answers
 // agents that send one. An empty body (older APIs, or no effector block) yields a
 // HeartbeatResponse with a nil Effector. Any status other than 201 is an *APIStatusError.
 // Create is unchanged for agents that don't need the response.

@@ -224,7 +224,8 @@ func (d *Deliverer) retryOrGiveUp(ctx context.Context, effect *effectors.Effect,
 // generation, shown as "delivery failed") and that the agent's effector is failing. It
 // leaves the applied report alone: the agent never received the generation, and an agent
 // applies a fetched effect only when its applied generation is older than its generation.
-// The heartbeat digest resyncs the agent once it's back, and it then applies this one.
+// The agent applies this one when it next fetches its effects (at its next start), or when a
+// person re-sends it.
 func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason string) {
 	now := d.now().UTC()
 	reason = effectors.StorableText(reason, maxRecordedResponseBytes)

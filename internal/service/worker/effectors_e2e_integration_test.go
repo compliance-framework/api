@@ -289,15 +289,14 @@ func (s *EffectorsEndToEndSuite) TestEvidenceToSignedDeliveries() {
 	s.Nil(doc.Applied)
 	s.Zero(agentListener.rejected)
 
-	// 6. The agent reports the status; its held digest matches.
+	// 6. The agent reports the status; a heartbeat answers with the delivery keys.
 	s.Require().NoError(agentClient.Effector.ReportStatus(ctx, doc.ID, types.EffectStatusReport{
 		Generation: 1, Status: types.EffectStatusApplied, Refs: map[string]any{"ts": "1700000000.1"},
 		Links: []types.EffectLink{{Rel: "message", Href: "https://slack.example/archives/D1/p1"}}, ObservedAt: time.Now(),
 	}))
-	held := effector.HeldDigest([]effector.HeldPair{{ID: doc.ID, Generation: 1}})
-	hb, err := agentClient.Heartbeat.Send(ctx, types.Heartbeat{UUID: instance, CreatedAt: time.Now(), Effector: &types.EffectorHeartbeat{RegistrationRevision: reg.Revision, HeldDigest: held}})
+	hb, err := agentClient.Heartbeat.Send(ctx, types.Heartbeat{UUID: instance, CreatedAt: time.Now(), Effector: &types.EffectorHeartbeat{RegistrationRevision: reg.Revision}})
 	s.Require().NoError(err)
-	s.False(hb.Effector.Resync)
+	s.NotEmpty(hb.Effector.DeliveryKeys)
 	listed, err := agentClient.Effector.ListAllEffects(ctx, "", "")
 	s.Require().NoError(err)
 	s.Require().Len(listed, 1)
@@ -324,9 +323,6 @@ func (s *EffectorsEndToEndSuite) TestEvidenceToSignedDeliveries() {
 	listed, err = agentClient.Effector.ListAllEffects(ctx, "", "")
 	s.Require().NoError(err)
 	s.Empty(listed)
-	hb, err = agentClient.Heartbeat.Send(ctx, types.Heartbeat{UUID: instance, CreatedAt: time.Now(), Effector: &types.EffectorHeartbeat{RegistrationRevision: reg.Revision, HeldDigest: effector.HeldDigest(nil)}})
-	s.Require().NoError(err)
-	s.False(hb.Effector.Resync)
 
 	var deliveries []effectors.EffectDelivery
 	s.Require().NoError(s.DB.Where("effect_id = ?", doc.ID).Order("id").Find(&deliveries).Error)

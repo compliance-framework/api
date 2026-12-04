@@ -8,14 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestHeldDigestMatchesTheAgentVector(t *testing.T) {
-	// The agent's pinned vector: sha256("a 2\nb 5\nc 1\n").
-	got := HeldDigest([]HeldPair{{ID: "c", Generation: 1}, {ID: "a", Generation: 2}, {ID: "b", Generation: 5}})
-	require.Equal(t, "sha256:7b423cd736ec8fb0c21dd1f16d577b85986648ed3df0d7b785543dca39ab5945", got)
-	// An empty set hashes the empty string.
-	require.Equal(t, "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", HeldDigest(nil))
-}
-
 func TestMergeRefs(t *testing.T) {
 	stored := map[string]any{"ts": "1", "channel": "C1", "keep": true}
 	got := MergeRefs(stored, map[string]any{"ts": "2", "channel": nil, "new": 3})

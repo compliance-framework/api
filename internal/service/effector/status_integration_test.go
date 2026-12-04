@@ -168,32 +168,18 @@ func (s *RegistrationSuite) TestHeartbeat() {
 	s.setBaseURL("https://agent.example", effectors.AgentEffectorPendingVerify)
 	_, err := s.register(notifyRegistration("https://agent.example"))
 	s.Require().NoError(err)
-	a := s.seedEffect(s.agent, "slack-user:UA", effectors.EffectStateActive, 2, true)
-	b := s.seedEffect(s.agent, "slack-user:UB", effectors.EffectStateActive, 5, true)
-	s.seedEffect(s.agent, "slack-user:UC", effectors.EffectStateInactive, 1, false)
-
-	held := HeldDigest([]HeldPair{{ID: b.ID.String(), Generation: 5}, {ID: a.ID.String(), Generation: 2}})
-	send := func(digest string) *types.EffectorHeartbeatResponse {
-		resp, err := s.svc.Heartbeat(ctx, s.agent, s.instance, types.EffectorHeartbeat{RegistrationRevision: 1, HeldDigest: digest})
+	send := func() *types.EffectorHeartbeatResponse {
+		resp, err := s.svc.Heartbeat(ctx, s.agent, s.instance)
 		s.Require().NoError(err)
 		return resp
 	}
 	before := s.jobs.count()
-	resp := send(held)
-	s.False(resp.Resync)
+	resp := send()
 	s.Equal(s.signer.DeliveryKeys(), resp.DeliveryKeys)
 	s.Equal(before+1, s.jobs.count(), "pending-verify enqueues verification")
 
-	s.True(send(HeldDigest(nil)).Resync, "a different held set resyncs")
-
-	// An admin's resync is answered once.
-	s.Require().NoError(s.DB.Model(&effectors.AgentEffector{}).Where("agent_id = ?", s.agent).Update("resync_requested", true).Error)
-	s.True(send(held).Resync)
-	s.False(send(held).Resync)
-
 	var inst effectors.AgentEffectorInstance
 	s.Require().NoError(s.DB.First(&inst, "agent_id = ? AND instance_id = ?", s.agent, s.instance).Error)
-	s.Equal(held, *inst.HeldDigest)
 	s.NotNil(inst.HeartbeatAt)
 
 	// A heartbeat keeps the instance fresh: a rule action degraded while it was stale recovers.
@@ -201,7 +187,7 @@ func (s *RegistrationSuite) TestHeartbeat() {
 	rule := effectors.Rule{Name: "stale", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true",
 		Actions: []effectors.RuleAction{{AgentID: s.agent, EffectorAction: "notify-owner", TargetIdentity: &ua, Status: effectors.RuleActionStatusDegraded}}}
 	s.Require().NoError(s.DB.Create(&rule).Error)
-	send(held)
+	send()
 	s.Equal([]string{effectors.RuleActionStatusOK}, s.ruleActionStatuses(rule.ID))
 }
 

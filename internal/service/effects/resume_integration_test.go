@@ -157,8 +157,8 @@ func (s *EngineSuite) TestLoweringMaxRepeatsFinishesAtTheNextRepeat() {
 
 // Repeats raised while the finished generation is unreported (the agent is down): the effect
 // stays finished, so the agent's later applied report of that generation drops it from the
-// held set as the agent drops it (wire-interface.md, What the agent holds), and the held
-// digests match. Its next repeat is then delivered as repeated, state active.
+// held set as the agent drops it (wire-interface.md, What the agent holds). Its next repeat
+// is then delivered as repeated, state active.
 func (s *EngineSuite) TestFinishedReportAfterResume() {
 	e := s.finishAlice()
 	s.Require().True(e.Held)
@@ -168,10 +168,7 @@ func (s *EngineSuite) TestFinishedReportAfterResume() {
 	ctx := context.Background()
 	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil)
 	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 3, Status: types.EffectStatusApplied}))
-	s.False(s.effect(aliceTarget).Held, "the applied finished generation is final")
-	digest, err := svc.DesiredHeldDigest(ctx, *s.agent.ID)
-	s.Require().NoError(err)
-	s.Equal(effector.HeldDigest(nil), digest, "the agent dropped it too")
+	s.False(s.effect(aliceTarget).Held, "the applied finished generation is final, as the agent drops it")
 
 	s.at(190 * time.Minute)
 	s.tick(aliceTarget)
@@ -182,7 +179,4 @@ func (s *EngineSuite) TestFinishedReportAfterResume() {
 	s.True(e.Held)
 	h := s.history(e.ID)
 	s.Equal(effectors.EffectStateActive, h[len(h)-1].State, "delivered as active")
-	digest, err = svc.DesiredHeldDigest(ctx, *s.agent.ID)
-	s.Require().NoError(err)
-	s.Equal(effector.HeldDigest([]effector.HeldPair{{ID: e.ID.String(), Generation: 4}}), digest)
 }

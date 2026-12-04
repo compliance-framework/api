@@ -355,8 +355,6 @@ definitions:
         type: boolean
       heartbeat-at:
         type: string
-      held-digest:
-        type: string
       instance-id:
         type: string
       registered-at:
@@ -2774,9 +2772,9 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.EffectorHeartbeat'
         description: |-
-          Effector is sent by agents running effector plugins: the registration revision and
-          the digest of the effects the agent holds. Honored only on agent-authenticated
-          heartbeats.
+          Effector is sent by agents running effector plugins: the registration revision.
+          Honored only on agent-authenticated heartbeats. A held_digest older agents send is
+          ignored.
       uuid:
         description: UUID is the agent instance id.
         type: string
@@ -3805,7 +3803,7 @@ definitions:
         - $ref: '#/definitions/handler.effectDeliveryFailedResponse'
         description: |-
           DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it
-          when it next fetches its effects (a resync once it's back).
+          when it next fetches its effects (at its next start), or when a person re-sends it.
       document:
         allOf:
         - $ref: '#/definitions/types.EffectorWebhook'
@@ -13510,9 +13508,6 @@ definitions:
     type: object
   types.EffectorHeartbeat:
     properties:
-      held_digest:
-        description: sha256 over the sorted (effect ID, generation) pairs held
-        type: string
       registration_revision:
         type: integer
     type: object
@@ -13522,8 +13517,6 @@ definitions:
         items:
           $ref: '#/definitions/types.DeliveryKey'
         type: array
-      resync:
-        type: boolean
     type: object
   types.EffectorObservationType:
     properties:
@@ -17409,9 +17402,10 @@ paths:
         the instance if needed. That registration is authorized by heartbeat:ingest,
         not agent:sync: removing sync from an agent''s role stops overlay fetches
         and config reports, not instance registration by heartbeats. An agent-authenticated
-        heartbeat with an effector block gets a body: {"effector": {"resync", "delivery_keys"}}
-        (snake_case); others get none. A NUL character in effector.held_digest is
-        a 400.'
+        heartbeat with an effector block gets a body: {"effector": {"delivery_keys"}}
+        (snake_case); others get none. The effector block''s held_digest, which older
+        agents send, is ignored, and the response has no resync: agents fetch their
+        effects at startup only.'
       parameters:
       - description: Heartbeat payload
         in: body
