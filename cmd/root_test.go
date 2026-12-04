@@ -38,3 +38,18 @@ func TestBindEnvironmentVariables_ConfigLoadersReadEnv(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &config.SSPTemplateConfig{DiscoverySchedule: "0 7 * * * *", StaleAfter: 48 * time.Hour}, template)
 }
+
+func TestBindEnvironmentVariables_EffectorConfigReadsEnv(t *testing.T) {
+	t.Setenv("CCF_EFFECTOR_SIGNING_KEY", "/keys/current.pem")
+	t.Setenv("CCF_EFFECTOR_SIGNING_KEY_NEXT", "/keys/next.pem")
+	t.Setenv("CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS", "true")
+	t.Setenv("CCF_EFFECTOR_CEL_COST_LIMIT", "5000")
+	t.Setenv("CCF_EFFECTOR_DELIVERY_TIMEOUT", "3s")
+
+	cfg := config.LoadEffectorConfig()
+	require.Equal(t, "/keys/current.pem", cfg.SigningKeyPath)
+	require.Equal(t, "/keys/next.pem", cfg.SigningKeyNextPath)
+	require.True(t, cfg.AllowInsecureWebhooks)
+	require.Equal(t, uint64(5000), cfg.CELCostLimit)
+	require.Equal(t, 3*time.Second, cfg.DeliveryTimeout)
+}

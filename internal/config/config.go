@@ -49,6 +49,7 @@ type Config struct {
 	Playback                          *PlaybackConfig
 	Agents                            *AgentsConfig
 	Artifact                          *ArtifactConfig
+	Effector                          *EffectorConfig
 	EvidenceSubjects                  *EvidenceSubjectConfig
 	EvidenceBatch                     *EvidenceBatchConfig
 	Lineage                           *LineageConfig
@@ -310,6 +311,7 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 		Playback:                          LoadPlaybackConfig(),
 		Agents:                            LoadAgentsConfig(),
 		Artifact:                          LoadArtifactConfig(),
+		Effector:                          LoadEffectorConfig(),
 	}
 
 }

@@ -10,7 +10,9 @@ import (
 
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/converters/labelfilter"
+	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/relational/subjects"
 	"github.com/compliance-framework/api/internal/service/relational/templates"
 	"github.com/google/uuid"
@@ -77,6 +79,9 @@ type EvidenceService struct {
 	riskEnqueuer RiskJobEnqueuer
 	cdResolver   ComponentDefinitionResolver
 	signingSvc   *SigningService
+	// domainEvents makes Create record an evidence subject-changed domain event for the
+	// stream, in the evidence's transaction (the effector rule engine's outbox).
+	domainEvents bool
 }
 
 var unixEpochUTC = time.Unix(0, 0).UTC()
@@ -98,6 +103,16 @@ type EvidenceServiceOption func(*EvidenceService)
 func WithComponentDefinitionResolver(resolver ComponentDefinitionResolver) EvidenceServiceOption {
 	return func(s *EvidenceService) {
 		s.cdResolver = resolver
+	}
+}
+
+// WithDomainEvents makes Create write a subject-changed domain event for the evidence's
+// stream in the same transaction as the evidence, for the effector rule engine. Batch ingest
+// stores each item through Create, so it records them too; the dispatcher folds repeated
+// rows for one stream into one evaluation.
+func WithDomainEvents() EvidenceServiceOption {
+	return func(s *EvidenceService) {
+		s.domainEvents = true
 	}
 }
 
@@ -238,6 +253,12 @@ func (s *EvidenceService) Create(ctx context.Context, params CreateEvidenceParam
 				return err
 			}
 			params.Evidence.Signature = signature
+		}
+
+		if s.domainEvents {
+			if err := outbox.SubjectChanged(tx, effectors.SourceEvidence, params.Evidence.UUID); err != nil {
+				return err
+			}
 		}
 
 		if params.OnCreated != nil {
