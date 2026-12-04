@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -32,6 +31,7 @@ type createFilterRequest struct {
 	Name string `json:"name" yaml:"name" validate:"required"`
 	// System Security Plan ID. On PUT, omitted or null clears the binding to global.
 	SSPID      *uuid.UUID         `json:"sspId" yaml:"ssp_id" extensions:"x-nullable" example:"00000000-0000-0000-0000-000000000000" swaggertype:"string" format:"uuid"`
+	SSPIDKebab *uuid.UUID         `json:"ssp-id" yaml:"-" swaggerignore:"true"`
 	Filter     labelfilter.Filter `json:"filter" yaml:"filter" validate:"required"`
 	Controls   *[]string          `json:"controls" yaml:"controls"`
 	Components *[]string          `json:"components" yaml:"components"`
@@ -40,38 +40,31 @@ type createFilterRequest struct {
 	// scope changes. Requires sspId and a non-empty scope. On PUT, false stops following
 	// and keeps the current effective filter; omitted keeps the current state.
 	FollowSSPScope *bool `json:"followSspScope,omitempty" yaml:"-"`
+	// Badge changes the filter's public badge (docs/filter-badges.md) and needs the
+	// filter:publish permission unless it leaves the settings unchanged. Omitted keeps the
+	// current settings (POST: unpublished defaults); a supplied object replaces them.
+	Badge *filterBadgeRequest `json:"badge,omitempty" yaml:"-"`
 }
 
-// UnmarshalJSON accepts sspId in either camelCase or kebab-case ("ssp-id"). The
-// filters API convention is camelCase (see the SSPID doc comment above), but a client
-// that kebab-cases this field hits Echo's default binder leaving it nil rather than
-// erroring, so a PUT that means to move a filter's scope silently no-ops instead.
-func (r *createFilterRequest) UnmarshalJSON(data []byte) error {
-	type requestAlias struct {
-		Name       string             `json:"name"`
-		SSPIDCamel *uuid.UUID         `json:"sspId"`
-		SSPIDKebab *uuid.UUID         `json:"ssp-id"`
-		Filter     labelfilter.Filter `json:"filter"`
-		Controls   *[]string          `json:"controls"`
-		Components *[]string          `json:"components"`
-		Follow     *bool              `json:"followSspScope"`
-	}
+// filterBadgeRequest is the badge object of a filter create or update. Omitted fields
+// take the defaults on both create and update.
+type filterBadgeRequest struct {
+	// Enabled publishes the badge at /api/public/badges/{slug}.svg; it requires a slug.
+	Enabled bool `json:"enabled,omitempty"`
+	// Label is the badge's left-hand text: 1-64 characters after trimming, no control
+	// characters.
+	Label *string `json:"label,omitempty" example:"compliance"`
+	// Slug is the public identifier: lowercase letters, digits and single hyphens, at
+	// most 63 characters, unique across filters.
+	Slug *string `json:"slug,omitempty" example:"payments-production"`
+}
 
-	var decoded requestAlias
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
+// sspID keeps accepting the legacy kebab-case spelling without custom JSON decoding.
+func (r createFilterRequest) sspID() *uuid.UUID {
+	if r.SSPID != nil {
+		return r.SSPID
 	}
-
-	r.Name = decoded.Name
-	r.SSPID = decoded.SSPIDCamel
-	if r.SSPID == nil {
-		r.SSPID = decoded.SSPIDKebab
-	}
-	r.Filter = decoded.Filter
-	r.Controls = decoded.Controls
-	r.Components = decoded.Components
-	r.FollowSSPScope = decoded.Follow
-	return nil
+	return r.SSPIDKebab
 }
 
 // attachFilterResponsibilityRequest is the body for POST /filters/:id/responsibilities.
