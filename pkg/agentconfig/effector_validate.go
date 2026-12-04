@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compliance-framework/api/pkg/effector/params"
 	"github.com/compliance-framework/api/pkg/effector/targets"
 )
 
@@ -170,11 +171,64 @@ func (ov *overlayValidator) overlayActions(ptr string, v any) {
 				ov.boolean(fptr, fv)
 			case "config":
 				ov.object(fptr, fv)
+			case "params":
+				ov.overlayActionParams(fptr, fv)
 			default:
 				ov.add(fptr, FieldCodeUnknownField, "unknown field %q", key)
 			}
 		}
 	}
+}
+
+// overlayActionParams strictly checks plugins.<p>.actions.<a>.params in an overlay. A null
+// member deletes it.
+func (ov *overlayValidator) overlayActionParams(ptr string, v any) {
+	obj, ok := ov.object(ptr, v)
+	if !ok {
+		return
+	}
+	for _, key := range sortedKeys(obj) {
+		fv := obj[key]
+		fptr := appendPointer(ptr, key)
+		switch key {
+		case "defaults":
+			if fv != nil {
+				ov.object(fptr, fv)
+			}
+		case "locked":
+			if fv != nil {
+				locked, _ := ov.stringArray(fptr, fv)
+				ov.lockedParams(fptr, locked)
+			}
+		default:
+			ov.add(fptr, FieldCodeUnknownField, "unknown field %q", key)
+		}
+	}
+}
+
+// lockedParams checks params.locked entries: "*" or a dotted path of non-empty segments, each
+// listed once. Whether a path names a parameter of the plugin's schema is the agent's check.
+func (ov *overlayValidator) lockedParams(ptr string, locked []string) {
+	for i, l := range locked {
+		lptr := appendPointer(ptr, strconv.Itoa(i))
+		if !validLockedParam(l) {
+			ov.add(lptr, FieldCodeInvalidValue, "must be %q or a dotted parameter path such as on.repeated.text", params.LockAll)
+		} else if slices.Index(locked, l) != i {
+			ov.add(lptr, FieldCodeInvalidValue, "duplicate locked parameter %q", l)
+		}
+	}
+}
+
+func validLockedParam(s string) bool {
+	if s == params.LockAll {
+		return true
+	}
+	for _, seg := range strings.Split(s, ".") {
+		if seg == "" || strings.TrimSpace(seg) != seg {
+			return false
+		}
+	}
+	return true
 }
 
 // effectorPlugin checks one plugin's type and effector fields in a decoded config.
@@ -255,6 +309,9 @@ func (ov *overlayValidator) action(aptr, name string, a Action) {
 	ov.enum(aptr+"/on_clear", a.OnClear, OnClearValues)
 	ov.enum(aptr+"/on_stale", a.OnStale, OnStaleValues)
 	ov.duration(aptr+"/targets_refresh", a.TargetsRefresh)
+	if a.Params != nil {
+		ov.lockedParams(aptr+"/params/locked", a.Params.Locked)
+	}
 }
 
 // uniqueActionNames reports action names used by more than one plugin.

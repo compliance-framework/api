@@ -129,6 +129,8 @@ codes:
 | An action's `description` or `targets_refresh` | safe, `data-only` |
 | `plugins.<p>.actions.<a>.config.<key>` matching `overridable_action_config_flags` | safe, `overridable-action-config-flag` |
 | any other action config value | unsafe, `action-config-not-overridable` (`${env:}` references as for plugin config) |
+| Adding a `params.locked` entry | safe, `reduces-scope` |
+| Removing a `params.locked` entry, or changing a `params.defaults` value | unsafe, `action-params` |
 
 A new plugin takes the class of its parts. So by design `apply_safe` lets an admin change
 the policy inputs that decide pass/fail (`policy_data`) or stop a plugin, with no host

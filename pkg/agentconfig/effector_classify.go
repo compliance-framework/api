@@ -20,6 +20,9 @@ const (
 	ChangeReasonOverridableActionConfigFlag = "overridable-action-config-flag"
 	// ChangeReasonActionConfigNotOverridable: an action config key not listed there. Unsafe.
 	ChangeReasonActionConfigNotOverridable = "action-config-not-overridable"
+	// ChangeReasonActionParams: an action's params.defaults changed, or a params.locked entry
+	// was removed (rules may now set that parameter). Unsafe.
+	ChangeReasonActionParams = "action-params"
 )
 
 // normalizedPluginType maps "" to collector.
@@ -45,6 +48,12 @@ func normalizedPluginType(t string) string {
 //	action config key                                            safe if listed in
 //	    overridable_action_config_flags, unsafe otherwise; a new ${env:} reference is unsafe
 //	    and a forbidden one forbidden, as for plugin config
+//	params.locked entry added                                    safe (reduces-scope)
+//	params.locked entry removed, params.defaults key changed     unsafe (action-params)
+//
+// Params never widen what the effector can act on (actions, effects and targets stay as the
+// operator wrote them), so no params change is forbidden; they change wording and layout
+// the operator chose, like on_clear, so loosening them needs apply_all.
 func (cl classifier) classifyEffectorFields(ptr, name string, bp, ep *Plugin) []Change {
 	var out []Change
 	if normalizedPluginType(bp.Type) != normalizedPluginType(ep.Type) {
@@ -149,6 +158,7 @@ func (cl classifier) classifyAction(aptr, pluginName, actionName string, ba, ea 
 	if ba.TargetsRefresh != ea.TargetsRefresh {
 		out = append(out, Change{Path: aptr + "/targets_refresh", Safety: Safe, Reason: ChangeReasonDataOnly})
 	}
+	out = append(out, classifyActionParams(aptr, ba.Params, ea.Params)...)
 
 	for _, key := range unionMapKeys(ba.Config, ea.Config) {
 		bv, inBase := ba.Config[key]
@@ -178,6 +188,38 @@ func (cl classifier) classifyAction(aptr, pluginName, actionName string, ba, ea 
 			out = append(out, Change{Path: kptr, Safety: Safe, Reason: ChangeReasonOverridableActionConfigFlag})
 		} else {
 			out = append(out, Change{Path: kptr, Safety: Unsafe, Reason: ChangeReasonActionConfigNotOverridable})
+		}
+	}
+	return out
+}
+
+// classifyActionParams classifies an action's params (see classifyEffectorFields).
+func classifyActionParams(aptr string, bp, ep *ActionParams) []Change {
+	var bd, ed map[string]any
+	var bl, el []string
+	if bp != nil {
+		bd, bl = bp.Defaults, bp.Locked
+	}
+	if ep != nil {
+		ed, el = ep.Defaults, ep.Locked
+	}
+	var out []Change
+	for _, key := range unionMapKeys(bd, ed) {
+		bv, inBase := bd[key]
+		ev, inEff := ed[key]
+		if inBase == inEff && jsonValueEqual(bv, ev) {
+			continue
+		}
+		out = append(out, Change{Path: aptr + "/params/defaults/" + EscapePointerToken(key), Safety: Unsafe, Reason: ChangeReasonActionParams})
+	}
+	for _, l := range el {
+		if !slices.Contains(bl, l) {
+			out = append(out, Change{Path: aptr + "/params/locked", Safety: Safe, Reason: ChangeReasonReducesScope, Value: l})
+		}
+	}
+	for _, l := range bl {
+		if !slices.Contains(el, l) {
+			out = append(out, Change{Path: aptr + "/params/locked", Safety: Unsafe, Reason: ChangeReasonActionParams, Value: l})
 		}
 	}
 	return out
