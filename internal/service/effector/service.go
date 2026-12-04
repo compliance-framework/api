@@ -32,14 +32,15 @@ var ErrBaseURLMismatch = errors.New("base URL mismatch")
 // rule actions that use them), the effects they hold, their status reports and the
 // heartbeat's effector block.
 type Service struct {
-	db         *gorm.DB
-	signer     *Signer
-	jobs       Jobs
-	instances  *agentcfg.Service
-	staleAfter time.Duration
-	webBaseURL string
-	logger     *zap.SugaredLogger
-	now        func() time.Time
+	db            *gorm.DB
+	signer        *Signer
+	jobs          Jobs
+	instances     *agentcfg.Service
+	staleAfter    time.Duration
+	allowInsecure bool
+	webBaseURL    string
+	logger        *zap.SugaredLogger
+	now           func() time.Time
 }
 
 // NewService builds the service. signer may be nil (effectors off: no delivery keys); jobs
@@ -55,6 +56,9 @@ func NewService(db *gorm.DB, cfg *config.Config, signer *Signer, jobs Jobs, inst
 			s.staleAfter = cfg.Agents.InstanceStaleAfter
 		}
 		s.webBaseURL = strings.TrimRight(cfg.WebBaseURL, "/")
+		if cfg.Effector != nil {
+			s.allowInsecure = cfg.Effector.AllowInsecureWebhooks
+		}
 	}
 	return s
 }
@@ -203,7 +207,7 @@ func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID 
 	}
 	switch {
 	case ae == nil || ae.BaseURL == "":
-		return nil, fmt.Errorf("%w: no base URL is set for this agent; an admin sets the agent's effector base URL first", ErrBaseURLMismatch)
+		return nil, fmt.Errorf("%w: no base URL is set for this agent; an admin sets it with PUT /api/admin/agents/{id}/effector", ErrBaseURLMismatch)
 	case normalized != ae.BaseURL:
 		return nil, fmt.Errorf("%w: the instance's base URL %q differs from the agent's %q", ErrBaseURLMismatch, reg.BaseURL, ae.BaseURL)
 	}

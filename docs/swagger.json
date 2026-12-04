@@ -15,6 +15,76 @@
     "host": "localhost:8080",
     "basePath": "/api",
     "paths": {
+        "/admin/agents/{id}": {
+            "delete": {
+                "description": "Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped.",
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Delete an agent",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "delete-rules to delete the rules using the agent too",
+                        "name": "confirm",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/admin/agents/{id}/config": {
             "get": {
                 "description": "Returns the current configuration revision (overlay as an RFC 7396 merge patch, snake_case). Revision 0 means no overlay. The ETag is the plain revision number; send it as If-Match when saving. The overlay is verbatim for callers that also hold agent:configure; for every other caller it is redacted like an instance report (secret-like keys and values become ••••), and it is redacted whenever that check cannot be evaluated. Prefer ${env:NAME} placeholders to literal secrets.",
@@ -502,6 +572,208 @@
                     },
                     "428": {
                         "description": "Precondition Required",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/admin/agents/{id}/effector": {
+            "get": {
+                "description": "The agent's base URL and webhook status (not-set, pending-verify, ready, failing), its registered instances, its effector actions (as the most recently seen instance registered them), the rule actions using it, the last 24 hours of deliveries and the delivery keys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Get an agent's effector side",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-effector_AgentEffectorView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Sets where the API delivers the agent's effects ({base-url}/v1/webhook). https only, unless the API runs with CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS. The URL is normalized (scheme and host lowercased, default port and trailing slash removed; no query or fragment). A new or changed URL resets the agent to pending-verify and sends effector.verify.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Set an agent's effector base URL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Base URL",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.agentEffectorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-effector_AgentEffectorView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/admin/agents/{id}/effector/resync": {
+            "post": {
+                "description": "Asks the agent to fetch every effect again: its next heartbeat is answered with resync.",
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Resync an agent's effects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -38376,6 +38648,163 @@
                 }
             }
         },
+        "effector.AgentEffectorView": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/effector.EffectorActionView"
+                    }
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "agent-name": {
+                    "type": "string"
+                },
+                "base-url": {
+                    "description": "BaseURL is where deliveries go ({base-url}/v1/webhook); empty until an admin sets it.",
+                    "type": "string"
+                },
+                "deliveries": {
+                    "$ref": "#/definitions/effector.EffectorDeliveriesView"
+                },
+                "delivery-keys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.DeliveryKey"
+                    }
+                },
+                "instances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/effector.EffectorInstanceView"
+                    }
+                },
+                "resync-requested": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "description": "Status is not-set, pending-verify, ready or failing.",
+                    "type": "string"
+                },
+                "used-by": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/effector.RuleActionUseView"
+                    }
+                },
+                "verified-at": {
+                    "type": "string"
+                },
+                "verified-kid": {
+                    "type": "string"
+                },
+                "webhook-url": {
+                    "type": "string"
+                }
+            }
+        },
+        "effector.EffectorActionView": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "effect": {
+                    "type": "string"
+                },
+                "fresh": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "on-clear": {
+                    "type": "string"
+                },
+                "plugin": {
+                    "type": "string"
+                },
+                "rule-kinds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "target-schemes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectorTargetScheme"
+                    }
+                },
+                "targets": {
+                    "$ref": "#/definitions/types.EffectorActionTargets"
+                }
+            }
+        },
+        "effector.EffectorDeliveriesView": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "delivered": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                }
+            }
+        },
+        "effector.EffectorInstanceView": {
+            "type": "object",
+            "properties": {
+                "fresh": {
+                    "description": "Fresh: seen within the API's instance stale-after window.",
+                    "type": "boolean"
+                },
+                "heartbeat-at": {
+                    "type": "string"
+                },
+                "held-digest": {
+                    "type": "string"
+                },
+                "instance-id": {
+                    "type": "string"
+                },
+                "registered-at": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "effector.RuleActionUseView": {
+            "type": "object",
+            "properties": {
+                "effector-action": {
+                    "type": "string"
+                },
+                "rule-action-id": {
+                    "type": "string"
+                },
+                "rule-id": {
+                    "type": "string"
+                },
+                "rule-name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "evidence.SignatureDetail": {
             "type": "object",
             "properties": {
@@ -40515,6 +40944,19 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/digest.EvidenceSummary"
+                        }
+                    ]
+                }
+            }
+        },
+        "handler.GenericDataResponse-effector_AgentEffectorView": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Wrapped response data",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/effector.AgentEffectorView"
                         }
                     ]
                 }
@@ -42823,6 +43265,15 @@
                 },
                 "revision": {
                     "type": "integer"
+                }
+            }
+        },
+        "handler.agentEffectorRequest": {
+            "type": "object",
+            "properties": {
+                "base-url": {
+                    "description": "BaseURL is the agent's base URL; deliveries go to {base-url}/v1/webhook. https only\nunless CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS.",
+                    "type": "string"
                 }
             }
         },
