@@ -213,7 +213,8 @@ JWT; an anonymous heartbeat (public agent endpoints on) never carries effector s
 - The heartbeat doesn't compare what the agent holds. The agent fetches its effects at
   startup only, and missed deliveries are the API's to recover
   ([recovery](#recovery)). A `held_digest` that older agents send is ignored, and the
-  response has no `resync`: an agent that reads one gets `false`.
+  response has no `resync`, so an older agent that reads it gets `false`. The SDK has
+  neither field.
 
 Agents that don't send an `effector` block still get `201` with no body. The SDK's `Create`
 discards the response (`sdk/heartbeat.go`); a separate method returns it, so older agents

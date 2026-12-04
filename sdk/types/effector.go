@@ -277,12 +277,11 @@ type EffectPage struct {
 }
 
 // EffectorHeartbeat is the effector block of a heartbeat (snake_case, like the heartbeat).
+// The API doesn't compare what an agent holds: an agent fetches its effects at startup only,
+// and the API retries, records and re-sends failed deliveries. A held_digest that an older
+// agent sends is ignored.
 type EffectorHeartbeat struct {
 	RegistrationRevision int64 `json:"registration_revision"`
-	// Deprecated: never sent. The API doesn't compare held sets any more: an agent fetches
-	// its effects at startup only, and the API retries, records and re-sends failed
-	// deliveries. Kept so agents that still set it build.
-	HeldDigest string `json:"-"`
 }
 
 // HeartbeatResponse is the body of a 201 heartbeat response. Older APIs send no body, and
@@ -291,12 +290,9 @@ type HeartbeatResponse struct {
 	Effector *EffectorHeartbeatResponse `json:"effector,omitempty"`
 }
 
-// EffectorHeartbeatResponse carries the delivery keys.
+// EffectorHeartbeatResponse carries the delivery keys. There's no resync: the API never asks
+// an agent to fetch its effects again.
 type EffectorHeartbeatResponse struct {
-	// Deprecated: always false, and neither sent nor read. The API no longer asks an agent to
-	// fetch its effects again (an agent fetches them at startup only). Kept so agents that
-	// still read it build.
-	Resync       bool `swaggerignore:"true"`
 	DeliveryKeys []DeliveryKey
 }
 
@@ -327,7 +323,6 @@ func (r *EffectorHeartbeatResponse) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
 	}
-	r.Resync = false
 	r.DeliveryKeys = nil
 	for _, k := range in.DeliveryKeys {
 		r.DeliveryKeys = append(r.DeliveryKeys, DeliveryKey(k))
