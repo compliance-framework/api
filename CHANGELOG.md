@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.0](https://github.com/compliance-framework/api/compare/v0.22.6...v0.23.0) (2026-12-04)
+
+
+### Features
+
+* add API specification for saved evidence filter badges ([#586](https://github.com/compliance-framework/api/issues/586)) ([6489b70](https://github.com/compliance-framework/api/commit/6489b7005e62c8931ad36cf4b5803f90bebfab70))
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#635](https://github.com/compliance-framework/api/issues/635)) ([23b9005](https://github.com/compliance-framework/api/commit/23b90057b75787e349367256892116d41f66e8b1))
+
 ## [0.22.6](https://github.com/compliance-framework/api/compare/v0.22.5...v0.22.6) (2026-11-28)
 
 
