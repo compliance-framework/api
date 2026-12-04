@@ -9,7 +9,10 @@ import (
 // /api/agent/ use kebab-case JSON; the heartbeat keeps its existing snake_case.
 
 const (
-	// EffectorProtocolHeader is sent on every effector request in both directions.
+	// EffectorProtocolHeader names the effector protocol version. The API sends it on every
+	// delivery and on its effector route responses; the SDK's effector client sends it on
+	// its requests (the heartbeat doesn't). The API never reads it; an agent refuses a
+	// delivery whose value it doesn't speak (docs/effectors/wire-interface.md#versioning).
 	EffectorProtocolHeader = "ccf-effector-protocol"
 	// EffectorProtocolVersion is the protocol version this SDK speaks.
 	EffectorProtocolVersion = "1"
