@@ -58501,7 +58501,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "agent-id": {
-                    "description": "effector.verify",
+                    "description": "the recipient agent's ID, on every event",
                     "type": "string"
                 },
                 "challenge": {

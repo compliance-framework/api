@@ -184,12 +184,13 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 }
 
 // permanentRefusal reports whether an agent's answer refuses a delivery for good: a body it
-// can't take (400 malformed, 413 too large, 422 unknown event type) or headers it can't
-// (431). Retrying sends the same delivery, so it's recorded as undelivered instead.
+// can't take (400 malformed, 413 too large, 421 addressed to another agent, 422 unknown event
+// type) or headers it can't (431). Retrying sends the same delivery, so it's recorded as
+// undelivered instead.
 func permanentRefusal(code int) bool {
 	switch code {
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity,
-		http.StatusRequestHeaderFieldsTooLarge:
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusMisdirectedRequest,
+		http.StatusUnprocessableEntity, http.StatusRequestHeaderFieldsTooLarge:
 		return true
 	}
 	return false
