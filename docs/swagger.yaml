@@ -1055,6 +1055,15 @@ definitions:
         type: array
       meta: {}
     type: object
+  handler.GenericDataListResponse-handler_effectorActionResponse:
+    properties:
+      data:
+        description: Items from the list response
+        items:
+          $ref: '#/definitions/handler.effectorActionResponse'
+        type: array
+      meta: {}
+    type: object
   handler.GenericDataListResponse-handler_groupMemberResponse:
     properties:
       data:
@@ -1667,6 +1676,15 @@ definitions:
         type: array
       meta: {}
     type: object
+  handler.GenericDataListResponse-rules_Source:
+    properties:
+      data:
+        description: Items from the list response
+        items:
+          $ref: '#/definitions/rules.Source'
+        type: array
+      meta: {}
+    type: object
   handler.GenericDataListResponse-string:
     properties:
       data:
@@ -1899,6 +1917,13 @@ definitions:
       data:
         allOf:
         - $ref: '#/definitions/handler.ruleActionResponse'
+        description: Wrapped response data
+    type: object
+  handler.GenericDataResponse-handler_rulePreviewResponse:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/handler.rulePreviewResponse'
         description: Wrapped response data
     type: object
   handler.GenericDataResponse-handler_ruleResponse:
@@ -3571,6 +3596,85 @@ definitions:
         description: the granting group's name, when inherited
         type: string
     type: object
+  handler.effectorActionParamsResponse:
+    properties:
+      defaults:
+        additionalProperties: {}
+        description: Defaults are the operator's defaults ({} when none).
+        type: object
+      effective-defaults:
+        additionalProperties: {}
+        description: |-
+          EffectiveDefaults are what a rule that sets nothing gets: the schema's defaults merged
+          with the operator's. Locked fields always take these values.
+        type: object
+      locked:
+        description: Locked are the dotted paths rules can't set; "*" locks every
+          parameter.
+        items:
+          type: string
+        type: array
+      schema:
+        description: |-
+          Schema is the plugin's parameter schema (the pkg/effector/params subset); null when the
+          action takes no parameters.
+        type: object
+    type: object
+  handler.effectorActionResponse:
+    properties:
+      accepted-schemes:
+        description: |-
+          AcceptedSchemes are the target schemes a rule can pick for this action: the declared
+          schemes that appear in a targets.include pattern, in target-schemes order.
+        items:
+          $ref: '#/definitions/types.EffectorTargetScheme'
+        type: array
+      agent:
+        type: string
+      agent-name:
+        type: string
+      description:
+        type: string
+      effect:
+        type: string
+      fresh:
+        description: 'Fresh: an instance seen within the stale-after window registers
+          it.'
+        type: boolean
+      instances:
+        description: Instances is how many registered instances carry it.
+        type: integer
+      name:
+        type: string
+      observations:
+        items:
+          $ref: '#/definitions/types.EffectorObservationType'
+        type: array
+      on-clear:
+        type: string
+      params:
+        allOf:
+        - $ref: '#/definitions/handler.effectorActionParamsResponse'
+        description: |-
+          Params is what a rule action can set: the plugin's parameter schema, the operator's
+          defaults and locked paths.
+      plugin:
+        type: string
+      publish-targets:
+        type: boolean
+      rule-kinds:
+        items:
+          type: string
+        type: array
+      supports-exceptions:
+        type: boolean
+      target-schemes:
+        items:
+          $ref: '#/definitions/types.EffectorTargetScheme'
+        type: array
+      targets:
+        $ref: '#/definitions/types.EffectorActionTargets'
+    type: object
   handler.evidenceConfigResponse:
     properties:
       manual-subject-required:
@@ -3799,6 +3903,85 @@ definitions:
         type: string
       updatedAt:
         type: string
+    type: object
+  handler.previewAction:
+    properties:
+      cost:
+        $ref: '#/definitions/handler.previewCost'
+      effector:
+        $ref: '#/definitions/handler.ruleActionEffector'
+      effector-status:
+        description: 'EffectorStatus is the agent''s webhook status: not-set, pending-verify,
+          ready, failing.'
+        type: string
+      index:
+        type: integer
+      no-target:
+        description: NoTarget counts matching subjects whose target expression returned
+          nothing.
+        type: integer
+      status:
+        description: 'Status is the rule action''s status: ok, or degraded when no
+          fresh instance registers it.'
+        type: string
+      targets:
+        items:
+          $ref: '#/definitions/handler.previewTarget'
+        type: array
+      targets-truncated:
+        description: 'TargetsTruncated: more targets than listed.'
+        type: boolean
+    type: object
+  handler.previewCost:
+    properties:
+      max:
+        type: integer
+      min:
+        type: integer
+    type: object
+  handler.previewError:
+    properties:
+      action-index:
+        description: ActionIndex is the action whose target failed; absent for when.
+        type: integer
+      error:
+        type: string
+      expression:
+        type: string
+      subject-id:
+        type: string
+    type: object
+  handler.previewSubject:
+    properties:
+      document:
+        type: object
+      id:
+        type: string
+      title:
+        type: string
+    type: object
+  handler.previewTarget:
+    properties:
+      allowed:
+        description: Allowed is false when the effector action's schemes or targets
+          reject the identity.
+        type: boolean
+      effect:
+        allOf:
+        - $ref: '#/definitions/github_com_compliance-framework_api_sdk_types.Effect'
+        description: |-
+          Effect is the effect document the effector would get when it activates (subjects
+          entering now, ignoring for and delay; at most 20 subjects).
+      error:
+        type: string
+      identity:
+        type: string
+      subjects:
+        description: Subjects are the matching subjects (IDs) that resolve to this
+          target.
+        items:
+          type: string
+        type: array
     type: object
   handler.promoteToPoamRequest:
     properties:
@@ -4118,6 +4301,39 @@ definitions:
         type: string
       subject-id:
         type: string
+    type: object
+  handler.rulePreviewResponse:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/handler.previewAction'
+        type: array
+      duration-ms:
+        type: integer
+      errors:
+        items:
+          $ref: '#/definitions/handler.previewError'
+        type: array
+      evaluated:
+        description: Evaluated is how many subjects were evaluated; Matched how many
+          match now.
+        type: integer
+      matched:
+        type: integer
+      subjects:
+        items:
+          $ref: '#/definitions/handler.previewSubject'
+        type: array
+      truncated:
+        description: 'Truncated: the source has more subjects than a preview evaluates
+          (10000).'
+        type: boolean
+      warnings:
+        items:
+          type: string
+        type: array
+      when-cost:
+        $ref: '#/definitions/handler.previewCost'
     type: object
   handler.ruleRequest:
     properties:
@@ -11489,6 +11705,75 @@ definitions:
       subjectId:
         type: string
     type: object
+  rules.Field:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      optional:
+        type: boolean
+      type:
+        type: string
+    type: object
+  rules.Function:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      signature:
+        type: string
+    type: object
+  rules.Source:
+    properties:
+      authz-resource:
+        description: AuthzResource is the resource a user needs type-level read on
+          to save a rule over it.
+        type: string
+      description:
+        type: string
+      events:
+        items:
+          $ref: '#/definitions/rules.TypeDecl'
+        type: array
+      extensions:
+        items:
+          type: string
+        type: array
+      functions:
+        items:
+          $ref: '#/definitions/rules.Function'
+        type: array
+      kinds:
+        description: Kinds are the rule kinds the source supports (state, event).
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      subject:
+        type: string
+      types:
+        items:
+          $ref: '#/definitions/rules.TypeDecl'
+        type: array
+      variables:
+        items:
+          $ref: '#/definitions/rules.Field'
+        type: array
+    type: object
+  rules.TypeDecl:
+    properties:
+      description:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/rules.Field'
+        type: array
+      name:
+        type: string
+    type: object
   service.ListResponse-handler_LineageLeverageRow:
     properties:
       data:
@@ -17349,6 +17634,59 @@ paths:
       summary: Get dashboard suggestions feature configuration
       tags:
       - Dashboard Suggestions
+  /effector-actions:
+    get:
+      description: 'The effector actions agents registered, one per (agent, action),
+        as the most recently seen instance registered it, with what the rule builder
+        needs: the target schemes a rule can pick (accepted-schemes: declared schemes
+        used by a targets.include pattern) and the action''s params (the plugin''s
+        parameter schema, the operator''s defaults and locks, and the effective defaults).
+        Filter by agent (ID), rule kind, effect type and target scheme.'
+      parameters:
+      - description: Agent ID
+        in: query
+        name: agent
+        type: string
+      - description: Rule kind the action supports (state, event)
+        in: query
+        name: kind
+        type: string
+      - description: Effect type
+        in: query
+        name: effect
+        type: string
+      - description: A target scheme the action accepts
+        in: query
+        name: target-scheme
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataListResponse-handler_effectorActionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: List effector actions
+      tags:
+      - Rules
   /evidence:
     post:
       consumes:
@@ -36650,6 +36988,81 @@ paths:
       security:
       - OAuth2Password: []
       summary: Enable or disable a rule
+      tags:
+      - Rules
+  /rules/preview:
+    post:
+      consumes:
+      - application/json
+      description: 'Evaluates a rule without saving it: the subjects that match now,
+        the targets each action resolves them to (with the format and allowlist checks
+        applied, and the effect document each target would get), expression costs,
+        each effector''s status, evaluation errors and warnings. Validated like a
+        create (422 with field errors); needs type-level read on the source''s resource.
+        Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100
+        errors and 100 targets per action.'
+      parameters:
+      - description: Rule
+        in: body
+        name: rule
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ruleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_rulePreviewResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Preview a rule
+      tags:
+      - Rules
+  /rules/sources:
+    get:
+      description: 'The trigger catalogue: per source, the CEL declarations of its
+        subject (types and fields with descriptions), the variables and functions
+        expressions can use, and the rule kinds it supports.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataListResponse-rules_Source'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: List rule sources
       tags:
       - Rules
   /subjects:
