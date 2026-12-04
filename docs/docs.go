@@ -23,7 +23,7 @@ const docTemplate = `{
     "paths": {
         "/admin/agents/{id}": {
             "delete": {
-                "description": "Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped.",
+                "description": "Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped. While rules use it, a server whose rule engine isn't running (effectors off or the worker service disabled) answers 503 with those rules.",
                 "tags": [
                     "Agents"
                 ],
@@ -79,6 +79,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -4063,13 +4069,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Only effects of this effector plugin's actions",
+                        "description": "Only effects of this effector plugin's actions (printable UTF-8, otherwise a 422)",
                         "name": "plugin",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Only effects in this state",
+                        "description": "Only effects whose documents show this state: active, finished, inactive (pending included) or occurred; any other value is a 422",
                         "name": "state",
                         "in": "query"
                     },
@@ -4185,7 +4191,7 @@ const docTemplate = `{
         },
         "/agent/effects/{id}/status": {
             "put": {
-                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist. A link without a rel or an https href is dropped and the stored message says how many were. Agent JWT only.",
+                "description": "Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist; 400 for a NUL character in refs or an observed-at outside the years 1 to 9999 in UTC. An observed-at more than 5 minutes ahead of the API's clock is ignored (applied-at is the time of the report). A link without a rel or an https href is dropped and the stored message says how many were. A NUL character is dropped from the message and from links' rel and title. Agent JWT only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4267,7 +4273,7 @@ const docTemplate = `{
         },
         "/agent/heartbeat": {
             "post": {
-                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none.",
+                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none. A NUL character in effector.held_digest is a 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4421,7 +4427,7 @@ const docTemplate = `{
         },
         "/agent/instances/{instanceId}/effector": {
             "put": {
-                "description": "An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. Agent JWT only.",
+                "description": "An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. Invalid UTF-8 or an unpaired surrogate escape in the params schema is stored as U+FFFD. 401 when the agent was deleted meanwhile. Agent JWT only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5373,7 +5379,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Effect type",
+                        "description": "Effect type (a lowercase slug; anything else is a 400)",
                         "name": "effect",
                         "in": "query"
                     },
@@ -33996,7 +34002,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Only rules over this source",
+                        "description": "Only rules over this source (an unknown source is a 400)",
                         "name": "source",
                         "in": "query"
                     },
@@ -34116,6 +34122,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34127,7 +34139,7 @@ const docTemplate = `{
         },
         "/rules/preview": {
             "post": {
-                "description": "Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action.",
+                "description": "Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action. error-count counts every evaluation error and errors-truncated says some aren't listed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -34366,6 +34378,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34419,6 +34437,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -34504,6 +34528,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34583,7 +34613,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left (active again, repeat count kept, next repeat one interval after the last). Changed params are checked against the registered parameter schema and the operator's locks (422 with params.\u003cpath\u003e fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.",
+                "description": "Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left: each stays finished until its next repeat, one interval after the last, which is delivered as repeated (active again, repeat count kept), or finished if it reaches the new max repeats. Changed params are checked against the registered parameter schema and the operator's locks (422 with params.\u003cpath\u003e fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.",
                 "consumes": [
                     "application/json"
                 ],
@@ -34661,6 +34691,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34724,6 +34760,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
                     }
                 },
                 "security": [
@@ -34753,7 +34795,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Only effects in this state",
+                        "description": "Only effects in this state: pending, active, finished or inactive (any other value is a 400)",
                         "name": "state",
                         "in": "query"
                     },
@@ -34811,7 +34853,7 @@ const docTemplate = `{
         },
         "/rules/{id}/enabled": {
             "put": {
-                "description": "Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. Needs type-level read on the source's resource.",
+                "description": "Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. ` + "`" + `enabled` + "`" + ` is required: a body without it, or with null, is a 422. Needs type-level read on the source's resource.",
                 "consumes": [
                     "application/json"
                 ],
@@ -34871,8 +34913,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/api.Error"
                         }
                     },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -43978,6 +44032,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.effectDeliveryFailedResponse": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.effectDeliveryResponse": {
             "type": "object",
             "properties": {
@@ -44052,6 +44120,14 @@ const docTemplate = `{
                 },
                 "created-at": {
                     "type": "string"
+                },
+                "delivery-failed": {
+                    "description": "DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it\nwhen it next fetches its effects (a resync once it's back).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.effectDeliveryFailedResponse"
+                        }
+                    ]
                 },
                 "document": {
                     "description": "Document is the effect document as it would be delivered now (GET one only).",
@@ -45101,6 +45177,9 @@ const docTemplate = `{
         },
         "handler.ruleEnabledRequest": {
             "type": "object",
+            "required": [
+                "enabled"
+            ],
             "properties": {
                 "enabled": {
                     "type": "boolean"
@@ -45145,11 +45224,19 @@ const docTemplate = `{
                 "duration-ms": {
                     "type": "integer"
                 },
+                "error-count": {
+                    "description": "ErrorCount counts every evaluation error; Errors lists the first 100.",
+                    "type": "integer"
+                },
                 "errors": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.previewError"
                     }
+                },
+                "errors-truncated": {
+                    "description": "ErrorsTruncated: more errors than Errors lists.",
+                    "type": "boolean"
                 },
                 "evaluated": {
                     "description": "Evaluated is how many subjects were evaluated; Matched how many match now.",

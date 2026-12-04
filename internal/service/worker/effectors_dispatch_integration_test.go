@@ -21,11 +21,13 @@ import (
 	"github.com/compliance-framework/api/sdk/types"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/zap"
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
 )
 
 func TestDomainEventsDispatchIntegration(t *testing.T) {
@@ -45,6 +47,7 @@ func (s *DomainEventsDispatchSuite) newWorker() *DomainEventsDispatchWorker {
 	river.AddWorker(workers, &RulesEvaluateSubjectWorker{})
 	river.AddWorker(workers, &RulesEvaluateExpiryWorker{})
 	river.AddWorker(workers, &RulesBackfillWorker{})
+	river.AddWorker(workers, &RulesComponentsChangedWorker{})
 	river.AddWorker(workers, &EffectsTickWorker{})
 	river.AddWorker(workers, &EffectsDeliverWorker{})
 	pool, client := newTestRiver(s.T(), s.DB, workers)
@@ -164,6 +167,32 @@ func (s *DomainEventsDispatchSuite) TestDispatchEnqueuesEngineJobs() {
 	s.Equal(ruleID, backfill.RuleID)
 	s.Equal(actionID, *backfill.RuleActionID)
 	s.Zero(s.unprocessed())
+}
+
+// Identical engine job rows in one batch (a tick of one effect at one time, a delivery of one
+// generation) are one job. Inserted together, River's unique insert would fail the whole
+// statement (SQLSTATE 21000) and with it every later dispatch.
+func (s *DomainEventsDispatchSuite) TestDispatchFoldsIdenticalEngineJobs() {
+	w := s.newWorker()
+	s.Require().NoError(s.DB.Create(&effectors.Rule{Name: "r", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true}).Error)
+	effectID, subject := uuid.New(), uuid.New()
+	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	for range 2 {
+		_, err := outbox.WriteJob(s.DB, effectors.DomainEventEffectTick, effectID, effects.TickPayload{At: at}, time.Now())
+		s.Require().NoError(err)
+		_, err = outbox.WriteJob(s.DB, effectors.DomainEventEffectDeliver, effectID, effects.DeliverPayload{Generation: 4}, time.Now())
+		s.Require().NoError(err)
+	}
+	s.Require().NoError(outbox.SubjectChanged(s.DB, effectors.SourceEvidence, subject))
+
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+
+	s.Zero(s.unprocessed(), "every row processed, folded ones included")
+	kinds := map[string]int{}
+	for _, j := range s.jobs() {
+		kinds[j.Kind]++
+	}
+	s.Equal(map[string]int{effects.JobKindTick: 1, effects.JobKindDeliver: 1, rules.JobKindEvaluateSubject: 1}, kinds)
 }
 
 func (s *DomainEventsDispatchSuite) writeExpiry(subject uuid.UUID, at time.Time) {
@@ -304,7 +333,7 @@ func (s *DomainEventsDispatchSuite) TestScheduler() {
 		s.Require().NoError(sched.EnqueueEffectorVerify(ctx, agentID))
 	}
 	s.Require().NoError(sched.EnqueueDeliver(ctx, effectID, 3))
-	s.Require().NoError(sched.EnqueueBackfill(ctx, ruleID, nil))
+	s.Require().NoError(sched.EnqueueBackfill(ctx, ruleID, nil, 0))
 
 	jobs := s.jobs()
 	kinds := map[string]int{}
@@ -389,4 +418,36 @@ func (s *DomainEventsDispatchSuite) TestWorkersRunTheEngine() {
 	s.Require().NoError(NewEffectsPruneWorker(s.DB, logger).Work(ctx, &river.Job[EffectsPruneArgs]{}))
 	sweep := &RulesSweepWorker{engine: engine, db: s.DB, logger: logger}
 	s.Require().NoError(sweep.Work(ctx, &river.Job[RulesSweepArgs]{}), "no rule reads now: nothing to sweep")
+}
+
+// A backfill's outbox row enqueued after commit (Flush) and claimed by the dispatcher before
+// it was marked processed is one rules.backfill job, not two full backfills.
+func (s *DomainEventsDispatchSuite) TestBackfillIsOneJobPerOutboxRow() {
+	ctx := context.Background()
+	w := s.newWorker()
+	client, ok := w.inserter.(*river.Client[pgx.Tx])
+	s.Require().True(ok)
+	ruleID := uuid.New()
+	out := &effects.Outcome{Backfills: []effects.BackfillRequest{{RuleID: ruleID}}}
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error { return out.Persist(tx, time.Now()) }))
+	// Enqueued after commit, not marked processed yet (no db): the dispatcher claims the row.
+	s.Require().NoError(out.Flush(ctx, nil, &riverEffectScheduler{client: client}))
+	s.Equal(int64(1), s.unprocessed())
+	s.Require().NoError(w.Work(ctx, &river.Job[DomainEventsDispatchArgs]{}))
+
+	jobs := s.jobs()
+	s.Require().Len(jobs, 1, "one backfill for one outbox row")
+	s.Equal(rules.JobKindBackfill, jobs[0].Kind)
+	var args rules.BackfillArgs
+	s.Require().NoError(json.Unmarshal(jobs[0].Args, &args))
+	s.Equal(ruleID, args.RuleID)
+	s.NotZero(args.EventID)
+	s.Zero(s.unprocessed())
+
+	// Another row for the same rule is another backfill.
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		return (&effects.Outcome{Backfills: []effects.BackfillRequest{{RuleID: ruleID}}}).Persist(tx, time.Now())
+	}))
+	s.Require().NoError(w.Work(ctx, &river.Job[DomainEventsDispatchArgs]{}))
+	s.Len(s.jobs(), 2)
 }

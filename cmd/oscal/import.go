@@ -18,6 +18,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service"
+	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 )
@@ -72,7 +73,7 @@ func importOscal(cmd *cobra.Command, args []string) {
 			continue
 		}
 
-		if err := importFile(db, sugar, systemFile); err != nil {
+		if err := importFile(db, sugar, systemFile, config.EffectorDomainEvents()); err != nil {
 			errs = errors.Join(errs, err)
 		}
 	}
@@ -113,6 +114,34 @@ func upsertDocument[T any](db *gorm.DB, rawID string, def *T) importResult {
 	}
 	reuseSingletonAssociations(db, id, def)
 	return importResult{err: db.Session(&gorm.Session{FullSaveAssociations: true}).Updates(def).Error}
+}
+
+// upsertSSP upserts an SSP (upsertDocument). With domainEvents it records, in the same
+// transaction, that the SSP's components changed: an import can rename them, change their
+// defined components, or bring back components that evidence still links, and evidence
+// subject documents show them (outbox.ComponentsChanged).
+func upsertSSP(db *gorm.DB, rawID string, def *relational.SystemSecurityPlan, domainEvents bool) importResult {
+	if !domainEvents {
+		return upsertDocument(db, rawID, def)
+	}
+	var res importResult
+	err := db.Transaction(func(tx *gorm.DB) error {
+		res = upsertDocument(tx, rawID, def)
+		if res.err != nil {
+			return res.err
+		}
+		componentIDs := make([]uuid.UUID, 0, len(def.SystemImplementation.Components))
+		for _, c := range def.SystemImplementation.Components {
+			if c.ID != nil {
+				componentIDs = append(componentIDs, *c.ID)
+			}
+		}
+		return outbox.ComponentsChanged(tx, uuid.MustParse(rawID), componentIDs)
+	})
+	if res.err == nil {
+		res.err = err
+	}
+	return res
 }
 
 // reuseSingletonAssociations points has-one association rows that carry no
@@ -181,7 +210,9 @@ func logImport(sugar *zap.SugaredLogger, res importResult, kind, title, file str
 	return nil
 }
 
-func importFile(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File) error {
+// importFile imports a file, or every file of a directory. domainEvents records, with an
+// imported SSP, that its components changed (config.EffectorDomainEvents).
+func importFile(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File, domainEvents bool) error {
 	info, err := f.Stat()
 	if err != nil {
 		panic(err)
@@ -217,7 +248,7 @@ func importFile(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File) error {
 				}
 			}()
 
-			if err := importFile(db, sugar, systemFile); err != nil {
+			if err := importFile(db, sugar, systemFile, domainEvents); err != nil {
 				errs = errors.Join(errs, err)
 			}
 		}
@@ -225,14 +256,14 @@ func importFile(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File) error {
 		return errs
 	}
 
-	return importDocuments(db, sugar, f)
+	return importDocuments(db, sugar, f, domainEvents)
 }
 
 // importDocuments imports the OSCAL documents in a single file. A panic while
 // unmarshalling or persisting (e.g. a malformed uuid in the file — the
 // relational layer uses uuid.MustParse) is converted into an error so one bad
 // file fails the import's exit status without aborting the rest of the batch.
-func importDocuments(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File) (errs error) {
+func importDocuments(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File, domainEvents bool) (errs error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("importing %s panicked: %v", f.Name(), r)
@@ -276,7 +307,7 @@ func importDocuments(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File) (errs er
 	if input.SystemSecurityPlan != nil {
 		def := &relational.SystemSecurityPlan{}
 		def.UnmarshalOscal(*input.SystemSecurityPlan)
-		errs = errors.Join(errs, logImport(sugar, upsertDocument(db, input.SystemSecurityPlan.UUID, def), "System Security Plan", def.Metadata.Title, f.Name()))
+		errs = errors.Join(errs, logImport(sugar, upsertSSP(db, input.SystemSecurityPlan.UUID, def, domainEvents), "System Security Plan", def.Metadata.Title, f.Name()))
 		imported = true
 	}
 

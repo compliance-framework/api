@@ -44,7 +44,7 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 
 	sspGroup := oscalGroup.Group("/system-security-plans")
 	sspGuard := pep.For(authz.ResourceSSP)
-	sspHandler := NewSystemSecurityPlanHandler(logger, db, evidenceSvc, jobEnqueuer)
+	sspHandler := NewSystemSecurityPlanHandler(logger, db, evidenceSvc, jobEnqueuer).WithDomainEvents(config.EffectorDomainEvents())
 	sspHandler.Register(sspGroup, sspGuard)
 	NewSSPScopeHandler(logger, db).Register(sspGroup, sspGuard)
 

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/pkg/agentconfig"
 	"github.com/compliance-framework/api/pkg/effector/params"
 	"github.com/compliance-framework/api/pkg/effector/targets"
 	"github.com/compliance-framework/api/sdk/types"
@@ -135,7 +137,7 @@ func acceptedSchemes(a effectors.EffectorAction) []types.EffectorTargetScheme {
 //	@Produce		json
 //	@Param			agent			query		string	false	"Agent ID"
 //	@Param			kind			query		string	false	"Rule kind the action supports (state, event)"
-//	@Param			effect			query		string	false	"Effect type"
+//	@Param			effect			query		string	false	"Effect type (a lowercase slug; anything else is a 400)"
 //	@Param			target-scheme	query		string	false	"A target scheme the action accepts"
 //	@Success		200				{object}	handler.GenericDataListResponse[handler.effectorActionResponse]
 //	@Failure		400				{object}	api.Error
@@ -157,6 +159,9 @@ func (h *EffectorActionsHandler) List(ctx *echo.Context) error {
 		q = q.Where("ea.agent_id = ?", id)
 	}
 	if effect := ctx.QueryParam("effect"); effect != "" {
+		if !agentconfig.EffectPattern.MatchString(effect) {
+			return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("effect %q must be a lowercase slug matching %s", effect, agentconfig.EffectPattern.String())))
+		}
 		q = q.Where("ea.effect = ?", effect)
 	}
 	var rows []struct {

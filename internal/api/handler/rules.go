@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/compliance-framework/api/internal/authz"
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service"
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -21,6 +23,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // RulesHandler serves effector rules and their actions (docs/effectors/user-interface.md,
@@ -59,15 +62,32 @@ func (h *RulesHandler) Register(g *echo.Group, guard middleware.ResourceGuard) {
 	g.GET("/sources", h.Sources, guard.Read())
 	g.POST("/preview", h.Preview, guard.Read())
 	g.GET("", h.List, guard.Read())
-	g.POST("", h.Create, guard.Create())
+	g.POST("", h.Create, guard.Create(), h.requireEngine)
 	g.GET("/:id", h.Get, guard.Read())
-	g.PUT("/:id", h.Update, guard.Update())
-	g.DELETE("/:id", h.Delete, guard.Delete())
-	g.PUT("/:id/enabled", h.SetEnabled, guard.Update())
-	g.POST("/:id/actions", h.CreateAction, guard.Update())
+	g.PUT("/:id", h.Update, guard.Update(), h.requireEngine)
+	g.DELETE("/:id", h.Delete, guard.Delete(), h.requireEngine)
+	g.PUT("/:id/enabled", h.SetEnabled, guard.Update(), h.requireEngine)
+	g.POST("/:id/actions", h.CreateAction, guard.Update(), h.requireEngine)
 	g.GET("/:id/actions/:actionId", h.GetAction, guard.Read())
-	g.PUT("/:id/actions/:actionId", h.UpdateAction, guard.Update())
-	g.DELETE("/:id/actions/:actionId", h.DeleteAction, guard.Update())
+	g.PUT("/:id/actions/:actionId", h.UpdateAction, guard.Update(), h.requireEngine)
+	g.DELETE("/:id/actions/:actionId", h.DeleteAction, guard.Update(), h.requireEngine)
+}
+
+// errRuleEngineOff is a rule change on a server whose rule engine isn't running: effectors
+// off (no signing key) or CCF_WORKER_ENABLED=false. Saved there, the change would never be
+// applied to effects (a created rule never backfilled, a disabled or deleted rule's effects
+// left active), so it's refused with a 503.
+var errRuleEngineOff = errors.New("the rule engine isn't running on this server (it needs effectors on and the worker service enabled), so rule changes can't be applied")
+
+// requireEngine answers 503 to a rule or rule action write where the rule engine isn't
+// running (errRuleEngineOff). Reads and previews don't need it.
+func (h *RulesHandler) requireEngine(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(ctx *echo.Context) error {
+		if h.lifecycle == nil {
+			return ctx.JSON(http.StatusServiceUnavailable, api.NewError(errRuleEngineOff))
+		}
+		return next(ctx)
+	}
 }
 
 // ── Request and response shapes ─────────────────────────────────────────────────────────
@@ -178,6 +198,17 @@ func (fe fieldErrors) add(field, msg string) {
 	fe[field] = msg
 }
 
+// addNUL adds a field error for each NUL character in v, a string or JSON such as params
+// (effector.NULFieldErrors): Postgres rejects one in text and jsonb, so saving it would fail.
+// It reports whether it added any.
+func (fe fieldErrors) addNUL(field string, v any) bool {
+	errs := effector.NULFieldErrors(field, v)
+	for k, msg := range errs {
+		fe.add(k, fmt.Sprint(msg))
+	}
+	return len(errs) > 0
+}
+
 func unprocessable(ctx *echo.Context, fe fieldErrors) error {
 	return ctx.JSON(http.StatusUnprocessableEntity, api.Error{Errors: fe})
 }
@@ -225,6 +256,7 @@ func (h *RulesHandler) validateTrigger(t ruleTrigger, fe fieldErrors) (*validate
 		fe.add("trigger.on", fmt.Sprintf("%s has no event rules (on, if); use when", src.Name))
 	}
 	out.when = t.When
+	fe.addNUL("trigger.when", t.When)
 	compiled, err := h.env.Compile(rules.ExprWhen, t.When)
 	if err != nil {
 		fe.add("trigger.when", err.Error())
@@ -295,6 +327,11 @@ func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ru
 
 	identity := strings.TrimSpace(req.Target.Identity)
 	expr := strings.TrimSpace(req.Target.Expr)
+	nulIdentity := fe.addNUL(prefix+"target.identity", identity)
+	nulExpr := fe.addNUL(prefix+"target.expr", expr)
+	if nulIdentity || nulExpr {
+		failed = true
+	}
 	switch {
 	case identity == "" && expr == "":
 		fail("target", "one of identity and expr is required")
@@ -350,6 +387,9 @@ func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ru
 			}
 		}
 	}
+	if fe.addNUL(prefix+"params", req.Params) {
+		failed = true
+	}
 	if out.action.Params, err = effectors.EncodeParams(req.Params); err != nil {
 		fail("params", "must be a JSON object")
 	}
@@ -379,6 +419,68 @@ func (h *RulesHandler) canReadSource(ctx *echo.Context, src rules.Source) bool {
 		return false
 	}
 	return decision.Allow
+}
+
+// agentsGoneError fails a rule or rule action save whose agent was deleted after
+// validation.
+type agentsGoneError struct{ ids map[uuid.UUID]bool }
+
+func (e *agentsGoneError) Error() string { return "agent deleted" }
+
+// message is the field error for a deleted agent, as for an unknown one (rules.ResolveAgent).
+func (e *agentsGoneError) message(id uuid.UUID) string {
+	return fmt.Errorf("%w: no agent with ID %s", rules.ErrAgentNotFound, id).Error()
+}
+
+// lockAgents share-locks, in id order and for the rest of the save transaction, the agents
+// the save sets (set) and the ones it moves an action away from (others, for the lock
+// order only). Deleting an agent locks its row first, then lists the rules using it, so a
+// save either commits before that list is read or waits and finds the agent gone. A save
+// takes these locks before any rule or rule action row. It fails with *agentsGoneError when
+// an agent of set is deleted. A deactivated agent is kept, as rules.ResolveAgent accepts it
+// by ID.
+func lockAgents(tx *gorm.DB, set, others []uuid.UUID) error {
+	all := append(append([]uuid.UUID{}, set...), others...)
+	if len(all) == 0 {
+		return nil
+	}
+	var live []uuid.UUID
+	if err := tx.Model(&relational.Agent{}).Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("id IN ?", all).Order("id").Pluck("id", &live).Error; err != nil {
+		return fmt.Errorf("lock agents: %w", err)
+	}
+	gone := map[uuid.UUID]bool{}
+	for _, id := range set {
+		if !slices.Contains(live, id) {
+			gone[id] = true
+		}
+	}
+	if len(gone) > 0 {
+		return &agentsGoneError{ids: gone}
+	}
+	return nil
+}
+
+// errRuleGone fails a save whose rule was deleted after the route loaded it (404).
+var errRuleGone = errors.New("rule deleted")
+
+// lockRule locks the rule's row for the rest of a save transaction, as an update of the row
+// does, and returns the rule as it is now (without its actions). A route loads the rule
+// before its transaction: deciding from that copy would miss an enable, a disable or a
+// trigger change that committed meanwhile, such as a trigger change on a rule just enabled
+// skipping its DropPending and backfill. A save takes it after the agents (lockAgents) and
+// before the rule's actions, the order DeleteAgent locks them. It fails with errRuleGone when
+// the rule was deleted.
+func lockRule(tx *gorm.DB, id uuid.UUID) (*effectors.Rule, error) {
+	var rule effectors.Rule
+	err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).First(&rule, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errRuleGone
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock rule: %w", err)
+	}
+	return &rule, nil
 }
 
 func forbiddenSource(ctx *echo.Context, src rules.Source) error {
@@ -493,9 +595,11 @@ func renderRule(r effectors.Rule, names map[uuid.UUID]string) ruleResponse {
 }
 
 // applyChange runs the lifecycle for a change inside tx, returning the after-commit work.
+// Without one (requireEngine answers 503 first) the change fails rather than being saved
+// unapplied.
 func (h *RulesHandler) applyChange(ctx context.Context, tx *gorm.DB, change rules.Change) (rules.AfterCommit, error) {
 	if h.lifecycle == nil {
-		return nil, nil
+		return nil, errRuleEngineOff
 	}
 	return h.lifecycle.Apply(ctx, tx, change)
 }
@@ -519,7 +623,7 @@ func (h *RulesHandler) runAfter(ctx context.Context, after rules.AfterCommit) {
 //	@Description	Lists rules with their actions, newest first, paginated.
 //	@Tags			Rules
 //	@Produce		json
-//	@Param			source	query		string	false	"Only rules over this source"
+//	@Param			source	query		string	false	"Only rules over this source (an unknown source is a 400)"
 //	@Param			enabled	query		bool	false	"Only enabled (true) or disabled (false) rules"
 //	@Param			page	query		int		false	"Page number (from 1)"
 //	@Param			limit	query		int		false	"Page size (default 50, max 100)"
@@ -537,6 +641,9 @@ func (h *RulesHandler) List(ctx *echo.Context) error {
 	}
 	q := h.db.WithContext(ctx.Request().Context()).Model(&effectors.Rule{})
 	if source := ctx.QueryParam("source"); source != "" {
+		if _, ok := rules.SourceByName(source); !ok {
+			return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("unknown source %q; see GET /api/rules/sources", source)))
+		}
 		q = q.Where("source = ?", source)
 	}
 	switch ctx.QueryParam("enabled") {
@@ -629,6 +736,7 @@ func (h *RulesHandler) Get(ctx *echo.Context) error {
 //	@Failure		403		{object}	api.Error
 //	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules [post]
 func (h *RulesHandler) Create(ctx *echo.Context) error {
@@ -640,6 +748,8 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 	if strings.TrimSpace(req.Name) == "" {
 		fe.add("name", "required")
 	}
+	fe.addNUL("name", req.Name)
+	fe.addNUL("description", req.Description)
 	trigger, ok := h.validateTrigger(req.Trigger, fe)
 	if ok && !h.canReadSource(ctx, trigger.source) {
 		return forbiddenSource(ctx, trigger.source)
@@ -673,8 +783,15 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		warnings = append(warnings, a.warnings...)
 	}
 
+	agentIDs := make([]uuid.UUID, 0, len(rule.Actions))
+	for _, a := range rule.Actions {
+		agentIDs = append(agentIDs, a.AgentID)
+	}
 	var after rules.AfterCommit
 	err := h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		if err := lockAgents(tx, agentIDs, nil); err != nil {
+			return err
+		}
 		if err := tx.Create(&rule).Error; err != nil {
 			return err
 		}
@@ -685,6 +802,14 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.RuleCreated, Rule: rule})
 		return err
 	})
+	if gone := (*agentsGoneError)(nil); errors.As(err, &gone) {
+		for i, a := range rule.Actions {
+			if gone.ids[a.AgentID] {
+				fe.add(fmt.Sprintf("actions[%d].effector.agent", i), gone.message(a.AgentID))
+			}
+		}
+		return unprocessable(ctx, fe)
+	}
 	if err != nil {
 		return h.internalError(ctx, "create rule", err)
 	}

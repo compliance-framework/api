@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"reflect"
 
@@ -26,11 +27,49 @@ func (h *RulesHandler) loadAction(ctx *echo.Context, rule *effectors.Rule) (*eff
 	return nil, ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("rule action not found"))
 }
 
-// touchRule records who changed a rule through one of its actions.
-func (h *RulesHandler) touchRule(ctx *echo.Context, tx *gorm.DB, ruleID uuid.UUID) error {
-	return tx.Model(&effectors.Rule{}).Where("id = ?", ruleID).Updates(map[string]any{
+// errActionGone fails a save whose rule action was deleted after the route loaded it (404).
+var errActionGone = errors.New("rule action deleted")
+
+// touchRule locks the rule's row and returns the rule as it is now (lockRule), and records
+// who changed it through one of its actions.
+func (h *RulesHandler) touchRule(ctx *echo.Context, tx *gorm.DB, ruleID uuid.UUID) (*effectors.Rule, error) {
+	rule, err := lockRule(tx, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&effectors.Rule{}).Where("id = ?", ruleID).Updates(map[string]any{
 		"updated_by": currentUserUUID(ctx), "updated_at": h.now(),
-	}).Error
+	}).Error; err != nil {
+		return nil, err
+	}
+	return rule, nil
+}
+
+// lockedAction re-reads one of the rule's actions under the rule's lock (touchRule): every
+// action save takes that lock first, so the action can't change until commit. It fails with
+// errActionGone when the action was deleted.
+func lockedAction(tx *gorm.DB, ruleID, actionID uuid.UUID) (*effectors.RuleAction, error) {
+	var action effectors.RuleAction
+	err := tx.First(&action, "id = ? AND rule_id = ?", actionID, ruleID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errActionGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &action, nil
+}
+
+// goneMessage is the 404 message of a save whose rule or rule action was deleted meanwhile,
+// or "".
+func goneMessage(err error) string {
+	switch {
+	case errors.Is(err, errRuleGone):
+		return "rule not found"
+	case errors.Is(err, errActionGone):
+		return "rule action not found"
+	}
+	return ""
 }
 
 // paramsDiffer compares two stored params objects by value (jsonb doesn't keep key order).
@@ -66,6 +105,7 @@ func strPtrValue(s *string) string {
 //	@Failure		404		{object}	api.Error
 //	@Failure		422		{object}	api.Error
 //	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/actions [post]
 func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
@@ -89,19 +129,29 @@ func (h *RulesHandler) CreateAction(ctx *echo.Context) error {
 	action.RuleID = rule.ID
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		// The agent, then the rule's row, then its actions: the order DeleteAgent locks them.
+		if err := lockAgents(tx, []uuid.UUID{action.AgentID}, nil); err != nil {
+			return err
+		}
+		locked, err := h.touchRule(ctx, tx, rule.ID)
+		if err != nil {
+			return err
+		}
 		if err := tx.Create(&action).Error; err != nil {
 			return err
 		}
-		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
-			return err
-		}
-		if !rule.Enabled {
+		if !locked.Enabled {
 			return nil
 		}
-		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionCreated, Rule: *rule, Action: &action})
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionCreated, Rule: *locked, Action: &action})
 		return err
 	})
+	if gone := (*agentsGoneError)(nil); errors.As(err, &gone) {
+		return unprocessable(ctx, fieldErrors{"effector.agent": gone.message(action.AgentID)})
+	}
+	if msg := goneMessage(err); msg != "" {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
 	if err != nil {
 		return h.internalError(ctx, "create rule action", err)
 	}
@@ -142,7 +192,7 @@ func (h *RulesHandler) GetAction(ctx *echo.Context) error {
 // UpdateAction godoc
 //
 //	@Summary		Change a rule action
-//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left (active again, repeat count kept, next repeat one interval after the last). Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
+//	@Description	Replaces an action's effector, target, delay, repeat, max repeats and params. A changed agent or effector action clears the action's effects on the old agent (transition removed) and evaluates it from scratch; other changes re-evaluate it, diffing effects by target. A changed repeat or max repeats resumes the action's finished effects that have repeats left: each stays finished until its next repeat, one interval after the last, which is delivered as repeated (active again, repeat count kept), or finished if it reaches the new max repeats. Changed params are checked against the registered parameter schema and the operator's locks (422 with params.<path> fields) and redeliver every active or finished effect of the action (transition redelivered). Needs type-level read on the source's resource.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json
@@ -156,6 +206,7 @@ func (h *RulesHandler) GetAction(ctx *echo.Context) error {
 //	@Failure		404			{object}	api.Error
 //	@Failure		422			{object}	api.Error
 //	@Failure		500			{object}	api.Error
+//	@Failure		503			{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/actions/{actionId} [put]
 func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
@@ -182,14 +233,27 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 	next := v.action
 	next.ID, next.RuleID, next.CreatedAt = current.ID, current.RuleID, current.CreatedAt
 
-	repointed := next.AgentID != current.AgentID || next.EffectorAction != current.EffectorAction
-	targetChanged := strPtrValue(next.TargetIdentity) != strPtrValue(current.TargetIdentity) || strPtrValue(next.TargetExpr) != strPtrValue(current.TargetExpr)
-	repeatsChanged := next.RepeatSeconds != current.RepeatSeconds || next.MaxRepeats != current.MaxRepeats
-	timingChanged := next.DelaySeconds != current.DelaySeconds || repeatsChanged
-	paramsChanged := paramsDiffer(current.Params, next.Params)
-
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
+		// The agents (the one set, and the one a repoint leaves), then the rule's row, then the
+		// action: the order DeleteAgent locks them.
+		if err := lockAgents(tx, []uuid.UUID{next.AgentID}, []uuid.UUID{current.AgentID}); err != nil {
+			return err
+		}
+		locked, err := h.touchRule(ctx, tx, rule.ID)
+		if err != nil {
+			return err
+		}
+		// The change is judged against the rule and the action as they are now.
+		stored, err := lockedAction(tx, rule.ID, current.ID)
+		if err != nil {
+			return err
+		}
+		repointed := next.AgentID != stored.AgentID || next.EffectorAction != stored.EffectorAction
+		targetChanged := strPtrValue(next.TargetIdentity) != strPtrValue(stored.TargetIdentity) || strPtrValue(next.TargetExpr) != strPtrValue(stored.TargetExpr)
+		repeatsChanged := next.RepeatSeconds != stored.RepeatSeconds || next.MaxRepeats != stored.MaxRepeats
+		timingChanged := next.DelaySeconds != stored.DelaySeconds || repeatsChanged
+		paramsChanged := paramsDiffer(stored.Params, next.Params)
 		if err := tx.Model(&effectors.RuleAction{}).Where("id = ?", current.ID).Updates(map[string]any{
 			"agent_id": next.AgentID, "effector_action": next.EffectorAction,
 			"target_identity": next.TargetIdentity, "target_expr": next.TargetExpr,
@@ -203,24 +267,26 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 				return err
 			}
 		}
-		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
-			return err
-		}
 		var kind rules.ChangeKind
 		switch {
 		case repointed:
 			kind = rules.ActionRepointed
-		case (targetChanged || timingChanged) && rule.Enabled:
+		case (targetChanged || timingChanged) && locked.Enabled:
 			kind = rules.ActionChanged
-		case paramsChanged && rule.Enabled:
+		case paramsChanged && locked.Enabled:
 			kind = rules.ActionParamsChanged
 		default:
 			return nil
 		}
-		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *rule, Action: &next, ParamsChanged: paramsChanged, RepeatsChanged: repeatsChanged})
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: kind, Rule: *locked, Action: &next, ParamsChanged: paramsChanged, RepeatsChanged: repeatsChanged, TargetChanged: targetChanged})
 		return err
 	})
+	if gone := (*agentsGoneError)(nil); errors.As(err, &gone) {
+		return unprocessable(ctx, fieldErrors{"effector.agent": gone.message(next.AgentID)})
+	}
+	if msg := goneMessage(err); msg != "" {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
 	if err != nil {
 		return h.internalError(ctx, "update rule action", err)
 	}
@@ -248,6 +314,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 //	@Failure		403	{object}	api.Error
 //	@Failure		404	{object}	api.Error
 //	@Failure		500	{object}	api.Error
+//	@Failure		503	{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/rules/{id}/actions/{actionId} [delete]
 func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
@@ -261,16 +328,29 @@ func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
 	}
 	var after rules.AfterCommit
 	err = h.db.WithContext(ctx.Request().Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&effectors.RuleAction{}, "id = ?", action.ID).Error; err != nil {
+		// The action's agent, then the rule's row, then the action: the order DeleteAgent
+		// locks them, so the agent's delete either sees the action gone or deletes the rule
+		// after this commits. The agent may already be deleted (its rule then is too).
+		if err := lockAgents(tx, nil, []uuid.UUID{action.AgentID}); err != nil {
 			return err
 		}
-		if err := h.touchRule(ctx, tx, rule.ID); err != nil {
+		locked, err := h.touchRule(ctx, tx, rule.ID)
+		if err != nil {
 			return err
 		}
-		var err error
-		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionDeleted, Rule: *rule, Action: action})
+		stored, err := lockedAction(tx, rule.ID, action.ID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Delete(&effectors.RuleAction{}, "id = ?", stored.ID).Error; err != nil {
+			return err
+		}
+		after, err = h.applyChange(ctx.Request().Context(), tx, rules.Change{Kind: rules.ActionDeleted, Rule: *locked, Action: stored})
 		return err
 	})
+	if msg := goneMessage(err); msg != "" {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
 	if err != nil {
 		return h.internalError(ctx, "delete rule action", err)
 	}

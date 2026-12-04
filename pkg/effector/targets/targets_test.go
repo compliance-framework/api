@@ -270,6 +270,8 @@ func TestNormalizeBaseURL(t *testing.T) {
 		"https://user:pass@host",
 		"mailto:x@y",
 		"https://host:notaport",
+		"https://[fe80::1%25en0]:8443/x",
+		"https://[fe80::1%25en0]",
 	} {
 		t.Run("bad "+bad, func(t *testing.T) {
 			_, err := NormalizeBaseURL(bad)

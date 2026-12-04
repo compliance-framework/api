@@ -83,13 +83,22 @@ func (suite *RulesApiIntegrationSuite) TestChangesNeedSourceRead() {
 	metrics := api.NewMetricsHandler(context.Background(), suite.logger)
 	server := api.NewServer(context.Background(), suite.logger, suite.Config, metrics)
 	pep := middleware.NewPEP(denyEvidenceRead{}, authz.FailClosed, suite.logger)
-	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep})
+	RegisterHandlers(server, suite.logger, suite.DB, suite.Config, &APIServices{PEP: pep, RulesLifecycle: suite.lifecycle})
 
 	rule := suite.createRule()
 	upd := suite.doOn(server, "PUT", "/api/rules/"+rule.ID.String(), map[string]any{"name": "x", "trigger": map[string]any{"when": "true"}})
 	suite.Equal(403, upd.Code, upd.Body.String())
 	suite.Equal(403, suite.doOn(server, "PUT", "/api/rules/"+rule.ID.String()+"/enabled", map[string]any{"enabled": false}).Code)
 	suite.Equal(403, suite.doOn(server, "POST", "/api/rules/"+rule.ID.String()+"/actions", ruleAction(suite.validRule(), 1)).Code)
+	// The route that can repoint an action.
+	repoint := ruleAction(suite.validRule(), 1)
+	repoint["target"] = map[string]any{"identity": "slack-channel:#platform-ops"}
+	one := "/api/rules/" + rule.ID.String() + "/actions/" + rule.Actions[1].ID.String()
+	act := suite.doOn(server, "PUT", one, repoint)
+	suite.Equal(403, act.Code, act.Body.String())
+	suite.Contains(act.Body.String(), "evidence:read")
+	unchanged := decodeData[ruleActionResponse](suite, suite.do("GET", one, nil))
+	suite.Equal("slack-channel:#platform", unchanged.Target.Identity, "nothing saved")
 	suite.Equal(204, suite.doOn(server, "DELETE", "/api/rules/"+rule.ID.String(), nil).Code)
 }
 
@@ -144,6 +153,29 @@ func (suite *RulesApiIntegrationSuite) TestEnableDisableAndDelete() {
 	suite.Equal(int64(2), count)
 }
 
+// PUT /rules/{id}/enabled without enabled (no body, {}, null, a misspelled key) is a 422,
+// never a disable: the rule stays enabled and no change is applied.
+func (suite *RulesApiIntegrationSuite) TestEnabledIsRequired() {
+	rule := suite.createRule()
+	suite.lifecycle.reset()
+	path := "/api/rules/" + rule.ID.String() + "/enabled"
+	for name, body := range map[string]any{
+		"no body":       nil,
+		"{}":            map[string]any{},
+		"null":          map[string]any{"enabled": nil},
+		"misspelled":    map[string]any{"enable": true},
+		"misspelled no": map[string]any{"Enable": false},
+	} {
+		rec := suite.do("PUT", path, body)
+		suite.Require().Equal(422, rec.Code, "%s: %s", name, rec.Body.String())
+		suite.Contains(suite.errorsOf(rec), "enabled", name)
+	}
+	suite.Empty(suite.lifecycle.kinds(), "no change applied")
+	rec := suite.do("GET", "/api/rules/"+rule.ID.String(), nil)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	suite.True(decodeData[ruleResponse](suite, rec).Enabled, "the rule stays enabled")
+}
+
 func (suite *RulesApiIntegrationSuite) TestActions() {
 	rule := suite.createRule()
 	suite.lifecycle.reset()
@@ -176,6 +208,14 @@ func (suite *RulesApiIntegrationSuite) TestActions() {
 	suite.Equal(created.ID, updated.ID)
 	suite.Equal("1d", updated.Repeat)
 	suite.True(suite.lastChange().RepeatsChanged, "finished effects with repeats left resume")
+	suite.False(suite.lastChange().TargetChanged)
+
+	// A target change: flagged, so subjects not entered yet are dropped until re-evaluated.
+	rec = suite.do("PUT", one, fixed("platform-notify", "slack-channel:#platform-ops", map[string]any{"repeat": "24h"}))
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	suite.Equal(rules.ActionChanged, suite.lastChange().Kind)
+	suite.True(suite.lastChange().TargetChanged)
+	suite.False(suite.lastChange().RepeatsChanged)
 
 	// Repointing to another agent.
 	other := suite.registerAgent("eu-notify", time.Now())
@@ -189,7 +229,7 @@ func (suite *RulesApiIntegrationSuite) TestActions() {
 
 	suite.Require().Equal(204, suite.do("DELETE", one, nil).Code)
 	suite.Equal(404, suite.do("GET", one, nil).Code)
-	suite.Equal([]rules.ChangeKind{rules.ActionCreated, rules.ActionChanged, rules.ActionRepointed, rules.ActionDeleted}, suite.lifecycle.kinds())
+	suite.Equal([]rules.ChangeKind{rules.ActionCreated, rules.ActionChanged, rules.ActionChanged, rules.ActionRepointed, rules.ActionDeleted}, suite.lifecycle.kinds())
 	suite.Equal(404, suite.do("GET", base+"/"+uuid.NewString(), nil).Code)
 	suite.Equal(400, suite.do("GET", base+"/not-a-uuid", nil).Code)
 }

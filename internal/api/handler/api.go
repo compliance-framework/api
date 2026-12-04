@@ -464,10 +464,16 @@ func createStepTransitionService(db *gorm.DB, logger *zap.SugaredLogger, config 
 	// Create assignment service
 	assignmentService := workflow.NewAssignmentService(roleAssignmentService, stepExecService, db, logger, notificationEnqueuer)
 
-	// Create evidence integration for step evidence storage
-	evidenceIntegration := workflow.NewEvidenceIntegration(db, logger)
+	// Create evidence integration for step evidence storage. Its writes feed the effector rule
+	// engine like the worker's (a subject-changed outbox row per write), so a step moved over
+	// HTTP doesn't leave rules evaluating the stream's previous evidence.
+	evidenceIntegration := workflow.NewEvidenceIntegration(db, logger).WithDomainEvents(config.EffectorDomainEvents())
 	if evidenceService == nil {
-		evidenceService = evidencesvc.NewEvidenceService(db, logger, config, nil)
+		var opts []evidencesvc.EvidenceServiceOption
+		if config.EffectorDomainEvents() {
+			opts = append(opts, evidencesvc.WithDomainEvents())
+		}
+		evidenceService = evidencesvc.NewEvidenceService(db, logger, config, nil, opts...)
 	}
 
 	// Set evidence creator on services

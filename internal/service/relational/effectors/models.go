@@ -23,9 +23,10 @@ const (
 
 	DomainEventSubjectChanged = "subject-changed"
 
-	// SourceEngine is the outbox source of the rule engine's own jobs: rows the engine
-	// writes in the transaction that decided them, so a job is never lost to a failure
-	// after commit. The dispatcher turns each into the River job of its kind.
+	// SourceEngine is the outbox source of the rule engine's jobs: rows written in the
+	// transaction that decided them (by the engine, or by a writer of data that subject
+	// documents show), so a job is never lost to a failure after commit. The dispatcher
+	// turns each into the River job of its kind.
 	SourceEngine = "engine"
 	// DomainEventEffectTick: effects.tick for an effect (subject_id), payload {"at"}.
 	DomainEventEffectTick = "effect.tick"
@@ -38,6 +39,11 @@ const (
 	// DomainEventSubjectExpiry: rules.evaluate-expiry for a subject (subject_id), payload
 	// {"source", "at"}: its latest evidence expires at "at".
 	DomainEventSubjectExpiry = "subject.expiry"
+	// DomainEventComponentsChanged: rules.components-changed for system components whose
+	// title or defined component changed, or that were deleted or imported (subject_id: the
+	// component, or the SSP for several), payload {"component_ids"}. The evidence streams
+	// whose latest evidence links one of them are re-evaluated.
+	DomainEventComponentsChanged = "components.changed"
 )
 
 // Effect states. pending is internal to the API and never delivered.
@@ -190,12 +196,20 @@ type Effect struct {
 	ActiveSince  *time.Time `gorm:""`
 	LastRepeatAt *time.Time `gorm:""`
 
+	// Applied* are what the agent last reported, and only that.
 	AppliedGeneration *int64         `gorm:""`
 	AppliedStatus     *string        `gorm:"type:text"`
 	AppliedMessage    *string        `gorm:"type:text"`
 	AppliedLinks      datatypes.JSON `gorm:"type:jsonb"`
 	AppliedRefs       datatypes.JSON `gorm:"type:jsonb"`
 	AppliedAt         *time.Time     `gorm:""`
+	// Undelivered* record a generation whose delivery gave up (24h): when and why. The agent
+	// never received it, so it isn't a report; the agent applies it when it next fetches its
+	// effects. Cleared once a delivery of that generation or a later one succeeds, or the
+	// agent reports one.
+	UndeliveredGeneration *int64     `gorm:""`
+	UndeliveredAt         *time.Time `gorm:""`
+	UndeliveredReason     *string    `gorm:"type:text"`
 	// Held: whether it's in the agent's held set.
 	Held bool `gorm:"not null;default:false"`
 

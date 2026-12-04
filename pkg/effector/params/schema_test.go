@@ -69,6 +69,10 @@ func TestValidateSchemaRejects(t *testing.T) {
 	}{
 		{"not json", `{`, "", "not valid JSON"},
 		{"not an object", `[]`, "", "must be a JSON object"},
+		{"trailing value", `{"type":"object"} x`, "", "not a single JSON value"},
+		{"trailing brace", `{"type":"object"}}`, "", "not a single JSON value"},
+		{"trailing bracket", `{"type":"object"}]`, "", "not a single JSON value"},
+		{"root default", `{"type":"object","default":{"layout":"short"},"properties":{"layout":{"type":"string","enum":["short","detailed"]}}}`, "", `"default" isn't supported on the root`},
 		{"root not object", `{"type":"string"}`, "", `root must have type "object"`},
 		{"ref", `{"type":"object","properties":{"a":{"$ref":"#/defs/x"}}}`, "a", `"type" is required`},
 		{"ref with type", `{"type":"object","properties":{"a":{"type":"string","$ref":"#/defs/x"}}}`, "a", `keyword "$ref" isn't supported`},

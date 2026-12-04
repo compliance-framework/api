@@ -250,11 +250,13 @@ stopped reporting. A finished effect:
   its repeat count back to 0;
 - clears as usual if nothing matches any more (a block is still lifted when the problem is
   fixed);
-- **resumes when its repeats are raised**: changing the action's `repeat` or `max_repeats` so
-  that the effect has repeats left (`max_repeats` above its repeat count, or removed) makes it
-  active again with its repeat count kept. Nothing is delivered at that moment: the next
-  repeat comes one `repeat` after the last one (at once if that time has passed) and is
-  delivered as `repeated`, or as `finished` if it reaches the new `max_repeats`.
+- **resumes when its repeats are raised**: after changing the action's `repeat` or
+  `max_repeats` so that the effect has repeats left (`max_repeats` above its repeat count, or
+  removed), its next repeat comes one `repeat` after the last one (at once if that time has
+  passed) and is delivered as `repeated`, active again with its repeat count kept, or as
+  `finished` if it reaches the new `max_repeats`. Nothing is delivered at the moment of the
+  change, and the effect stays `finished` until that repeat: its state only changes with a
+  delivery.
 
 Lowering `max_repeats` to or below an active effect's repeat count doesn't deliver anything
 either: its next repeat is delivered as `finished`, with the repeat count it reached.
@@ -290,8 +292,8 @@ by (action ID, target), what happens to them on an edit is well defined:
 | Edit | Effects |
 | --- | --- |
 | The rule's name or description | Nothing |
-| The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted |
-| An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way. Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
+| The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted. Subjects still inside `for` (not entered yet) are dropped at once and added back, with the time they started matching, if they still match: until the re-evaluation reaches them, none enters on the old condition |
+| An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way (a target change drops the subjects not entered yet, as for a trigger change). Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
 | An action's agent or effector action | Its effects are cleared on the old agent (transition `removed`), and the action is evaluated from scratch on the new one |
 | Deleting an action | Its effects are cleared (`removed`) |
 
@@ -503,7 +505,14 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
 - **A failing `when` or `if` counts as no match** for that subject. It never activates an
   effect, and if it fails on a subject that was matching, that subject stops matching.
 - **A failing target expression produces no target** for that subject, so no effect is
-  created for it.
+  created for it. The same goes for an identity the effector action can't accept, or one
+  longer than 1024 bytes (an effect's key can't hold more). A target expression that
+  resolves to more than 1000 distinct identities for one subject fails the same way: the
+  action has no target for that subject, and the error says how many it resolved to.
+- **One rule's failure never stops another's.** When the database rejects what a rule's
+  evaluation of a subject would store (a data error), only that rule's changes for the
+  subject are undone and the failure is recorded on the rule (with its SQLSTATE; the API log
+  has the details). The subject's other rules are still evaluated.
 - **Every failure is counted and kept visible**, per rule and per rule action: the subject,
   the expression, the error and when it last happened. The rule view shows them, and
   `POST /api/rules/preview` shows them for the current subjects, so a rule that silently
@@ -514,7 +523,9 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
   '"owner" in subject.labels && …'`, the target `"slack-handle:" + subject.labels["owner"]`
   doesn't warn. Only guards that hold whenever the condition is true count: guards joined
   with `&&` at the top of `when` (state rules) or `if` (event rules), not ones under `||`, `!`
-  or a ternary.
+  or a ternary. They guard the real `subject`, never a macro's variable: in
+  `subject.components.map(c, c.labels["owner"])` the lookup still warns, even when the
+  variable is itself named `subject`.
 
 ## Examples
 
@@ -614,6 +625,8 @@ flowchart TD
   fall outside the effector action's targets;
 - expression cost estimates, and how long evaluation took;
 - each named effector's status;
+- evaluation errors (the first 100), with `error-count`, every error counted, and
+  `errors-truncated` when some aren't listed;
 - warnings, such as target expressions that returned nothing for some subjects.
 
 Validation on save (`422` with field errors):
@@ -623,14 +636,17 @@ Validation on save (`422` with field errors):
 | Expressions compile and type-check against the source's declared types | `when` line 1, col 9: undefined field `staus` |
 | `when` and `if` return `bool`; target expressions return `string` or `list(string)` | target expression returns `map`, expected `list(string)` |
 | Expression cost is under the limit | Estimated cost 1.2M exceeds 100k |
+| An expression is at most 8192 characters (Unicode code points), on save and in preview | the expression is 9000 characters long; at most 8192 are allowed |
 | The source supports the rule kind and event types | `catalog` has no state (`when`) rules; `ssp` has no event `ssp.deleted` |
 | The agent exists and registered the named action | No agent named `platform-gihub` |
 | It registered the named action | `platform-notify` has no action `apply-branch-baseline` |
 | The action registered the rule's kind | `block-prs` only registered `state` rules |
 | A fixed `identity` matches its scheme's format | `slack-channel-id:general` must match `^[0-9]+$` (numeric channel ID) |
 | A fixed `identity` is within the action's targets | `slack-channel:#random` isn't allowed by `notify-platform` |
+| A fixed `identity` is at most 1024 bytes | the identity is 3012 bytes long; at most 1024 are allowed |
 | `delay` and `repeat` are only used on state rules | `repeat` needs a state rule |
 | `max_repeats` is only used with `repeat` | `max_repeats` needs `repeat` |
+| `for`, `delay` and `repeat` are at most 3650 days each | invalid duration "87601h": at most 3650d |
 | Map lookups in expressions are guarded (a warning, not an error); a target expression also counts the guards `&&`-joined at the top of the rule's `when` or `if` | `subject.labels["owner"]` fails on streams without the label: use `"owner" in subject.labels` first |
 | The user saving can read the whole source | `403`: no type-level read permission on `risk` |
 
@@ -642,7 +658,7 @@ the action `degraded`, and a warning.
 | View | Shows |
 | --- | --- |
 | Rule | State per target: inactive, pending (inside `for`), active. When each turned on. |
-| Effect | Desired generation vs applied generation, applied status (`in-progress`, `waiting`, `applied`, `failed`, `dismissed`, `unknown`) and for how long, the links the plugin reported (the message, the pull request, the settings page), the subjects that caused it |
+| Effect | Desired generation vs applied generation, applied status (`in-progress`, `waiting`, `applied`, `failed`, `dismissed`) and for how long, delivery failed (a generation whose delivery gave up after 24h: when and why), the links the plugin reported (the message, the pull request, the settings page), the subjects that caused it |
 | Deliveries | Each webhook attempt in the last 24 hours: generation, event, response, retries |
 | History | Every generation with its transition and reason, for the last 24 hours ([retention](operations.md#retention)) |
 
@@ -708,7 +724,7 @@ User routes take a user JWT.
 | Route | Purpose |
 | --- | --- |
 | `POST /api/admin/agents`, `.../keys` | Create an agent and its keys (existing routes) |
-| `DELETE /api/admin/agents/{id}?confirm=delete-rules` | Delete an agent and the rules that use it. Without `confirm`, `409` lists those rules |
+| `DELETE /api/admin/agents/{id}?confirm=delete-rules` | Delete an agent and the rules that use it. Without `confirm`, `409` lists those rules. Where the rule engine isn't running, `503` lists them |
 | `PUT /api/admin/agents/{id}/effector` | Set the agent's webhook URL (`https`); starts verification |
 | `GET /api/admin/agents/{id}/effector` | An agent's effector side: instances, webhook status, effector actions, rule actions using them |
 | `POST /api/admin/agents/{id}/effector/resync` | Ask the agent to resync all its effects |
@@ -718,7 +734,8 @@ User routes take a user JWT.
 | `POST /api/rules/preview` | Dry run |
 | `GET`, `POST /api/rules`; `GET`, `PUT`, `DELETE /api/rules/{id}` | Rules. `GET` includes the actions; `PUT` changes the rule's own fields only |
 | `POST /api/rules/{id}/actions`; `GET`, `PUT`, `DELETE /api/rules/{id}/actions/{actionId}` | Rule actions, with stable IDs ([rule actions are resources](#rule-actions-are-resources)) |
-| `PUT /api/rules/{id}/enabled` | Enable or disable. Disabling clears the rule's effects |
+| `PUT /api/rules/{id}/enabled` | Enable or disable (`{"enabled": true}` or `false`; without `enabled` it's a 422). Disabling clears the rule's effects |
+| Every rule and rule action write | `503` on a server whose rule engine isn't running (effectors off or `CCF_WORKER_ENABLED=false`): the change couldn't be applied to effects, so it isn't saved. Reads and the dry run still work |
 | `GET /api/rules/{id}/effects` | Effects of a rule |
 | `GET /api/effects/{id}`, `.../history`, `.../deliveries` | One effect |
 | `POST /api/effects/{id}/redeliver` | Apply again: creates a new generation with transition `redelivered` and the same content, so the agent doesn't drop it as already applied |

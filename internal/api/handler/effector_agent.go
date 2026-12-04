@@ -47,7 +47,10 @@ func setEffectorProtocol(ctx *echo.Context) {
 // effectorError maps the effector service's errors to responses.
 func (h *EffectorAgentHandler) effectorError(ctx *echo.Context, what string, err error) error {
 	var verr *effector.ValidationError
+	var merr *effector.MalformedError
 	switch {
+	case errors.As(err, &merr):
+		return ctx.JSON(http.StatusBadRequest, api.Error{Errors: merr.Fields})
 	case errors.As(err, &verr):
 		return ctx.JSON(http.StatusUnprocessableEntity, api.Error{Errors: verr.Fields})
 	case errors.Is(err, effector.ErrBaseURLMismatch), errors.Is(err, effector.ErrStaleGeneration):
@@ -58,6 +61,9 @@ func (h *EffectorAgentHandler) effectorError(ctx *echo.Context, what string, err
 		return ctx.JSON(http.StatusForbidden, api.NewError(err))
 	case errors.Is(err, effector.ErrEffectNotFound):
 		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
+	case errors.Is(err, effector.ErrAgentNotFound):
+		// Deleted after the request authenticated: as for any request of a deleted agent.
+		return ctx.JSON(http.StatusUnauthorized, api.NewError(err))
 	}
 	h.sugar.Errorw("Effector: "+what, "error", err)
 	return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
@@ -66,7 +72,7 @@ func (h *EffectorAgentHandler) effectorError(ctx *echo.Context, what string, err
 // RegisterInstance godoc
 //
 //	@Summary		Register an instance's effector actions
-//	@Description	An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. Agent JWT only.
+//	@Description	An agent instance registers its effector actions and its base URL. The actions are stored (and the agent instance upserted) even when the base URL differs from the one the admin set, which answers 409. Idempotent: the same body returns the same revision. The response carries the delivery keys. A NUL character is dropped from the version and descriptions; anywhere else in an action (params schema or defaults included) it is a 400. Invalid UTF-8 or an unpaired surrogate escape in the params schema is stored as U+FFFD. 401 when the agent was deleted meanwhile. Agent JWT only.
 //	@Tags			Effectors
 //	@Accept			json
 //	@Produce		json
@@ -113,8 +119,8 @@ func (h *EffectorAgentHandler) RegisterInstance(ctx *echo.Context) error {
 //	@Description	One page of the calling agent's held effects (wire-interface.md "What the agent holds"), ordered by ID, with documents built now. Pass meta.next-cursor as cursor for the next page. Agent JWT only; 403 until the agent registered effector actions.
 //	@Tags			Effectors
 //	@Produce		json
-//	@Param			plugin	query		string	false	"Only effects of this effector plugin's actions"
-//	@Param			state	query		string	false	"Only effects in this state"
+//	@Param			plugin	query		string	false	"Only effects of this effector plugin's actions (printable UTF-8, otherwise a 422)"
+//	@Param			state	query		string	false	"Only effects whose documents show this state: active, finished, inactive (pending included) or occurred; any other value is a 422"
 //	@Param			cursor	query		string	false	"Cursor from the previous page"
 //	@Success		200		{object}	handler.GenericDataListResponse[types.Effect]
 //	@Failure		401		{object}	api.Error
@@ -175,7 +181,7 @@ func (h *EffectorAgentHandler) GetEffect(ctx *echo.Context) error {
 // ReportStatus godoc
 //
 //	@Summary		Report an effect's applied status
-//	@Description	Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist. A link without a rel or an https href is dropped and the stored message says how many were. Agent JWT only.
+//	@Description	Status and message are replaced, refs merged key by key (null removes a key), links replaced when present. 409 for a generation lower than one already reported; 404 when the agent doesn't own the effect; 422 for an unknown status or a generation that doesn't exist; 400 for a NUL character in refs or an observed-at outside the years 1 to 9999 in UTC. An observed-at more than 5 minutes ahead of the API's clock is ignored (applied-at is the time of the report). A link without a rel or an https href is dropped and the stored message says how many were. A NUL character is dropped from the message and from links' rel and title. Agent JWT only.
 //	@Tags			Effectors
 //	@Accept			json
 //	@Param			id		path	string						true	"Effect ID"

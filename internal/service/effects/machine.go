@@ -1,10 +1,14 @@
 package effects
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -20,36 +24,72 @@ type Machine struct {
 	tx  *gorm.DB
 	now time.Time
 	out *Outcome
+	// stripes are the effect key stripes locked in tx (LockEffectKeys).
+	stripes map[int]bool
 }
 
 // NewMachine runs state transitions in tx at time now, collecting jobs into out.
 func NewMachine(tx *gorm.DB, now time.Time, out *Outcome) *Machine {
-	return &Machine{tx: tx, now: now.UTC(), out: out}
+	return &Machine{tx: tx, now: now.UTC(), out: out, stripes: map[int]bool{}}
 }
 
 // ReconcileSubject applies one subject's evaluation to one rule action: the targets it
 // resolves to now (none when it doesn't match), and since when it has matched. The subject
 // joins the effect of every target in targets and leaves every other effect of the action.
+//
+// Lock order. Before touching any effect row, the transaction holds an advisory lock on
+// the stripe of the key of every effect it can touch (the ones the subject is in, and the
+// targets'): LockEffectKeys spreads keys over EffectKeyStripes stripes and takes the ones
+// needed in ascending order, once per transaction, before the first reconcile (an
+// evaluation locks the keys of every rule action it evaluates up front; a lone reconcile
+// locks its own). Two reconciles that share an effect, or only a stripe, therefore never
+// both hold effect rows: the second waits for the first's stripes holding none of them, so
+// the row locks below (targets' order, then id order) can't deadlock between subjects
+// (subject A joining [T1, T2] while subject B leaves T1 for T2), and the stripes themselves
+// are taken in one global order. A transaction holds at most EffectKeyStripes of them,
+// whatever the number of keys (Postgres's lock table is shared and small). The other lockers
+// of effect rows can't close a cycle with it either:
+//   - Tick, Redeliver and the agent's status report lock a single effect and wait for nothing
+//     else while they hold it;
+//   - rule and rule action changes (Clear, DropPending, RedeliverAction; ResumeAction locks
+//     none) update the rule's row before they touch its effects, which waits for every
+//     evaluation holding the rule's share lock, and new evaluations wait for the change:
+//     they never work on the same rule's effects at once;
+//   - deleting an agent locks its rules the same way, then their rule actions in id order
+//     (as a registration of another agent updates its rule actions, RecheckRuleActions),
+//     then its effects in id order (as Clear does), before dropping them;
+//   - Prune skips effect rows locked by anyone (SKIP LOCKED, in each pass that deletes
+//     effects), so it never waits for one.
 func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleAction, subjectID uuid.UUID, targets []string, matchedSince time.Time) error {
-	// Effects the subject belongs to now.
+	// Effects the subject belongs to now. Only reconciles of this subject (serialized by the
+	// subject lock) and rule changes (serialized by the rule's lock) change them, so they
+	// hold until commit.
 	var current []struct {
 		EffectID       uuid.UUID
+		AgentID        uuid.UUID
+		EffectorAction string
 		TargetIdentity string
 	}
 	if err := m.tx.Raw(`
-		SELECT es.effect_id, e.target_identity FROM ccf_effect_subjects es
+		SELECT es.effect_id, e.agent_id, e.effector_action, e.target_identity FROM ccf_effect_subjects es
 		JOIN ccf_effects e ON e.id = es.effect_id
 		WHERE e.rule_action_id = ? AND es.subject_id = ?`, action.ID, subjectID).Scan(&current).Error; err != nil {
 		return fmt.Errorf("load subject effects: %w", err)
 	}
 
 	want := map[string]bool{}
+	var lockKeys []string
 	for _, t := range targets {
 		want[t] = true
+		lockKeys = append(lockKeys, effectKey(action.ID, action.AgentID, action.EffectorAction, t))
 	}
 	ids := map[uuid.UUID]struct{}{}
 	for _, c := range current {
 		ids[c.EffectID] = struct{}{}
+		lockKeys = append(lockKeys, effectKey(action.ID, c.AgentID, c.EffectorAction, c.TargetIdentity))
+	}
+	if err := m.LockEffectKeys(lockKeys); err != nil {
+		return err
 	}
 	// Create or find each target's effect. The no-op update on conflict locks an existing
 	// row until commit, so retention can't prune it between here and the subject joining.
@@ -101,6 +141,100 @@ func (m *Machine) ReconcileSubject(rule *effectors.Rule, action *effectors.RuleA
 		}
 	}
 	return nil
+}
+
+// effectKey is an effect's unique key (ccf_effects' unique index), as an advisory lock name.
+func effectKey(ruleActionID, agentID uuid.UUID, effectorAction, target string) string {
+	return fmt.Sprintf("rules-effect:%s:%s:%q:%s", ruleActionID, agentID, effectorAction, target)
+}
+
+// EffectKeyStripes is how many advisory locks effect keys are spread over (lock stripes): the
+// most effect-key locks a transaction holds. Keys sharing a stripe only serialize their
+// reconciles.
+const EffectKeyStripes = 256
+
+// stripeLockIDs are the stripes' advisory lock IDs.
+var stripeLockIDs = func() [EffectKeyStripes]int64 {
+	var ids [EffectKeyStripes]int64
+	for i := range ids {
+		h := fnv.New64a()
+		_, _ = fmt.Fprintf(h, "rules-effect-stripe:%d", i)
+		ids[i] = int64(h.Sum64())
+	}
+	return ids
+}()
+
+// effectKeyStripe is the stripe of an effect key.
+func effectKeyStripe(key string) int {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+	return int(h.Sum64() % EffectKeyStripes)
+}
+
+// errEffectKeysNotLocked is a reconcile needing a stripe its transaction didn't lock up front.
+var errEffectKeysNotLocked = errors.New("lock effect keys: a transaction locks every effect key it reconciles up front")
+
+// LockEffectKeys takes a transaction-level advisory lock on the stripe of each effect key, in
+// ascending stripe order, so every transaction takes them in one global order. A transaction
+// takes its stripes once: a later call whose keys need a stripe not taken yet fails (taking
+// it then could deadlock), so a transaction reconciling several rule actions locks all their
+// keys before the first.
+func (m *Machine) LockEffectKeys(keys []string) error {
+	need := map[int]bool{}
+	for _, k := range keys {
+		if s := effectKeyStripe(k); !m.stripes[s] {
+			need[s] = true
+		}
+	}
+	if len(need) == 0 {
+		return nil
+	}
+	if len(m.stripes) > 0 {
+		return errEffectKeysNotLocked
+	}
+	stripes := slices.Sorted(maps.Keys(need))
+	ids := make([]string, len(stripes))
+	for i, s := range stripes {
+		ids[i] = strconv.FormatInt(stripeLockIDs[s], 10)
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("lock effect keys: %w", err)
+	}
+	if err := m.tx.Exec(`
+		SELECT pg_advisory_xact_lock(l) FROM (
+			SELECT l::bigint AS l FROM jsonb_array_elements_text(?::jsonb) WITH ORDINALITY AS t(l, i) ORDER BY i
+		) AS locks`, string(raw)).Error; err != nil {
+		return fmt.Errorf("lock effect keys: %w", err)
+	}
+	for _, s := range stripes {
+		m.stripes[s] = true
+	}
+	return nil
+}
+
+// SubjectEffectKeys are the keys of the effects of the rule actions that the subject is in.
+func (m *Machine) SubjectEffectKeys(actionIDs []uuid.UUID, subjectID uuid.UUID) ([]string, error) {
+	if len(actionIDs) == 0 {
+		return nil, nil
+	}
+	var current []struct {
+		RuleActionID   uuid.UUID
+		AgentID        uuid.UUID
+		EffectorAction string
+		TargetIdentity string
+	}
+	if err := m.tx.Raw(`
+		SELECT e.rule_action_id, e.agent_id, e.effector_action, e.target_identity FROM ccf_effect_subjects es
+		JOIN ccf_effects e ON e.id = es.effect_id
+		WHERE e.rule_action_id IN ? AND es.subject_id = ?`, actionIDs, subjectID).Scan(&current).Error; err != nil {
+		return nil, fmt.Errorf("load subject effects: %w", err)
+	}
+	keys := make([]string, 0, len(current))
+	for _, c := range current {
+		keys = append(keys, effectKey(c.RuleActionID, c.AgentID, c.EffectorAction, c.TargetIdentity))
+	}
+	return keys, nil
 }
 
 func (m *Machine) lockEffects(ids []uuid.UUID) ([]effectors.Effect, error) {
@@ -163,6 +297,19 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	transition := ""
 	prev := e.State
 	repeat := time.Duration(action.RepeatSeconds) * time.Second
+	repeatDue := repeat > 0 && e.LastRepeatAt != nil && !m.now.Before(e.LastRepeatAt.Add(repeat))
+	// nextRepeat delivers the effect's next repeat: repeated (active), or finished when it
+	// reaches max repeats. The Nth (last) repeat is itself delivered as finished, with
+	// repeat-count N.
+	nextRepeat := func() {
+		now := m.now
+		e.RepeatCount++
+		transition, e.State = TransitionRepeated, effectors.EffectStateActive
+		if action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats {
+			transition, e.State = TransitionFinished, effectors.EffectStateFinished
+		}
+		e.LastRepeatAt = &now
+	}
 	switch {
 	case enteredCount == 0:
 		if prev == effectors.EffectStateActive || prev == effectors.EffectStateFinished {
@@ -189,8 +336,13 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 			e.LastRepeatAt, e.RepeatCount = &now, 0
 		case len(left) > 0:
 			// Subjects left but others still hold: delivered as updated so the plugin can act
-			// on the ones that left (resolve their messages). It stays finished: no repeats.
+			// on the ones that left (resolve their messages). It stays finished.
 			transition = TransitionUpdated
+		case repeatDue && hasRepeatsLeft(e, action):
+			// The action's repeats were raised (ResumeAction): the effect resumes at its next
+			// repeat, its repeat count kept. Until then it stayed finished, so its state
+			// changes only with a delivered generation.
+			nextRepeat()
 		}
 	case prev == effectors.EffectStateActive:
 		switch {
@@ -200,17 +352,8 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 				now := m.now
 				e.LastRepeatAt, e.RepeatCount = &now, 0
 			}
-		case repeat > 0 && e.LastRepeatAt != nil && !m.now.Before(e.LastRepeatAt.Add(repeat)):
-			// The Nth (last) repeat is itself delivered as finished, with repeat-count N.
-			now := m.now
-			e.RepeatCount++
-			if action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats {
-				transition = TransitionFinished
-				e.State = effectors.EffectStateFinished
-			} else {
-				transition = TransitionRepeated
-			}
-			e.LastRepeatAt = &now
+		case repeatDue:
+			nextRepeat()
 		}
 	}
 
@@ -228,7 +371,8 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	}
 
 	next := nextEntry
-	if e.State == effectors.EffectStateActive && repeat > 0 && e.LastRepeatAt != nil {
+	resumes := e.State == effectors.EffectStateFinished && hasRepeatsLeft(e, action)
+	if (e.State == effectors.EffectStateActive || resumes) && repeat > 0 && e.LastRepeatAt != nil {
 		r := e.LastRepeatAt.Add(repeat)
 		if next == nil || r.Before(*next) {
 			next = &r
@@ -238,6 +382,11 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		m.out.tick(e.ID, *next)
 	}
 	return nil
+}
+
+// hasRepeatsLeft reports whether the action repeats and the effect is below its max repeats.
+func hasRepeatsLeft(e *effectors.Effect, action *effectors.RuleAction) bool {
+	return action.RepeatSeconds > 0 && (action.MaxRepeats <= 0 || e.RepeatCount < action.MaxRepeats)
 }
 
 // bump records a delivered transition: generation + 1, a history row and a delivery job.
@@ -295,6 +444,53 @@ func (m *Machine) Clear(effectIDs []uuid.UUID, transition string) error {
 		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
 			"state": e.State, "generation": e.Generation, "transition": e.Transition,
 			"repeat_count": 0, "active_since": nil, "last_repeat_at": nil, "held": e.Held, "updated_at": m.now,
+		}).Error; err != nil {
+			return fmt.Errorf("save effect: %w", err)
+		}
+	}
+	return nil
+}
+
+// DropPending removes the subjects that haven't entered yet from the effects of a rule (or of
+// one of its actions, when actionID is set) whose condition or target just changed: until the
+// backfill reaches them they were evaluated against the old one, and a tick must not enter
+// them meanwhile. A pending effect left without subjects turns inactive silently (nothing was
+// delivered for it). The backfill adds back the subjects that still match, with the
+// matched_since their match kept; subjects that entered stay until it re-evaluates them.
+func (m *Machine) DropPending(ruleID uuid.UUID, actionID *uuid.UUID) error {
+	q := m.tx.Model(&effectors.Effect{}).Where("rule_id = ?", ruleID).
+		Where("EXISTS (SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = ccf_effects.id AND s.entered_at IS NULL)")
+	if actionID != nil {
+		q = q.Where("rule_action_id = ?", *actionID)
+	}
+	var ids []uuid.UUID
+	if err := q.Order("id").Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("list effects with pending subjects: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	effects, err := m.lockEffects(ids)
+	if err != nil {
+		return err
+	}
+	for i := range effects {
+		e := &effects[i]
+		if err := m.tx.Where("effect_id = ? AND entered_at IS NULL", e.ID).Delete(&effectors.EffectSubject{}).Error; err != nil {
+			return fmt.Errorf("drop pending subjects: %w", err)
+		}
+		if e.State != effectors.EffectStatePending {
+			continue // active or finished: its entered subjects hold it
+		}
+		var left int64
+		if err := m.tx.Model(&effectors.EffectSubject{}).Where("effect_id = ?", e.ID).Count(&left).Error; err != nil {
+			return fmt.Errorf("count effect subjects: %w", err)
+		}
+		if left > 0 {
+			continue
+		}
+		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+			"state": effectors.EffectStateInactive, "updated_at": m.now,
 		}).Error; err != nil {
 			return fmt.Errorf("save effect: %w", err)
 		}
@@ -373,51 +569,35 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 
 // ResumeAction resumes the reminders of a rule action whose repeat or max repeats changed:
 // every finished effect on its current agent and effector action that has repeats left
-// (repeat set, and max repeats unset or above its repeat count) is active again, its repeat
-// count kept. Nothing is delivered now: its next repeat is scheduled at last repeat + repeat
-// (at once when that has passed) and delivers repeated, or finished when it reaches the new
-// max repeats.
+// (repeat set, and max repeats unset or above its repeat count) gets a tick at its next
+// repeat, last repeat + repeat (at once when that has passed). Nothing changes or is
+// delivered now: the effect stays finished until Settle delivers that repeat, as repeated
+// (active again, repeat count kept) or as finished when it reaches the new max repeats. An
+// effect's state changes only together with a delivered generation, which status reports
+// and the agent's held set rely on.
 func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
 	if action.RepeatSeconds <= 0 {
 		return nil
 	}
-	q := m.tx.Model(&effectors.Effect{}).
+	q := m.tx.Model(&effectors.Effect{}).Select("id", "last_repeat_at").
 		Where("rule_action_id = ? AND agent_id = ? AND effector_action = ? AND state = ?", action.ID, action.AgentID, action.EffectorAction, effectors.EffectStateFinished)
 	if action.MaxRepeats > 0 {
 		q = q.Where("repeat_count < ?", action.MaxRepeats)
 	}
-	var ids []uuid.UUID
-	if err := q.Order("id").Pluck("id", &ids).Error; err != nil {
+	var rows []struct {
+		ID           uuid.UUID
+		LastRepeatAt *time.Time
+	}
+	if err := q.Order("id").Scan(&rows).Error; err != nil {
 		return fmt.Errorf("list the action's finished effects: %w", err)
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	effects, err := m.lockEffects(ids)
-	if err != nil {
-		return err
-	}
 	repeat := time.Duration(action.RepeatSeconds) * time.Second
-	for i := range effects {
-		e := &effects[i]
-		if e.State != effectors.EffectStateFinished || (action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats) {
-			continue // changed since it was listed
+	for _, r := range rows {
+		next := m.now
+		if r.LastRepeatAt != nil && r.LastRepeatAt.Add(repeat).After(m.now) {
+			next = r.LastRepeatAt.Add(repeat)
 		}
-		e.State = effectors.EffectStateActive
-		if e.LastRepeatAt == nil {
-			now := m.now
-			e.LastRepeatAt = &now
-		}
-		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
-			"state": e.State, "last_repeat_at": e.LastRepeatAt, "updated_at": m.now,
-		}).Error; err != nil {
-			return fmt.Errorf("resume effect: %w", err)
-		}
-		next := e.LastRepeatAt.Add(repeat)
-		if next.Before(m.now) {
-			next = m.now
-		}
-		m.out.tick(e.ID, next)
+		m.out.tick(r.ID, next)
 	}
 	return nil
 }

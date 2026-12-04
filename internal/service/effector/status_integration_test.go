@@ -204,3 +204,37 @@ func (s *RegistrationSuite) TestHeartbeat() {
 	send(held)
 	s.Equal([]string{effectors.RuleActionStatusOK}, s.ruleActionStatuses(rule.ID))
 }
+
+// The state filter matches the state the agent's documents show: a pending effect (shown as
+// inactive) is listed under inactive, and a state no document shows is rejected.
+func (s *RegistrationSuite) TestListEffectsFiltersByDocumentState() {
+	ctx := context.Background()
+	s.setBaseURL("https://agent.example", effectors.AgentEffectorReady)
+	_, err := s.register(notifyRegistration("https://agent.example"))
+	s.Require().NoError(err)
+	active := s.seedEffect(s.agent, "slack-user:UA", effectors.EffectStateActive, 1, true)
+	cleared := s.seedEffect(s.agent, "slack-user:UB", effectors.EffectStateInactive, 2, true)
+	pending := s.seedEffect(s.agent, "slack-user:UC", effectors.EffectStatePending, 2, true)
+
+	list := func(state string) map[string]string {
+		docs, _, err := s.svc.ListEffects(ctx, s.agent, "", state, "", 0)
+		s.Require().NoError(err, "state %q", state)
+		out := map[string]string{}
+		for _, d := range docs {
+			out[d.ID] = d.State
+		}
+		return out
+	}
+	s.Equal(map[string]string{cleared.ID.String(): types.EffectStateInactive, pending.ID.String(): types.EffectStateInactive},
+		list(types.EffectStateInactive), "the pending effect's document says inactive")
+	s.Equal(map[string]string{active.ID.String(): types.EffectStateActive}, list(types.EffectStateActive))
+	s.Empty(list(types.EffectStateFinished))
+	s.Empty(list(types.EffectStateOccurred))
+
+	for _, state := range []string{effectors.EffectStatePending, "bogus", "a\x00b", "a\xffb"} {
+		_, _, err := s.svc.ListEffects(ctx, s.agent, "", state, "", 0)
+		var verr *ValidationError
+		s.Require().ErrorAs(err, &verr, "state %q", state)
+		s.Contains(verr.Fields, "state")
+	}
+}

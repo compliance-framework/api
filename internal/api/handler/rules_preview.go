@@ -75,13 +75,17 @@ type rulePreviewResponse struct {
 	Subjects   []previewSubject `json:"subjects"`
 	Actions    []previewAction  `json:"actions"`
 	Errors     []previewError   `json:"errors"`
-	Warnings   []string         `json:"warnings"`
+	// ErrorCount counts every evaluation error; Errors lists the first 100.
+	ErrorCount int `json:"error-count"`
+	// ErrorsTruncated: more errors than Errors lists.
+	ErrorsTruncated bool     `json:"errors-truncated"`
+	Warnings        []string `json:"warnings"`
 }
 
 // Preview godoc
 //
 //	@Summary		Preview a rule
-//	@Description	Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action.
+//	@Description	Evaluates a rule without saving it: the subjects that match now, the targets each action resolves them to (with the format and allowlist checks applied, and the effect document each target would get), expression costs, each effector's status, evaluation errors and warnings. Validated like a create (422 with field errors); needs type-level read on the source's resource. Evaluates at most 10000 subjects; lists the first 100 matching subjects, 100 errors and 100 targets per action. error-count counts every evaluation error and errors-truncated says some aren't listed.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json
@@ -95,6 +99,11 @@ type rulePreviewResponse struct {
 //	@Security		OAuth2Password
 //	@Router			/rules/preview [post]
 func (h *RulesHandler) Preview(ctx *echo.Context) error {
+	// A preview's expressions aren't saved: they're compiled without adding to the program
+	// cache, so previews never evict the programs of saved rules (rule:read is enough).
+	uncached := *h
+	uncached.env = h.env.Uncached()
+	h = &uncached
 	var req ruleRequest
 	if err := ctx.Bind(&req); err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
@@ -158,6 +167,7 @@ func (h *RulesHandler) Preview(ctx *echo.Context) error {
 		return h.internalError(ctx, "preview", err)
 	}
 	resp.Evaluated, resp.Matched, resp.Truncated = res.Evaluated, res.Matched, res.Truncated
+	resp.ErrorCount, resp.ErrorsTruncated = res.ErrorCount, res.ErrorsTruncated
 	for _, doc := range res.Subjects {
 		resp.Subjects = append(resp.Subjects, previewSubject{ID: doc.ID, Title: doc.Title, Document: doc})
 	}

@@ -16,8 +16,10 @@ import (
 
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/service/effector"
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/compliance-framework/api/sdk"
 	"github.com/compliance-framework/api/sdk/types"
@@ -92,9 +94,12 @@ func (s *EffectorAgentApiSuite) SetupSuite() {
 	s.Require().NoError(err)
 	s.signer = effector.NewSigner(priv, nil)
 	s.jobs = &recordingEffectorJobs{}
+	env, err := rules.NewEvidenceEnv(0)
+	s.Require().NoError(err)
+	engine := effects.NewEngine(s.DB, env, &recordingScheduler{}, time.Hour, logger)
 	metrics := api.NewMetricsHandler(context.Background(), logger)
 	s.server = api.NewServer(context.Background(), logger, s.Config, metrics)
-	RegisterHandlers(s.server, logger, s.DB, s.Config, &APIServices{EffectorSigner: s.signer, EffectorJobs: s.jobs})
+	RegisterHandlers(s.server, logger, s.DB, s.Config, &APIServices{EffectorSigner: s.signer, EffectorJobs: s.jobs, RulesLifecycle: engine})
 }
 
 func (s *EffectorAgentApiSuite) SetupTest() {
@@ -381,6 +386,96 @@ func (s *EffectorAgentApiSuite) TestHeartbeat() {
 	resp2, err := s.client.Heartbeat.Send(ctx, types.Heartbeat{UUID: s.instance, CreatedAt: time.Now()})
 	s.Require().NoError(err)
 	s.Nil(resp2.Effector)
+}
+
+// A NUL character from an agent never gives a 500 (Postgres rejects it in text and jsonb, and
+// the agent's retries would fail the same way): free text is stored without it, and JSON
+// stored as jsonb that holds one is a 400 naming the field.
+func (s *EffectorAgentApiSuite) TestNULInAgentText() {
+	ctx := context.Background()
+	s.setBaseURL("https://agent.example", effectors.AgentEffectorReady)
+	reg := notifyRegistration("https://agent.example")
+	reg.Version = "1.9\x00.0"
+	reg.Actions[0].Description = "DM\x00 the owner"
+	reg.Actions[0].TargetSchemes[0].Description = "Slack\x00 user"
+	_, err := s.client.Effector.Register(ctx, s.instance, reg)
+	s.Require().NoError(err)
+	var action effectors.EffectorAction
+	s.Require().NoError(s.DB.First(&action, "agent_id = ?", s.agent.ID).Error)
+	s.Equal("DM the owner", action.Description)
+	s.Equal("Slack user", action.TargetSchemes[0].Description)
+	var inst effectors.AgentEffectorInstance
+	s.Require().NoError(s.DB.First(&inst, "agent_id = ? AND instance_id = ?", s.agent.ID, s.instance).Error)
+	s.Equal("1.9.0", inst.Version)
+
+	for field, mutate := range map[string]func(*types.EffectorRegistration){
+		"actions[0].params.schema.properties.layout.description": func(r *types.EffectorRegistration) {
+			r.Actions[0].Params = &types.EffectorActionParams{Schema: json.RawMessage(`{"type":"object","properties":{"layout":{"type":"string","description":"a\u0000b"}}}`)}
+		},
+		"actions[0].params.defaults.layout": func(r *types.EffectorRegistration) {
+			r.Actions[0].Params = notifyParams()
+			r.Actions[0].Params.Defaults = map[string]any{"layout": "short\x00"}
+		},
+		"actions[0].plugin": func(r *types.EffectorRegistration) { r.Actions[0].Plugin = "sl\x00ack" },
+	} {
+		bad := notifyRegistration("https://agent.example")
+		mutate(&bad)
+		_, err := s.client.Effector.Register(ctx, s.instance, bad)
+		s.Equal(http.StatusBadRequest, apiStatus(err), "%s: %v", field, err)
+		var apiErr *sdk.APIStatusError
+		s.Require().True(errors.As(err, &apiErr))
+		s.Contains(apiErr.Body, `"`+field+`"`)
+	}
+
+	// Status: the message and a link's text are stored without the NUL; refs with one are a 400.
+	active := s.seedEffect(*s.agent.ID, "slack-user:UA", effectors.EffectStateActive, 2, true)
+	s.Require().NoError(s.client.Effector.ReportStatus(ctx, active.ID.String(), types.EffectStatusReport{
+		Generation: 2, Status: types.EffectStatusFailed, Message: "github: bad\x00byte",
+		Links: []types.EffectLink{{Rel: "pull\x00-request", Href: "https://github.example/pr/1", Title: "PR\x00 1"}},
+	}))
+	got, err := s.client.Effector.GetEffect(ctx, active.ID.String())
+	s.Require().NoError(err)
+	s.Require().NotNil(got.Applied)
+	s.Equal(types.EffectStatusFailed, got.Applied.Status)
+	s.Equal("github: badbyte", got.Applied.Message)
+	s.Equal([]types.EffectLink{{Rel: "pull-request", Href: "https://github.example/pr/1", Title: "PR 1"}}, got.Applied.Links)
+	err = s.client.Effector.ReportStatus(ctx, active.ID.String(), types.EffectStatusReport{Generation: 2, Status: types.EffectStatusFailed, Refs: map[string]any{"k": "a\x00b"}})
+	s.Equal(http.StatusBadRequest, apiStatus(err), "%v", err)
+	var apiErr *sdk.APIStatusError
+	s.Require().True(errors.As(err, &apiErr))
+	s.Contains(apiErr.Body, `"refs.k"`)
+
+	// Heartbeat: a NUL in held_digest is a 400, not a silently dropped effector block.
+	_, err = s.client.Heartbeat.Send(ctx, types.Heartbeat{
+		UUID: s.instance, CreatedAt: time.Now(),
+		Effector: &types.EffectorHeartbeat{RegistrationRevision: 1, HeldDigest: "sha256:\x00"},
+	})
+	s.Equal(http.StatusBadRequest, apiStatus(err), "%v", err)
+}
+
+// A params schema holding bytes jsonb rejects (an unpaired surrogate escape, invalid UTF-8)
+// never gives a 500: the registration is stored with U+FFFD in their place.
+func (s *EffectorAgentApiSuite) TestUnstorableSchemaBytes() {
+	ctx := context.Background()
+	s.setBaseURL("https://agent.example", effectors.AgentEffectorReady)
+	for name, schema := range map[string]string{
+		"lone surrogate": `{"type":"object","properties":{"layout":{"type":"string","description":"a\ud800b"}}}`,
+		"invalid utf-8":  "{\"type\":\"object\",\"properties\":{\"layout\":{\"type\":\"string\",\"description\":\"a\xffb\"}}}",
+	} {
+		reg := notifyRegistration("https://agent.example")
+		reg.Actions[0].Params = &types.EffectorActionParams{Schema: json.RawMessage(schema)}
+		_, err := s.client.Effector.Register(ctx, s.instance, reg)
+		s.Require().NoError(err, "%s: status %d", name, apiStatus(err))
+		var action effectors.EffectorAction
+		s.Require().NoError(s.DB.First(&action, "agent_id = ?", s.agent.ID).Error)
+		var stored struct {
+			Properties map[string]struct {
+				Description string `json:"description"`
+			} `json:"properties"`
+		}
+		s.Require().NoError(json.Unmarshal(action.ParamsSchema, &stored), name)
+		s.Equal("a\uFFFDb", stored.Properties["layout"].Description, name)
+	}
 }
 
 // The effector routes take agent tokens only: a user session is refused.

@@ -5,6 +5,7 @@ package effector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/compliance-framework/api/sdk/types"
@@ -127,13 +129,15 @@ func (s *DelivererSuite) TestSupersededAndNotReady() {
 	s.Equal(Snooze, d.Deliver(context.Background(), effect.ID, 1, 1, time.Now(), false).Next, "pending-verify snoozes")
 	s.Empty(s.received)
 
-	// Past 24h it gives up: applied status unknown.
+	// Past 24h it gives up: generation 1 is undelivered, which isn't a report.
 	s.Equal(Done, d.Deliver(context.Background(), effect.ID, 1, 1, time.Now().Add(-25*time.Hour), false).Next)
 	var reloaded effectors.Effect
 	s.Require().NoError(s.DB.First(&reloaded, "id = ?", effect.ID).Error)
-	s.Require().NotNil(reloaded.AppliedStatus)
-	s.Equal(types.EffectStatusUnknown, *reloaded.AppliedStatus)
-	s.Equal(int64(1), *reloaded.AppliedGeneration)
+	s.Nil(reloaded.AppliedGeneration, "nothing was reported")
+	s.Require().NotNil(reloaded.UndeliveredGeneration)
+	s.Equal(int64(1), *reloaded.UndeliveredGeneration)
+	s.Require().NotNil(reloaded.UndeliveredReason)
+	s.Contains(*reloaded.UndeliveredReason, "not ready for 24h")
 
 	// Verification makes it ready.
 	s.Require().NoError(d.Verify(context.Background(), agentID))
@@ -190,7 +194,9 @@ func (s *DelivererSuite) TestResponses() {
 	s.Equal(Done, deliver(http.StatusInternalServerError, true).Next, "the last attempt gives up")
 	var reloaded effectors.Effect
 	s.Require().NoError(s.DB.First(&reloaded, "id = ?", effect.ID).Error)
-	s.Equal(types.EffectStatusUnknown, *reloaded.AppliedStatus)
+	s.Nil(reloaded.AppliedStatus, "a give-up isn't a report")
+	s.Require().NotNil(reloaded.UndeliveredGeneration)
+	s.Equal(int64(1), *reloaded.UndeliveredGeneration)
 
 	rows := s.deliveries(effect.ID)
 	s.Len(rows, 8)
@@ -214,6 +220,125 @@ func (s *DelivererSuite) TestTimeoutRetries() {
 	s.Require().Len(rows, 1)
 	s.Nil(rows[0].StatusCode)
 	s.NotNil(rows[0].Error)
+}
+
+// roundTripFunc is an http.RoundTripper.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A transport error can quote the agent (a certificate's names, say): it is stored without
+// its NUL, with the attempt and, when retries run out, as the undelivered reason.
+func (s *DelivererSuite) TestTransportErrorIsStorable() {
+	effect, _ := s.seed(effectors.AgentEffectorReady)
+	failing := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("x509: certificate is valid for evil\x00name, not agent")
+	})}
+	d := NewDeliverer(s.DB, NewClient(s.signer, time.Second).WithHTTPClient(failing), "", nil)
+
+	out := d.Deliver(context.Background(), effect.ID, 1, 1, time.Now(), false)
+	s.Equal(Retry, out.Next)
+	rows := s.deliveries(effect.ID)
+	s.Require().Len(rows, 1, "the attempt is recorded")
+	s.Require().NotNil(rows[0].Error)
+	s.Contains(*rows[0].Error, "certificate is valid for evilname, not agent")
+
+	s.Equal(Done, d.Deliver(context.Background(), effect.ID, 1, 2, time.Now(), true).Next)
+	var reloaded effectors.Effect
+	s.Require().NoError(s.DB.First(&reloaded, "id = ?", effect.ID).Error)
+	s.Require().NotNil(reloaded.UndeliveredReason, "the give-up is recorded")
+	s.Contains(*reloaded.UndeliveredReason, "certificate is valid for evilname, not agent")
+	s.Nil(reloaded.AppliedStatus)
+}
+
+// agentEntry is the agent's effect store entry (compliance-framework/agent,
+// internal/effector/entry.go), verbatim but for its name and the fields the test doesn't
+// use. On a resync and at startup the agent applies a fetched effect only when Behind.
+type agentEntry struct {
+	Effect types.Effect
+}
+
+func (e *agentEntry) Generation() int64 { return e.Effect.Generation }
+func (e *agentEntry) AppliedGeneration() int64 {
+	if e.Effect.Applied == nil {
+		return 0
+	}
+	return e.Effect.Applied.Generation
+}
+func (e *agentEntry) Behind() bool {
+	return e.Effect.Applied == nil || e.AppliedGeneration() < e.Generation()
+}
+
+// A delivery that gives up isn't a report of its generation: the applied report stays the
+// agent's last one, so the effect the agent fetches on a resync is behind and the agent
+// applies it. The agent's report of that generation releases it (held) and clears the
+// undelivered record, and so does a later generation's successful delivery.
+func (s *DelivererSuite) TestGiveUpIsNotAReport() {
+	ctx := context.Background()
+	effect, agentID := s.seed(effectors.AgentEffectorReady)
+	s.Require().NoError(s.DB.Create(&effectors.EffectorAction{AgentID: agentID, InstanceID: uuid.New(), Name: "notify-owner", Plugin: "slack", Effect: "notify"}).Error)
+	svc := NewService(s.DB, s.Config, s.signer, &recordingJobs{}, agentcfg.NewService(s.DB, agentcfg.Settings{}, nil), nil)
+	reload := func() effectors.Effect {
+		var e effectors.Effect
+		s.Require().NoError(s.DB.First(&e, "id = ?", effect.ID).Error)
+		return e
+	}
+	setGeneration := func(generation int64, state, transition string) {
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
+			Updates(map[string]any{"generation": generation, "state": state, "transition": transition}).Error)
+	}
+	d := s.deliverer()
+
+	// The agent applied generation 1; the subject then passes, and generation 2 (cleared)
+	// can't be delivered: the last attempt gives up.
+	s.Require().NoError(svc.ReportStatus(ctx, agentID, effect.ID, types.EffectStatusReport{Generation: 1, Status: types.EffectStatusApplied}))
+	setGeneration(2, effectors.EffectStateInactive, types.EffectTransitionCleared)
+	s.mu.Lock()
+	s.status = http.StatusServiceUnavailable
+	s.mu.Unlock()
+	s.Equal(Done, d.Deliver(ctx, effect.ID, 2, 1, time.Now(), true).Next)
+	e := reload()
+	s.Require().NotNil(e.AppliedGeneration)
+	s.Equal(int64(1), *e.AppliedGeneration, "the applied report is the agent's last one")
+	s.Equal(types.EffectStatusApplied, *e.AppliedStatus)
+	s.Require().NotNil(e.UndeliveredGeneration)
+	s.Equal(int64(2), *e.UndeliveredGeneration)
+	s.Require().NotNil(e.UndeliveredAt)
+	s.Contains(*e.UndeliveredReason, "503")
+	s.True(e.Held)
+
+	// The agent is back: the resync fetches its effects, and generation 2 is behind.
+	docs, _, err := svc.ListEffects(ctx, agentID, "", "", "", 100)
+	s.Require().NoError(err)
+	s.Require().Len(docs, 1)
+	entry := agentEntry{Effect: docs[0]}
+	s.Equal(int64(2), entry.Generation())
+	s.Equal(int64(1), entry.AppliedGeneration())
+	s.True(entry.Behind(), "the agent applies the given-up generation")
+	one, err := svc.GetEffect(ctx, agentID, effect.ID)
+	s.Require().NoError(err)
+	s.True((&agentEntry{Effect: *one}).Behind())
+
+	// The agent clears it and reports generation 2: it's released, and no longer undelivered.
+	s.Require().NoError(svc.ReportStatus(ctx, agentID, effect.ID, types.EffectStatusReport{Generation: 2, Status: types.EffectStatusApplied}))
+	e = reload()
+	s.False(e.Held, "the applied report of the given-up generation releases it")
+	s.Equal(int64(2), *e.AppliedGeneration)
+	s.Nil(e.UndeliveredGeneration)
+	s.Nil(e.UndeliveredAt)
+	s.Nil(e.UndeliveredReason)
+
+	// A given-up generation is cleared by a later generation's successful delivery too.
+	setGeneration(3, effectors.EffectStateActive, types.EffectTransitionActivated)
+	s.Equal(Done, d.Deliver(ctx, effect.ID, 3, 1, time.Now(), true).Next)
+	s.Require().NotNil(reload().UndeliveredGeneration)
+	setGeneration(4, effectors.EffectStateActive, types.EffectTransitionRedelivered)
+	s.mu.Lock()
+	s.status = http.StatusAccepted
+	s.mu.Unlock()
+	s.Equal(Done, d.Deliver(ctx, effect.ID, 4, 1, time.Now(), false).Next)
+	s.Nil(reload().UndeliveredGeneration)
+	s.Equal(int64(2), *reload().AppliedGeneration, "a delivery isn't a report either")
 }
 
 func (s *DelivererSuite) TestOtherOutcomes() {

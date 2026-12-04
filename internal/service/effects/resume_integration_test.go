@@ -3,11 +3,14 @@
 package effects_test
 
 import (
+	"context"
 	"time"
 
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
+	"github.com/compliance-framework/api/sdk/types"
 	"github.com/google/uuid"
 )
 
@@ -53,25 +56,31 @@ func (s *EngineSuite) ticksOf(id uuid.UUID) int {
 	return n
 }
 
-// Raising max_repeats resumes a finished effect with its repeat count kept: nothing is
-// delivered then, the next repeat comes one interval after the last, and the effect finishes
-// again at the new max.
+// Raising max_repeats resumes a finished effect with its repeat count kept: nothing changes
+// or is delivered then, the next repeat comes one interval after the last (active again),
+// and the effect finishes again at the new max.
 func (s *EngineSuite) TestRaisingMaxRepeatsResumes() {
 	e := s.finishAlice()
 
 	s.at(150 * time.Minute)
 	s.changeRepeats(time.Hour, 4, true)
 	e = s.effect(aliceTarget)
-	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(effectors.EffectStateFinished, e.State, "finished until the next repeat is delivered")
 	s.Equal(2, e.RepeatCount)
 	s.Equal(int64(3), e.Generation, "nothing delivered on resume")
 	s.Equal([]int64{1, 2, 3}, s.deliveredGenerations(e.ID))
 	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(190*time.Minute)), "next repeat one interval after the last")
 
+	s.at(170 * time.Minute)
+	s.tick(aliceTarget) // e.g. a tick scheduled before: not due yet
+	s.Equal(int64(3), s.effect(aliceTarget).Generation)
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(190*time.Minute)), "the next repeat stays scheduled")
+
 	s.at(190 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
 	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State)
 	s.Equal(3, e.RepeatCount)
 	s.at(250 * time.Minute)
 	s.tick(aliceTarget)
@@ -101,7 +110,7 @@ func (s *EngineSuite) TestRepeatChangeAtMax() {
 	s.at(170 * time.Minute)
 	s.changeRepeats(30*time.Minute, 0, true)
 	e = s.effect(aliceTarget)
-	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(effectors.EffectStateFinished, e.State)
 	s.Equal(int64(3), e.Generation)
 	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(170*time.Minute)), "due since 160m: at once")
 	s.tick(aliceTarget)
@@ -144,4 +153,36 @@ func (s *EngineSuite) TestLoweringMaxRepeatsFinishesAtTheNextRepeat() {
 	s.Equal(effectors.EffectStateFinished, e.State)
 	s.Equal(effects.TransitionFinished, e.Transition)
 	s.Equal(2, e.RepeatCount)
+}
+
+// Repeats raised while the finished generation is unreported (the agent is down): the effect
+// stays finished, so the agent's later applied report of that generation drops it from the
+// held set as the agent drops it (wire-interface.md, What the agent holds), and the held
+// digests match. Its next repeat is then delivered as repeated, state active.
+func (s *EngineSuite) TestFinishedReportAfterResume() {
+	e := s.finishAlice()
+	s.Require().True(e.Held)
+	s.at(150 * time.Minute)
+	s.changeRepeats(time.Hour, 4, true)
+
+	ctx := context.Background()
+	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil)
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 3, Status: types.EffectStatusApplied}))
+	s.False(s.effect(aliceTarget).Held, "the applied finished generation is final")
+	digest, err := svc.DesiredHeldDigest(ctx, *s.agent.ID)
+	s.Require().NoError(err)
+	s.Equal(effector.HeldDigest(nil), digest, "the agent dropped it too")
+
+	s.at(190 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(int64(4), e.Generation)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.True(e.Held)
+	h := s.history(e.ID)
+	s.Equal(effectors.EffectStateActive, h[len(h)-1].State, "delivered as active")
+	digest, err = svc.DesiredHeldDigest(ctx, *s.agent.ID)
+	s.Require().NoError(err)
+	s.Equal(effector.HeldDigest([]effector.HeldPair{{ID: e.ID.String(), Generation: 4}}), digest)
 }

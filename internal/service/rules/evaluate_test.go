@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -91,12 +92,32 @@ func TestEvaluateSubject(t *testing.T) {
 	assert.False(t, res.Matched)
 }
 
-func TestTruncateUTF8(t *testing.T) {
-	assert.Equal(t, "abc", truncateUTF8("abc", 5))
-	assert.Equal(t, "ab", truncateUTF8("abc", 2))
-	// "é" is two bytes: cutting inside it drops it whole.
-	assert.Equal(t, "a", truncateUTF8("aé", 2))
-	assert.Equal(t, "aé", truncateUTF8("aéb", 3))
+// An action's target resolving to more than MaxTargetsPerAction distinct identities is the
+// target's error: no targets for the subject. Exactly the cap is fine, duplicates counted once.
+func TestTargetsPerActionAreCapped(t *testing.T) {
+	env := testEnv(t)
+	when, err := env.Compile(ExprWhen, `true`)
+	require.NoError(t, err)
+	target, err := env.Compile(ExprTarget, `subject.subjects.map(x, "slack-user:" + x.title)`)
+	require.NoError(t, err)
+	plans := []ActionPlan{{Target: target, Registered: notifyAction()}}
+	subjectWith := func(n int) *EvidenceSubject {
+		doc := sampleSubject()
+		doc.Subjects = nil
+		for i := range n {
+			title := fmt.Sprintf("U%07d", i)
+			doc.Subjects = append(doc.Subjects, EvidenceSubjectRef{ID: title, Type: "component", Title: title}, EvidenceSubjectRef{ID: title + "-again", Type: "component", Title: title})
+		}
+		return doc
+	}
+
+	res := EvaluateSubject(when, plans, subjectWith(MaxTargetsPerAction), time.Now())
+	require.NoError(t, res.Actions[0].Err)
+	assert.Len(t, res.Actions[0].Targets, MaxTargetsPerAction)
+
+	res = EvaluateSubject(when, plans, subjectWith(MaxTargetsPerAction+1), time.Now())
+	assert.ErrorContains(t, res.Actions[0].Err, fmt.Sprintf("the target resolved to %d identities; at most %d are allowed", MaxTargetsPerAction+1, MaxTargetsPerAction))
+	assert.Empty(t, res.Actions[0].Targets)
 }
 
 func TestSupportsKind(t *testing.T) {

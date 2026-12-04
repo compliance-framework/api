@@ -42,8 +42,9 @@ stateDiagram-v2
     active --> active: a subject entered or left, exceptions changed, or repeat elapsed
     active --> finished: last repeat (max_repeats)
     finished --> active: a new subject entered (repeat count reset)
-    finished --> active: repeats raised (repeat count kept, nothing delivered)
+    finished --> active: next repeat after repeats raised (repeated, repeat count kept)
     finished --> finished: a subject left, others still match (updated, no repeats)
+    finished --> finished: next repeat after repeats raised reaches the new max_repeats (finished)
     finished --> inactive: no subject matches
     active --> inactive: no subject matches
   }
@@ -55,6 +56,9 @@ stateDiagram-v2
 
 Every change to a state effect (on, off, or a change in the subjects that caused it)
 increments its **generation**. `pending` is internal to the API and is never delivered.
+Raising a finished effect's repeats delivers nothing, and it stays `finished` until its next
+repeat: delivered as `repeated`, which makes it `active` again, or as `finished` (it stays
+`finished`) when that repeat reaches the new `max_repeats`.
 
 ## The expression language
 
@@ -96,7 +100,9 @@ as no match and are kept visible on the rule
 4. Warn (not reject) about map lookups with a literal key that nothing guards with `key in
    map` or `has(map.key)`. A target expression runs only for subjects the rule's condition
    holds for, so the guards `&&`-joined at the top of `when` (state rules) or `if` (event
-   rules) count for it; guards under `||`, `!` or a ternary don't.
+   rules) count for it; guards under `||`, `!` or a ternary don't. A guard and a lookup match
+   only on the same variable: a macro's iteration variable (even one named `subject`) is
+   never guarded by a guard on `subject`.
 
 Errors come back with the expression, line and column.
 
@@ -298,6 +304,29 @@ flowchart LR
 Rules are never evaluated in the request that made the change. Batch evidence ingest writes
 one `subject-changed` row per stream it touched, not one per evidence item.
 
+What writes `subject-changed` for `evidence`:
+
+- Evidence ingest, single or batch: the stream it wrote.
+- **System component changes**, because a stream's document shows the components its latest
+  evidence links (`components[].title`, and the labels of each one's defined component). These
+  writers record one `components.changed` row with the components, in their own transaction:
+  - `PUT .../system-implementation/components/{id}`, when the title or the defined component
+    changes;
+  - `DELETE .../system-implementation/components/{id}` (the evidence keeps its link, but the
+    component drops out of the document);
+  - `DELETE /api/oscal/system-security-plans/{id}` (all its components);
+  - `oscal import` of an SSP, new or again (all its components).
+
+  The dispatcher turns that row into a `rules.components-changed` job. The job pages through
+  the streams as a backfill does and writes a `subject-changed` row for each stream whose latest
+  evidence links one of the components, so a component linked to thousands of streams costs one
+  row in the request. Nothing is expanded while no evidence rule is enabled. Writes that can't
+  change an existing component's title or defined component don't record it: creating a
+  component, and `PUT .../system-implementation` (it adds components but doesn't update
+  existing ones).
+- Writes are recorded only where the rule engine runs (effectors on and the worker service
+  enabled).
+
 ### Timers
 
 Some conditions change without any write: anything comparing to `now`, a `for` period, an
@@ -306,13 +335,18 @@ action's `delay`, an exception's expiry.
 - `for`, `delay`, `repeat`, exception expiry and evidence `expires` have known times, so the
   engine schedules a River job at that time (`ScheduledAt`). For `expires` it's one
   `rules.evaluate-expiry` job per stream, asked for whenever the stream is evaluated before
-  it expires: it runs at the earliest expiry asked for and, if newer evidence expires later,
-  waits for that instead. When it runs at or past the latest evidence's `expires`, it
+  it expires: it runs at the earliest expiry asked for (up to a second late) and, if newer
+  evidence expires later, waits for that instead. When it runs at or past the latest evidence's `expires`, it
   evaluates the stream, which is now `expired`.
 - For `now` in expressions, the engine evaluates `when` with `now` as an **unknown** (cel-go
   partial evaluation). Subjects whose result doesn't depend on `now` need no timer. For the
   others, the engine adds them to a time-dependent set that a sweep re-evaluates (default
-  every minute). Only those subjects are swept, not the whole source.
+  every minute). Only those subjects are swept, not the whole source. A `when` that reads
+  `now` and errors for a subject is no match, but the subject is in the set too: as time
+  passes, the expression may stop erroring (`now > subject.end + duration("24h") ||
+  subject.labels["severity"] == "high"` on a stream without the label). A subject whose
+  evaluation fails is recorded as an error of its rules and the sweep goes on with the next
+  one, so one bad subject never stops the others from being swept.
 
 ### Cascades
 
@@ -353,7 +387,7 @@ cause deliveries; transitions do:
 | `activated` | The first subject **entered**: it matched for `for`, plus the rule action's `delay` | Once |
 | `updated` | A subject entered or left, or the exceptions changed, while active; or a subject left a finished effect while others still match (it stays finished) | Once per change. A subject entering resets the repeat count |
 | `repeated` | The rule action's `repeat` interval passed since the last entry or repeat | Once per interval, before the last repeat |
-| `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats` | Once. Raising the action's repeats makes a finished effect active again ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
+| `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats` | Once. Raising the action's repeats resumes a finished effect: its next repeat is delivered as `repeated` (active again), or `finished` if it reaches the new `max_repeats` ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
 | `redelivered` | An admin asked to apply it again | Once per request |
 | `cleared` | No subject holds any more | Once |
 | `disabled` | The rule was disabled | Once (as `effect.clear`) |
@@ -380,7 +414,8 @@ duplicate webhooks don't repeat the action either.
 
 - Expressions are compiled once when the rule is saved and cached per rule.
 - Only the changed subject is evaluated, not the whole source. Backfill on rule creation
-  streams through the source's subjects in a background job.
+  streams through the source's subjects in a background job; a subject that fails to
+  evaluate is recorded as the rule's error and the backfill goes on, so it completes.
 - Expensive data is behind member functions (`matches_filter`) or derived fields computed
   by their own jobs (SSP posture), so expressions only pay for what they use. The cost
   estimate accounts for them.

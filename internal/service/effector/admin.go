@@ -95,6 +95,19 @@ func (s *Service) loadAgent(ctx context.Context, agentID uuid.UUID) (*relational
 	return &agent, nil
 }
 
+// lockLiveAgent share-locks the agent's row in tx, ErrAgentNotFound when it's gone (deleted,
+// or deleted by a transaction this one waited for). A write of the agent's effector side
+// takes it before any effector row: an agent delete locks the agent's row first (FOR UPDATE)
+// and then drops its effector side, so the write either commits before the delete or waits
+// for it and finds the agent gone, never re-creating a row for a deleted agent.
+func lockLiveAgent(tx *gorm.DB, agentID uuid.UUID) error {
+	err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Take(&relational.Agent{}, "id = ?", agentID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrAgentNotFound
+	}
+	return err
+}
+
 // SetBaseURL sets the agent's base URL (https only unless insecure webhooks are allowed). A
 // new or changed URL resets the effector to pending-verify and enqueues verification.
 func (s *Service) SetBaseURL(ctx context.Context, agentID uuid.UUID, raw string) (*AgentEffectorView, error) {
@@ -108,6 +121,9 @@ func (s *Service) SetBaseURL(ctx context.Context, agentID uuid.UUID, raw string)
 	now := s.now().UTC()
 	changed := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockLiveAgent(tx, agentID); err != nil {
+			return err
+		}
 		var ae effectors.AgentEffector
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&ae, "agent_id = ?", agentID).Error
 		switch {
@@ -140,10 +156,15 @@ func (s *Service) RequestResync(ctx context.Context, agentID uuid.UUID) error {
 		return err
 	}
 	now := s.now().UTC()
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "agent_id"}},
-		DoUpdates: clause.Assignments(map[string]any{"resync_requested": true, "updated_at": now}),
-	}).Create(&effectors.AgentEffector{AgentID: agentID, Status: effectors.AgentEffectorNotSet, ResyncRequested: true, CreatedAt: now, UpdatedAt: now}).Error
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockLiveAgent(tx, agentID); err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "agent_id"}},
+			DoUpdates: clause.Assignments(map[string]any{"resync_requested": true, "updated_at": now}),
+		}).Create(&effectors.AgentEffector{AgentID: agentID, Status: effectors.AgentEffectorNotSet, ResyncRequested: true, CreatedAt: now, UpdatedAt: now}).Error
+	})
 }
 
 // View returns the agent's effector side.
@@ -252,9 +273,21 @@ func RulesUsingAgent(ctx context.Context, db *gorm.DB, agentID uuid.UUID) ([]Rul
 
 // DeleteAgentEffector removes an agent's effector side: its registrations and actions, its
 // base URL, and its own effects (the agent can no longer be reached or trusted, so they're
-// dropped rather than cleared).
+// dropped rather than cleared). The caller holds the agent's row (DeleteAgent), which a
+// registration takes first (Register).
+//
+// It locks the effects in id order before deleting them, the order a rule change locks a
+// rule's effects in (Clear): the caller locks the rules using the agent, but a rule whose
+// action on the agent was deleted or repointed can still have effects of the agent, and
+// deleting them in scan order could deadlock with its Clear. It deletes the instances before
+// their actions, the order Register and PruneInstances take them in.
 func DeleteAgentEffector(tx *gorm.DB, agentID uuid.UUID) error {
-	for _, model := range []any{&effectors.Effect{}, &effectors.EffectorAction{}, &effectors.AgentEffectorInstance{}, &effectors.AgentEffector{}} {
+	var ids []uuid.UUID
+	if err := tx.Model(&effectors.Effect{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("agent_id = ?", agentID).Order("id").Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	for _, model := range []any{&effectors.Effect{}, &effectors.AgentEffectorInstance{}, &effectors.EffectorAction{}, &effectors.AgentEffector{}} {
 		if err := tx.Where("agent_id = ?", agentID).Delete(model).Error; err != nil {
 			return err
 		}

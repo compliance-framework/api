@@ -74,6 +74,11 @@ func TestEngineJobParams(t *testing.T) {
 	p, err := engineJobParams(outbox.Job{Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
 	require.NoError(t, err, "a backfill of the whole rule has no payload")
 	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	p, err = engineJobParams(outbox.Job{EventID: 42, Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
+	require.NoError(t, err)
+	assert.Equal(t, rules.BackfillArgs{RuleID: effectID, EventID: 42}, p.Args, "the outbox row's ID")
+	assert.True(t, p.InsertOpts.UniqueOpts.ByArgs, "one backfill per outbox row")
+	assert.False(t, backfillInsertOpts(0).UniqueOpts.ByArgs, "without a row, nothing to be unique by")
 
 	_, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventSubjectExpiry, SubjectID: effectID, Payload: []byte(`nope`)})
 	assert.Error(t, err)
@@ -83,6 +88,15 @@ func TestEngineJobParams(t *testing.T) {
 	assert.Equal(t, rules.EvaluateExpiryArgs{Source: effectors.SourceEvidence, SubjectID: effectID, At: at}, p.Args)
 	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
 	assert.True(t, p.InsertOpts.ScheduledAt.Equal(at), "scheduled for the expiry")
+
+	component := uuid.New()
+	_, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventComponentsChanged, SubjectID: effectID, Payload: []byte(`nope`)})
+	assert.Error(t, err)
+	p, err = engineJobParams(outbox.Job{EventID: 7, Kind: effectors.DomainEventComponentsChanged, SubjectID: effectID, Payload: []byte(`{"component_ids":["` + component.String() + `"]}`)})
+	require.NoError(t, err)
+	assert.Equal(t, rules.ComponentsChangedArgs{ComponentIDs: []uuid.UUID{component}, EventID: 7}, p.Args)
+	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	assert.True(t, p.InsertOpts.UniqueOpts.ByArgs, "one run per outbox row")
 }
 
 func TestExpiryDuplicate(t *testing.T) {
@@ -99,8 +113,12 @@ func TestExpiryDuplicate(t *testing.T) {
 		"scheduled later":            {res: dup(rivertype.JobStateScheduled, at.Add(time.Hour)), retry: true},
 		"scheduled earlier":          {res: dup(rivertype.JobStateScheduled, at.Add(-time.Hour))},
 		"scheduled at the same time": {res: dup(rivertype.JobStateScheduled, at)},
-		"available":                  {res: dup(rivertype.JobStateAvailable, at.Add(time.Hour))},
-		"running":                    {res: dup(rivertype.JobStateRunning, at.Add(-time.Hour)), later: true},
+		// A job that snoozed until this expiry lands just after it, on River's clock.
+		"snoozed for this expiry":  {res: dup(rivertype.JobStateScheduled, at.Add(40*time.Microsecond))},
+		"a second after":           {res: dup(rivertype.JobStateScheduled, at.Add(time.Second))},
+		"more than a second after": {res: dup(rivertype.JobStateScheduled, at.Add(time.Second+time.Millisecond)), retry: true},
+		"available":                {res: dup(rivertype.JobStateAvailable, at.Add(time.Hour))},
+		"running":                  {res: dup(rivertype.JobStateRunning, at.Add(-time.Hour)), later: true},
 	} {
 		retry, later := expiryDuplicate(tc.res, at)
 		assert.Equal(t, tc.retry, retry, name)

@@ -84,6 +84,8 @@ func (s *RulesSuite) TestPreview() {
 	s.Zero(channel.NoTarget)
 
 	s.Require().Len(res.Errors, 2)
+	s.Equal(2, res.ErrorCount)
+	s.False(res.ErrorsTruncated)
 	bySubject := map[string]rules.PreviewError{}
 	for _, e := range res.Errors {
 		bySubject[e.SubjectID] = e
@@ -122,6 +124,8 @@ func (s *RulesSuite) TestPreviewLimits() {
 	s.Len(res.Actions[0].Targets, 3)
 	s.True(res.Actions[0].TargetsTruncated)
 	s.Empty(res.Errors)
+	s.Zero(res.ErrorCount)
+	s.False(res.ErrorsTruncated)
 
 	// The error limit.
 	res, err = rules.Preview(context.Background(), s.DB, s.compile(rules.ExprWhen, `subject.labels["nope"] == "x"`), nil, time.Now(), rules.PreviewOptions{MaxErrors: 1})
@@ -129,6 +133,15 @@ func (s *RulesSuite) TestPreviewLimits() {
 	s.Equal(6, res.Evaluated)
 	s.Zero(res.Matched)
 	s.Len(res.Errors, 1)
+	s.Equal(6, res.ErrorCount, "every error is counted, listed or not")
+	s.True(res.ErrorsTruncated)
+
+	// Exactly as many errors as listed: nothing is left out.
+	res, err = rules.Preview(context.Background(), s.DB, s.compile(rules.ExprWhen, `subject.labels["nope"] == "x"`), nil, time.Now(), rules.PreviewOptions{MaxErrors: 6})
+	s.Require().NoError(err)
+	s.Len(res.Errors, 6)
+	s.Equal(6, res.ErrorCount)
+	s.False(res.ErrorsTruncated)
 
 	// No subjects at all.
 	s.Require().NoError(s.Migrator.Refresh())

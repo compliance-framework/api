@@ -48,10 +48,10 @@ All tables get the `ccf_` prefix used elsewhere. Every model goes into both Auto
 | --- | --- | --- |
 | `id` | bigserial | Ordering |
 | `source` | text | `evidence` in phase 1; `engine` for the engine's own jobs |
-| `kind` | text | `subject-changed`; for `engine`: `effect.tick`, `effect.deliver`, `rule.backfill` |
-| `subject_id` | uuid | Evidence stream UUID; for `engine`: the effect or rule |
+| `kind` | text | `subject-changed`; for `engine`: `effect.tick`, `effect.deliver`, `rule.backfill`, `subject.expiry`, `components.changed` |
+| `subject_id` | uuid | Evidence stream UUID; for `engine`: the effect, rule, stream, or the component (the SSP for several) |
 | `occurred_at` | timestamptz | |
-| `payload` | jsonb null | `engine` rows: the job's other arguments (`at`, `generation`, `rule_action_id`) |
+| `payload` | jsonb null | `engine` rows: the job's other arguments (`at`, `generation`, `rule_action_id`, `component_ids`) |
 | `processed_at` | timestamptz null | Set by the dispatcher; index on `(processed_at) WHERE processed_at IS NULL` |
 
 ### `Rule` (`ccf_rules`)
@@ -116,10 +116,11 @@ it, so they may start matching without a write. `rules.sweep` re-evaluates them.
 | `repeat_count` | int | Reset to 0 when a subject enters |
 | `active_since`, `last_repeat_at` | timestamptz null | |
 | `applied_generation` | bigint null | |
-| `applied_status` | text null | `in-progress`, `waiting`, `applied`, `failed`, `dismissed`, `unknown` |
+| `applied_status` | text null | `in-progress`, `waiting`, `applied`, `failed`, `dismissed`: only what the agent reported |
 | `applied_message` | text null | |
 | `applied_links`, `applied_refs` | jsonb | `refs` merged key by key ([status](../wire-interface.md#status)) |
 | `applied_at` | timestamptz null | |
+| `undelivered_generation`, `undelivered_at`, `undelivered_reason` | bigint, timestamptz, text null | A generation whose delivery gave up after 24h, when and why. Not a report: cleared by the agent's report of it (or a later one) or a later generation's successful delivery |
 | `held` | bool | Whether it's in the agent's held set ([what the agent holds](../wire-interface.md#what-the-agent-holds)) |
 
 ### `EffectSubject` (`ccf_effect_subjects`)
@@ -186,7 +187,9 @@ durable delivery.
 - River periodic job `domain-events.dispatch`, every 2s: in one transaction, select up to 500
   unprocessed rows `FOR UPDATE SKIP LOCKED`, group by (source, subject), enqueue one
   `rules.evaluate-subject` job per distinct subject, and the job of each `engine` row, and set
-  `processed_at`.
+  `processed_at`. Engine rows with the same job (a tick of one effect at one time, a delivery
+  of one generation; every transaction that settles an effect writes its next tick) are one
+  job: River's unique insert fails the whole batch when two of its jobs share a key.
 - `rules.evaluate-subject` is unique by args while available, scheduled, retryable or
   running (River requires running), so a burst of changes is one queued evaluation. When the
   duplicate is a **running** evaluation, which may have read the subject before the change,
@@ -226,6 +229,14 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   the subject lock, and only evaluate rules still enabled and not deleted. Disabling or
   deleting a rule updates its row, so it serializes with them: no evaluation re-activates
   effects of a rule after its disable or delete.
+- An evaluation then evaluates every rule (writing nothing), and locks the keys of every
+  effect it can touch (the subject's current effects and the targets') in one go, before
+  writing: each key hashes to one of 256 lock stripes (`pg_advisory_xact_lock`), taken in
+  ascending order. A transaction holds at most 256 of these locks however many effects it
+  touches (Postgres's lock table is shared and sized at startup), keys sharing a stripe only
+  serialize, and the single acquisition in one global order keeps reconciles of different
+  subjects that share an effect from deadlocking over its row. A target resolves to at most
+  1000 identities per subject; more is the target's error.
 - Each delivered transition: `generation + 1`, a history row, and an `effects.deliver` job.
 - Rule disabled: every non-inactive effect gets `disabled`; the rule isn't evaluated.
 - Rule action deleted or repointed: its effects get `removed` (on the old agent).
@@ -237,7 +248,15 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   re-scheduling an identical tick that uniqueness would drop.
 - `rules.backfill(rule_id)`: on rule create, enable, or trigger change, pages through every
   evidence stream (500 per page) and runs step 2 onwards. Rule action create/change runs the
-  same for that action only.
+  same for that action only. The job carries the id of the outbox row that asked for it and is
+  unique by its arguments, so a row enqueued after commit and again by the dispatcher (before
+  it was marked processed) is one backfill.
+- `rules.components-changed(component_ids)`: from a `components.changed` row, written by the
+  writers of system components that evidence documents show (component PUT and DELETE, SSP
+  DELETE, `oscal import`; [triggers](../triggers.md#pipeline)). Pages through every evidence
+  stream (500 per page) and writes a `subject-changed` row for each one whose latest evidence
+  links one of the components, so the dispatcher evaluates them. Unique by its arguments like
+  `rules.backfill`; nothing while no evidence rule is enabled.
 - `rules.sweep` every minute, on its own `rules-sweep` queue (one worker): for rules whose
   `when` references `now`, re-evaluate (against those rules only) subjects whose partial
   evaluation with `now` unknown was undetermined: matches flagged `now_dependent` in
@@ -259,8 +278,8 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   POST to `{base_url}/v1/webhook` with a 10s timeout. Not sent while the agent's effector status
   isn't `ready`; the job snoozes instead.
 - Responses as in [wire-interface](../wire-interface.md#responses-and-retries). River retry
-  policy: exponential with jitter, capped at 1h between attempts, giving up after 24h → applied
-  status `unknown`.
+  policy: exponential with jitter, capped at 1h between attempts, giving up after 24h → the
+  generation is recorded as undelivered (`undelivered_*`); the applied report is left alone.
 - `EffectDelivery` row per attempt.
 
 ### `effector.verify(agent_id)`
@@ -299,7 +318,16 @@ Responses use `GenericDataResponse[T]`, kebab-case JSON. Label maps and subject 
 returned as-is. Every handler gets swag annotations; run `make swag`.
 
 `DELETE /api/admin/agents/{id}`: answer `409` with the rules using the agent unless
-`?confirm=delete-rules`; then delete those rules (clearing their other effects first).
+`?confirm=delete-rules`; then delete those rules (clearing their other effects first). The
+delete locks the agent's row first and lists its rules in the same transaction; a rule or
+rule action save that sets an agent share-locks that row in its own transaction (before the
+rule's rows) and fails `422` if the agent is gone, so no rule is left on a deleted agent. A
+deactivated agent can still be saved by its ID, as validation accepts it.
+
+A rule or rule action save locks the rule's row in its transaction (after the agents, before
+the rule's actions) and judges the change against the rule as it is then, not as the route
+loaded it: a save that waited for the rule's delete answers `404` and writes nothing, and one
+that waited for an enable applies its change to effects as on an enabled rule.
 
 ## Authz
 

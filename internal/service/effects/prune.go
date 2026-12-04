@@ -25,7 +25,9 @@ type PruneResult struct {
 // before it (they're created again when they match again), and rules and rule actions
 // soft-deleted before it with the effects they left behind. An effect still held (its
 // removed or cleared delivery not applied yet) is never deleted: it keeps its rule action
-// and rule until the agent applies it or the agent is deleted.
+// and rule until the agent applies it or the agent is deleted. Prune never waits for an
+// effect row someone has locked: it skips it, and the row (with its rule action and rule) is
+// pruned by a later run.
 func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (PruneResult, error) {
 	var res PruneResult
 	db = db.WithContext(ctx)
@@ -45,12 +47,16 @@ func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (PruneResult, 
 	}
 	res.DomainEvents = n
 
-	// Inactive, not held, no subjects. Effects a concurrent evaluation is joining are locked
-	// by it (see ReconcileSubject) and re-checked once it commits.
+	// Inactive, not held, no subjects. Effects someone has locked are skipped (a concurrent
+	// evaluation joining one locks it, see ReconcileSubject): waiting for them while holding
+	// the rows already deleted could deadlock with a transaction locking several effects. A
+	// skipped effect is pruned by a later run if it still qualifies.
 	r = db.Exec(`
-		DELETE FROM ccf_effects e
-		WHERE e.state = ? AND NOT e.held AND e.updated_at < ?
-		AND NOT EXISTS (SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = e.id)`,
+		DELETE FROM ccf_effects WHERE id IN (
+			SELECT e.id FROM ccf_effects e
+			WHERE e.state = ? AND NOT e.held AND e.updated_at < ?
+			AND NOT EXISTS (SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = e.id)
+			FOR UPDATE SKIP LOCKED)`,
 		effectors.EffectStateInactive, olderThan)
 	if r.Error != nil {
 		return res, fmt.Errorf("prune inactive effects: %w", r.Error)
@@ -69,25 +75,37 @@ func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (PruneResult, 
 		if err := q.Pluck("id", &actionIDs).Error; err != nil {
 			return err
 		}
+		if len(actionIDs) == 0 && len(ruleIDs) == 0 {
+			return nil
+		}
+		// Their effects the agent no longer holds, skipping rows someone has locked, as above:
+		// a rule change (Clear) locks a rule's effects in id order, and deleting in scan order
+		// while waiting for one could deadlock with it.
+		if err := tx.Exec(`
+			DELETE FROM ccf_effects WHERE id IN (
+				SELECT id FROM ccf_effects
+				WHERE (rule_action_id IN ? OR rule_id IN ?) AND NOT held
+				FOR UPDATE SKIP LOCKED)`,
+			nonEmpty(actionIDs), nonEmpty(ruleIDs)).Error; err != nil {
+			return err
+		}
+		// An action or rule with effects left (still held, or skipped) keeps its row for a
+		// later run.
 		if len(actionIDs) > 0 {
-			// Keep actions (and their rules) whose effects the agent still holds.
-			var held []uuid.UUID
-			if err := tx.Model(&effectors.Effect{}).Where("rule_action_id IN ? AND held", actionIDs).Distinct().Pluck("rule_action_id", &held).Error; err != nil {
+			var left []uuid.UUID
+			if err := tx.Model(&effectors.Effect{}).Where("rule_action_id IN ?", actionIDs).Distinct().Pluck("rule_action_id", &left).Error; err != nil {
 				return err
 			}
-			actionIDs = without(actionIDs, held)
+			actionIDs = without(actionIDs, left)
 		}
 		if len(ruleIDs) > 0 {
-			var held []uuid.UUID
-			if err := tx.Model(&effectors.Effect{}).Where("rule_id IN ? AND held", ruleIDs).Distinct().Pluck("rule_id", &held).Error; err != nil {
+			var left []uuid.UUID
+			if err := tx.Model(&effectors.Effect{}).Where("rule_id IN ?", ruleIDs).Distinct().Pluck("rule_id", &left).Error; err != nil {
 				return err
 			}
-			ruleIDs = without(ruleIDs, held)
+			ruleIDs = without(ruleIDs, left)
 		}
 		if len(actionIDs) > 0 {
-			if err := tx.Where("rule_action_id IN ? AND NOT held", actionIDs).Delete(&effectors.Effect{}).Error; err != nil {
-				return err
-			}
 			r := tx.Unscoped().Where("id IN ?", actionIDs).Delete(&effectors.RuleAction{})
 			if r.Error != nil {
 				return r.Error
@@ -95,9 +113,6 @@ func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (PruneResult, 
 			res.RuleActions = r.RowsAffected
 		}
 		if len(ruleIDs) > 0 {
-			if err := tx.Where("rule_id IN ? AND NOT held", ruleIDs).Delete(&effectors.Effect{}).Error; err != nil {
-				return err
-			}
 			if err := tx.Where("rule_id IN ?", ruleIDs).Delete(&effectors.RuleSubjectMatch{}).Error; err != nil {
 				return err
 			}
@@ -119,6 +134,14 @@ func Prune(ctx context.Context, db *gorm.DB, olderThan time.Time) (PruneResult, 
 		return res, fmt.Errorf("prune deleted rules: %w", err)
 	}
 	return res, nil
+}
+
+// nonEmpty is ids, or a nil UUID for an empty list (IN () isn't valid SQL).
+func nonEmpty(ids []uuid.UUID) []uuid.UUID {
+	if len(ids) == 0 {
+		return []uuid.UUID{uuid.Nil}
+	}
+	return ids
 }
 
 func without(ids, drop []uuid.UUID) []uuid.UUID {

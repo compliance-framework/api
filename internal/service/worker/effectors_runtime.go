@@ -92,8 +92,9 @@ type effectorRuntime struct {
 	scheduler *riverEffectScheduler
 }
 
-// newEffectorRuntime registers the rule engine's workers on workers. signer nil loads
-// CCF_EFFECTOR_SIGNING_KEY. Set scheduler.client once the River client exists.
+// newEffectorRuntime registers the rule engine's workers on workers, with storable errors
+// (storable). signer nil loads CCF_EFFECTOR_SIGNING_KEY. Set scheduler.client once the River
+// client exists.
 func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool, cfg *config.Config, signer *effector.Signer, logger *zap.SugaredLogger) (*effectorRuntime, error) {
 	scheduler := &riverEffectScheduler{}
 	engine, err := newEffectsEngine(db, cfg, scheduler, logger)
@@ -106,15 +107,16 @@ func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool,
 		}
 	}
 	deliverer := effector.NewDeliverer(db, effector.NewClient(signer, cfg.Effector.DeliveryTimeout), cfg.WebBaseURL, logger)
-	river.AddWorker(workers, NewDomainEventsDispatchWorker(pool, logger))
-	river.AddWorker(workers, NewEffectsPruneWorker(db, logger))
-	river.AddWorker(workers, &RulesSweepWorker{engine: engine, db: db, logger: logger})
-	river.AddWorker(workers, &RulesEvaluateSubjectWorker{engine: engine})
-	river.AddWorker(workers, &RulesEvaluateExpiryWorker{engine: engine})
-	river.AddWorker(workers, &RulesBackfillWorker{engine: engine})
-	river.AddWorker(workers, &EffectsTickWorker{engine: engine})
-	river.AddWorker(workers, &EffectsDeliverWorker{deliverer: deliverer})
-	river.AddWorker(workers, &EffectorVerifyWorker{deliverer: deliverer})
+	addEffectorWorker(workers, NewDomainEventsDispatchWorker(pool, logger))
+	addEffectorWorker(workers, NewEffectsPruneWorker(db, logger))
+	addEffectorWorker(workers, &RulesSweepWorker{engine: engine, db: db, logger: logger})
+	addEffectorWorker(workers, &RulesEvaluateSubjectWorker{engine: engine})
+	addEffectorWorker(workers, &RulesEvaluateExpiryWorker{engine: engine})
+	addEffectorWorker(workers, &RulesBackfillWorker{engine: engine})
+	addEffectorWorker(workers, &RulesComponentsChangedWorker{engine: engine, logger: logger})
+	addEffectorWorker(workers, &EffectsTickWorker{engine: engine})
+	addEffectorWorker(workers, &EffectsDeliverWorker{deliverer: deliverer})
+	addEffectorWorker(workers, &EffectorVerifyWorker{deliverer: deliverer})
 	return &effectorRuntime{engine: engine, periodic: effectorPeriodicJobs(), scheduler: scheduler}, nil
 }
 

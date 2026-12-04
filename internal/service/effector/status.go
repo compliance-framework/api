@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -119,8 +122,37 @@ func (s *Service) hasActions(ctx context.Context, agentID uuid.UUID) (bool, erro
 	return n > 0, err
 }
 
+// wireStates maps each state an effect document shows (types.Effect.State) to the effect
+// states it shows that way: a pending effect is shown as inactive (effects.Document), so the
+// agent's ?state= filter matches what its documents say.
+var wireStates = map[string][]string{
+	types.EffectStateActive:   {effectors.EffectStateActive},
+	types.EffectStateFinished: {effectors.EffectStateFinished},
+	types.EffectStateInactive: {effectors.EffectStateInactive, effectors.EffectStatePending},
+	types.EffectStateOccurred: {types.EffectStateOccurred},
+}
+
+// wireStateNames are the keys of wireStates, for the error message.
+var wireStateNames = []string{types.EffectStateActive, types.EffectStateFinished, types.EffectStateInactive, types.EffectStateOccurred}
+
+// PrintableText reports whether a query value can be compared with a text column: valid
+// UTF-8 of printable characters (no NUL, which Postgres rejects, 22021).
+func PrintableText(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // ListEffects returns one page of the effects the agent holds, ordered by ID, with their
-// documents built now. cursor is the previous page's next cursor ("" for the first page);
+// documents built now. state filters by the state the documents show (active, finished,
+// inactive, occurred); any other value, and a plugin that isn't PrintableText, is a
+// *ValidationError. cursor is the previous page's next cursor ("" for the first page);
 // the returned cursor is "" on the last page.
 func (s *Service) ListEffects(ctx context.Context, agentID uuid.UUID, plugin, state, cursor string, limit int) ([]types.Effect, string, error) {
 	ok, err := s.hasActions(ctx, agentID)
@@ -142,9 +174,16 @@ func (s *Service) ListEffects(ctx context.Context, agentID uuid.UUID, plugin, st
 		q = q.Where("id > ?", after)
 	}
 	if state != "" {
-		q = q.Where("state = ?", state)
+		states, ok := wireStates[state]
+		if !ok {
+			return nil, "", &ValidationError{Fields: map[string]any{"state": fmt.Sprintf("%q must be one of %s", state, strings.Join(wireStateNames, ", "))}}
+		}
+		q = q.Where("state IN ?", states)
 	}
 	if plugin != "" {
+		if !PrintableText(plugin) {
+			return nil, "", &ValidationError{Fields: map[string]any{"plugin": "must be printable UTF-8"}}
+		}
 		q = q.Where("effector_action IN (?)", s.db.Model(&effectors.EffectorAction{}).Distinct("name").Where("agent_id = ? AND plugin = ?", agentID, plugin))
 	}
 	var ids []uuid.UUID
@@ -215,10 +254,14 @@ func MergeRefs(stored, reported map[string]any) map[string]any {
 
 // isFinal reports whether a status for an effect in state ends its time in the held set
 // (wire-interface.md "What the agent holds"): finished and inactive state effects once
-// applied; event effects on any final status.
+// applied; event effects on any final status. The status is for the effect's current
+// generation. A pending effect counts as inactive: it's an inactive one a subject matches
+// again before entering, which changes its state without a new generation, and the agent was
+// given it as inactive (effects.Document). Inactive and pending are the only states an effect
+// moves between without one.
 func isFinal(state, status string) bool {
 	switch state {
-	case effectors.EffectStateFinished, effectors.EffectStateInactive:
+	case effectors.EffectStateFinished, effectors.EffectStateInactive, effectors.EffectStatePending:
 		return status == types.EffectStatusApplied
 	case types.EffectStateOccurred:
 		return status == types.EffectStatusApplied || status == types.EffectStatusFailed || status == types.EffectStatusDismissed
@@ -226,11 +269,19 @@ func isFinal(state, status string) bool {
 	return false
 }
 
+// maxObservedSkew is how far ahead of the API's clock a status report's observed-at may be
+// (the agent's clock skew). A later observed-at is ignored.
+const maxObservedSkew = 5 * time.Minute
+
 // ReportStatus records an agent's status report for one of its effects (wire-interface.md,
 // Status): status and message replaced, refs merged, links replaced when present (invalid
 // ones dropped and counted in the message). A report of the current generation's final status drops the effect
 // from the held set.
 func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID, r types.EffectStatusReport) error {
+	r, err := StorableStatusReport(r)
+	if err != nil {
+		return err
+	}
 	if err := ValidateStatusReport(r); err != nil {
 		return err
 	}
@@ -267,7 +318,9 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		if msg := withDroppedLinks(r.Message, dropped); msg != "" {
 			updates["applied_message"] = msg
 		}
-		if !r.ObservedAt.IsZero() {
+		// observed-at is the agent's clock: one further ahead than maxObservedSkew is
+		// ignored, and applied_at is the API's time of the report.
+		if !r.ObservedAt.IsZero() && !r.ObservedAt.After(s.now().Add(maxObservedSkew)) {
 			updates["applied_at"] = r.ObservedAt.UTC()
 		}
 		if r.Refs != nil {
@@ -292,6 +345,9 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		}
 		if e.Held && r.Generation == e.Generation && isFinal(e.State, r.Status) {
 			updates["held"] = false
+		}
+		if e.UndeliveredGeneration != nil && r.Generation >= *e.UndeliveredGeneration {
+			updates["undelivered_generation"], updates["undelivered_at"], updates["undelivered_reason"] = nil, nil, nil
 		}
 		return tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(updates).Error
 	})

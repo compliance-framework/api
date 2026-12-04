@@ -39,7 +39,7 @@ type recordingScheduler struct {
 }
 
 func (r *recordingScheduler) EnqueueTick(context.Context, uuid.UUID, time.Time) error { return nil }
-func (r *recordingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID) error {
+func (r *recordingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID, int64) error {
 	return nil
 }
 func (r *recordingScheduler) EnqueueExpiry(context.Context, string, uuid.UUID, time.Time) error {

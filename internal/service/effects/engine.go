@@ -9,6 +9,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -98,8 +99,17 @@ func (e *Engine) evaluateRules(ctx context.Context, source string, subjectID uui
 		if err != nil {
 			return err
 		}
+		evals := make([]*ruleEval, len(list))
 		for i := range list {
-			if err := ev.ruleSubject(&list[i], list[i].Actions, subjectID, doc); err != nil {
+			if evals[i], err = ev.evaluate(&list[i], list[i].Actions, doc); err != nil {
+				return err
+			}
+		}
+		if err := ev.lockEffectKeys(evals, subjectID); err != nil {
+			return err
+		}
+		for _, re := range evals {
+			if err := ev.applyIsolated(re, subjectID, doc); err != nil {
 				return err
 			}
 		}
@@ -136,7 +146,9 @@ func (e *Engine) flush(ctx context.Context, out *Outcome) {
 }
 
 // Backfill evaluates one rule, or one of its actions, against every subject of its source
-// (the rules.backfill job). Each subject gets its own transaction.
+// (the rules.backfill job). Each subject gets its own transaction. A subject whose
+// evaluation fails is recorded as the rule's error (subjectFailed) and the backfill goes on,
+// so it completes rather than failing at the same subject on every retry.
 func (e *Engine) Backfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
 	var rule effectors.Rule
 	err := e.db.WithContext(ctx).Preload("Actions", func(db *gorm.DB) *gorm.DB { return db.Order("id") }).
@@ -151,6 +163,13 @@ func (e *Engine) Backfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.
 		return nil
 	}
 
+	whenOf := map[uuid.UUID]string{rule.ID: rule.WhenExpr}
+	failed := 0
+	defer func() {
+		if failed > 0 {
+			e.logger.Warnw("Backfill: some subjects failed to evaluate; recorded as errors of the rule", "rule_id", rule.ID, "failed", failed)
+		}
+	}()
 	after := uuid.Nil
 	for {
 		page, err := rules.EvidenceStreamPage(ctx, e.db, after, backfillPageSize)
@@ -160,7 +179,11 @@ func (e *Engine) Backfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.
 		for _, subjectID := range page {
 			done, err := e.backfillSubject(ctx, rule.ID, actionID, subjectID)
 			if err != nil {
-				return err
+				if err := e.subjectFailed(ctx, "backfill", subjectID, []uuid.UUID{rule.ID}, whenOf, err); err != nil {
+					return err
+				}
+				failed++
+				continue
 			}
 			if done {
 				return nil // the rule was disabled or deleted while the backfill ran
@@ -211,7 +234,14 @@ func (e *Engine) backfillSubject(ctx context.Context, ruleID uuid.UUID, actionID
 		if err != nil {
 			return err
 		}
-		if err := ev.ruleSubject(rule, actions, subjectID, doc); err != nil {
+		re, err := ev.evaluate(rule, actions, doc)
+		if err != nil {
+			return err
+		}
+		if err := ev.lockEffectKeys([]*ruleEval{re}, subjectID); err != nil {
+			return err
+		}
+		if err := ev.applyIsolated(re, subjectID, doc); err != nil {
 			return err
 		}
 		return out.Persist(tx, ev.now)
@@ -272,6 +302,11 @@ func (e *Engine) Apply(_ context.Context, tx *gorm.DB, change rules.Change) (rul
 	rule := change.Rule
 	switch change.Kind {
 	case rules.RuleCreated, rules.RuleTriggerChanged, rules.RuleEnabled:
+		if change.Kind == rules.RuleTriggerChanged {
+			if err := m.DropPending(rule.ID, nil); err != nil {
+				return nil, err
+			}
+		}
 		out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID})
 	case rules.RuleDisabled, rules.RuleDeleted:
 		transition := TransitionDisabled
@@ -293,6 +328,11 @@ func (e *Engine) Apply(_ context.Context, tx *gorm.DB, change rules.Change) (rul
 		}
 	case rules.ActionCreated, rules.ActionChanged:
 		id := change.Action.ID
+		if change.Kind == rules.ActionChanged && change.TargetChanged {
+			if err := m.DropPending(rule.ID, &id); err != nil {
+				return nil, err
+			}
+		}
 		out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID, ActionID: &id})
 		if change.Kind == rules.ActionChanged && change.ParamsChanged {
 			if err := m.RedeliverAction(change.Action); err != nil {
@@ -388,50 +428,178 @@ func (ev *evaluator) registeredAction(a *effectors.RuleAction) (*effectors.Effec
 	return r, nil
 }
 
-// ruleSubject evaluates one rule (restricted to actions) against one subject (doc nil: the
-// subject is gone) and reconciles each action's effects.
-func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleAction, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
-	var plans []rules.ActionPlan
+// ruleSavepoint is the savepoint each rule's evaluation of a subject runs in.
+const ruleSavepoint = "rule_subject"
+
+// applyIsolated is apply in a savepoint. A data error in one rule's evaluation of the
+// subject (a value Postgres can't store, a constraint, a size limit: isDataError) rolls back
+// that rule's changes and drops the jobs it decided, and is recorded as the rule's error for
+// the subject, so the subject's other rules are still evaluated and the evaluation commits.
+// Any other error (a lock, the connection, a cancellation) fails the evaluation as before.
+// The effect key locks were taken before the savepoint, so a rollback keeps them.
+func (ev *evaluator) applyIsolated(re *ruleEval, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
+	rule := re.rule
+	if err := ev.tx.SavePoint(ruleSavepoint).Error; err != nil {
+		return fmt.Errorf("savepoint: %w", err)
+	}
+	mark := ev.m.out.mark()
+	err := ev.apply(re, subjectID, doc)
+	if err != nil {
+		if !isDataError(err) {
+			return err
+		}
+		if rbErr := ev.tx.RollbackTo(ruleSavepoint).Error; rbErr != nil {
+			return err
+		}
+		ev.m.out.rewind(mark)
+		ev.e.logger.Warnw("A rule's evaluation of a subject failed; recorded as the rule's error", "rule_id", rule.ID, "subject_id", subjectID, "error", err)
+		var actionID *uuid.UUID
+		expr := rule.WhenExpr
+		var af *actionFailure
+		if errors.As(err, &af) {
+			actionID, expr = &af.actionID, af.expr
+		}
+		if err := rules.RecordError(ev.tx, rule.ID, actionID, subjectID, expr, evaluationFailure(err), ev.now); err != nil {
+			return err
+		}
+	}
+	if err := ev.tx.Exec("RELEASE SAVEPOINT " + ruleSavepoint).Error; err != nil {
+		return fmt.Errorf("release savepoint: %w", err)
+	}
+	return nil
+}
+
+// isDataError reports whether err is Postgres rejecting the data a statement wrote (data
+// exceptions, integrity constraints, program limits such as an index entry's size): the same
+// evaluation would fail the same way again.
+func isDataError(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || len(pgErr.Code) < 2 {
+		return false
+	}
+	switch pgErr.Code[:2] {
+	case "22", "23", "54":
+		return true
+	}
+	return false
+}
+
+// evaluationFailure is the rule error recorded for an evaluation that failed: users see it,
+// so it names the SQLSTATE and leaves the database's message to the API log.
+func evaluationFailure(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return fmt.Errorf("evaluating the rule for this subject failed: the database rejected it (SQLSTATE %s); the API log has the details", pgErr.Code)
+	}
+	return errors.New("evaluating the rule for this subject failed; the API log has the details")
+}
+
+// actionFailure is an error reconciling one rule action's effects, so it's recorded against
+// that action.
+type actionFailure struct {
+	actionID uuid.UUID
+	expr     string
+	err      error
+}
+
+func (f *actionFailure) Error() string { return f.err.Error() }
+func (f *actionFailure) Unwrap() error { return f.err }
+
+// ruleEval is one rule's evaluation of a subject before anything is written: each action's
+// plan and its target's compile error, and the result.
+type ruleEval struct {
+	rule        *effectors.Rule
+	plans       []rules.ActionPlan
+	compileErrs []error // by plan
+	res         rules.SubjectResult
+	// evaluated: the when compiled and the subject exists, so res is its result.
+	evaluated    bool
+	nowDependent bool
+}
+
+// evaluate evaluates one rule (restricted to actions) against one subject (doc nil: the
+// subject is gone), writing nothing.
+func (ev *evaluator) evaluate(rule *effectors.Rule, actions []effectors.RuleAction, doc *rules.EvidenceSubject) (*ruleEval, error) {
+	re := &ruleEval{rule: rule, compileErrs: make([]error, len(actions))}
 	for i := range actions {
 		a := &actions[i]
 		plan := rules.ActionPlan{Action: *a}
 		if a.TargetExpr != nil {
 			// A target that no longer compiles resolves nothing (plan.Target stays nil).
-			compiled, err := ev.e.env.Compile(rules.ExprTarget, *a.TargetExpr)
-			if err != nil {
-				if err := rules.RecordError(ev.tx, rule.ID, &a.ID, subjectID, *a.TargetExpr, err, ev.now); err != nil {
-					return err
-				}
-			}
-			plan.Target = compiled
+			plan.Target, re.compileErrs[i] = ev.e.env.Compile(rules.ExprTarget, *a.TargetExpr)
 		}
 		// When the agent doesn't register the action (any more), identities are only
 		// checked against the grammar: the action is degraded, and its effects stay put
 		// rather than clearing because of a registration change.
 		registered, err := ev.registeredAction(a)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		plan.Registered = registered
-		plans = append(plans, plan)
+		re.plans = append(re.plans, plan)
 	}
+	if doc == nil {
+		return re, nil
+	}
+	when, err := ev.e.env.Compile(rules.ExprWhen, rule.WhenExpr)
+	if err != nil {
+		re.res.WhenErr = err
+		return re, nil
+	}
+	re.res = rules.EvaluateSubject(when, re.plans, doc, ev.now)
+	re.evaluated = true
+	// An error counts as no match, but a `when` that reads now may stop erroring as time
+	// passes (`now > subject.end + duration("24h") || subject.labels["x"] == "y"` without
+	// the label), so it's watched like any other now-dependent non-match. DependsOnNow is
+	// false for a `when` that doesn't read now.
+	re.nowDependent = when.DependsOnNow(doc)
+	return re, nil
+}
 
-	var res rules.SubjectResult
-	watch := false
-	if doc != nil {
-		when, err := ev.e.env.Compile(rules.ExprWhen, rule.WhenExpr)
-		if err != nil {
-			res.WhenErr = err
-		} else {
-			res = rules.EvaluateSubject(when, plans, doc, ev.now)
-			nowDependent := res.WhenErr == nil && when.DependsOnNow(doc)
-			if res.Matched {
-				if err := ev.saveMatch(rule, subjectID, doc, nowDependent); err != nil {
-					return err
+// lockEffectKeys locks the keys of every effect the evaluations can touch, before any is
+// applied (Machine.LockEffectKeys): the effects the subject is in now and the targets'.
+func (ev *evaluator) lockEffectKeys(evals []*ruleEval, subjectID uuid.UUID) error {
+	var actionIDs []uuid.UUID
+	var keys []string
+	for _, re := range evals {
+		for i, plan := range re.plans {
+			a := plan.Action
+			actionIDs = append(actionIDs, a.ID)
+			if re.res.Matched {
+				for _, t := range re.res.Actions[i].Targets {
+					keys = append(keys, effectKey(a.ID, a.AgentID, a.EffectorAction, t))
 				}
-			} else {
-				watch = nowDependent
 			}
+		}
+	}
+	current, err := ev.m.SubjectEffectKeys(actionIDs, subjectID)
+	if err != nil {
+		return err
+	}
+	return ev.m.LockEffectKeys(append(keys, current...))
+}
+
+// apply writes one rule's evaluation of a subject: the match or watch, the errors, and each
+// action's effects (ReconcileSubject, whose keys are locked already).
+func (ev *evaluator) apply(re *ruleEval, subjectID uuid.UUID, doc *rules.EvidenceSubject) error {
+	rule, res := re.rule, re.res
+	for i, err := range re.compileErrs {
+		if err == nil {
+			continue
+		}
+		a := re.plans[i].Action
+		if err := rules.RecordError(ev.tx, rule.ID, &a.ID, subjectID, *a.TargetExpr, err, ev.now); err != nil {
+			return err
+		}
+	}
+	watch := false
+	if re.evaluated {
+		if res.Matched {
+			if err := ev.saveMatch(rule, subjectID, doc, re.nowDependent); err != nil {
+				return err
+			}
+		} else {
+			watch = re.nowDependent
 		}
 	}
 	if err := ev.saveWatch(rule.ID, subjectID, watch); err != nil {
@@ -453,7 +621,7 @@ func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleA
 		return fmt.Errorf("delete match: %w", err)
 	}
 
-	for i, plan := range plans {
+	for i, plan := range re.plans {
 		var targets []string
 		if res.Matched {
 			ar := res.Actions[i]
@@ -471,7 +639,7 @@ func (ev *evaluator) ruleSubject(rule *effectors.Rule, actions []effectors.RuleA
 		}
 		action := plan.Action
 		if err := ev.m.ReconcileSubject(rule, &action, subjectID, targets, matchedSince); err != nil {
-			return err
+			return &actionFailure{actionID: action.ID, expr: targetExprOrIdentity(action), err: err}
 		}
 	}
 	return nil

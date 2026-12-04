@@ -3,7 +3,6 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -99,19 +98,7 @@ func activeEffect(s *tests.IntegrationTestSuite, rule effectors.Rule, action eff
 
 // doAs sends an authenticated user request to server.
 func doAs(s *tests.IntegrationTestSuite, server *api.Server, method, path string, body any) *httptest.ResponseRecorder {
-	token, err := s.GetAuthToken()
-	s.Require().NoError(err)
-	var raw []byte
-	if body != nil {
-		raw, err = json.Marshal(body)
-		s.Require().NoError(err)
-	}
-	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
-	req.Header.Set("Authorization", "Bearer "+*token)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	server.E().ServeHTTP(rec, req)
-	return rec
+	return <-sendAs(s, server, method, path, body)
 }
 
 func TestEffectsApi(t *testing.T) {

@@ -214,6 +214,30 @@ func EvidenceStreamPage(ctx context.Context, db *gorm.DB, after uuid.UUID, limit
 	return ids, nil
 }
 
+// EvidenceStreamsLinking returns, in order, the streams of streamIDs whose latest evidence
+// (greatest end, as EvidenceSubjects picks it) links one of the system components: the
+// streams whose documents show them.
+func EvidenceStreamsLinking(ctx context.Context, db *gorm.DB, streamIDs, componentIDs []uuid.UUID) ([]uuid.UUID, error) {
+	if len(streamIDs) == 0 || len(componentIDs) == 0 {
+		return nil, nil
+	}
+	var ids []uuid.UUID
+	if err := db.WithContext(ctx).Raw(`
+		SELECT l.uuid FROM (
+			SELECT DISTINCT ON (uuid) id, uuid FROM evidences
+			WHERE uuid IN ?
+			ORDER BY uuid, "end" DESC, id
+		) l
+		WHERE EXISTS (
+			SELECT 1 FROM evidence_components ec
+			WHERE ec.evidence_id = l.id AND ec.system_component_id IN ?
+		)
+		ORDER BY l.uuid`, streamIDs, componentIDs).Scan(&ids).Error; err != nil {
+		return nil, fmt.Errorf("streams linking components: %w", err)
+	}
+	return ids, nil
+}
+
 // LatestExpiry is when a stream's latest evidence expires: nil without evidence or expiry.
 func LatestExpiry(ctx context.Context, db *gorm.DB, streamID uuid.UUID) (*time.Time, error) {
 	var rows []struct{ Expires *time.Time }

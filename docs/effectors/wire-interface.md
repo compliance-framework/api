@@ -176,10 +176,11 @@ Target patterns follow the [target pattern grammar](effector-interface.md#target
 | Response | Meaning |
 | --- | --- |
 | `200` | `{revision, delivery_keys: [{kid, alg: "Ed25519", public_key, status: current \| next}]}` |
-| `400` | Malformed body |
+| `400` | Malformed body, or a NUL character in an action other than in a `description` (its identifiers, patterns, `params.schema`, `params.defaults` or `params.locked`): Postgres can't store one. The field errors name the path, e.g. `actions[0].params.defaults.layout`. A NUL in `version` or a `description` is dropped, and invalid UTF-8 or an unpaired surrogate escape (`\ud800`) in `params.schema` is stored as U+FFFD |
 | `409` | `base-url` differs from the agent's, the admin hasn't set one yet, or the agent is at its instance cap |
 | `422` | A malformed effect label, an empty or unknown rule kind (only `state`, `event`), an `on-clear` other than `revert`, `resolve`, `none`, a duplicate action name, a malformed target pattern, a target pattern using a scheme not in `target-schemes`, an invalid `value-pattern`, a `params.schema` outside the [supported subset](action-parameters.md#the-parameter-schema), `params.defaults` that don't match it |
 | `403` | The agent is disabled |
+| `401` | The agent was deleted, as for any request of a deleted agent. A registration racing the agent's delete either completes first (the delete then removes it) or fails this way, storing nothing |
 
 ### The agent's actions
 
@@ -206,7 +207,7 @@ JWT; an anonymous heartbeat (public agent endpoints on) never carries effector s
 - `held_digest` is a hash over the sorted (effect ID, generation) pairs the agent holds in
   memory, that is, what it **received**, not what it applied. Failed, in-progress or dismissed
   effects still match, so the digest settles. The API compares it with its current desired
-  set for the agent.
+  set for the agent. A NUL character in it is a `400`.
 - The response, `201` with a body for agents that send an `effector` block, says whether to
   resync and carries the signing keys:
   `{"effector": {"resync": true, "delivery_keys": [...]}}`. On `resync: true` the agent
@@ -241,7 +242,7 @@ The set an agent holds, and that `GET /api/agent/effects` returns, is bounded:
 | --- | --- |
 | State effect, active | It's active |
 | State effect, finished | Until the agent reports the `finished` delivery (or a later `updated` while finished) as applied. Then it's dropped; the API still keeps it until it clears |
-| State effect, inactive | Until the agent reports its `cleared` (or `disabled`, `removed`) as applied. Then it's dropped from the set |
+| State effect, inactive | Until the agent reports its `cleared` (or `disabled`, `removed`) as applied. Then it's dropped from the set. An effect a subject matches again inside `for` or `delay` is still inactive to the agent (the API's `pending`, no new generation): the same report drops it |
 | Event effect (`occurred`) | Until the agent reports a final status (`applied`, `failed`, `dismissed`). Then it's dropped |
 
 A target with no effect is **inactive**. Plugins must treat it that way (for example, a
@@ -334,7 +335,7 @@ content-type: application/json
 
 | Field | Notes |
 | --- | --- |
-| `transition` | `activated`, `updated`, `repeated` (the rule action's `repeat` elapsed; `repeat-count` says which), `finished` (the last repeat: `repeat-count` = `max_repeats`; no more repeats until the condition changes), `redelivered` (an admin asked to apply it again), `cleared`, `disabled` (the rule was disabled), `removed` (action, rule or agent deleted), `occurred` (event rule) |
+| `transition` | `activated`, `updated`, `repeated` (the rule action's `repeat` elapsed; `repeat-count` says which), `finished` (the last repeat: `repeat-count` = `max_repeats`; no more repeats until the condition changes or the action's repeats are raised), `redelivered` (an admin asked to apply it again), `cleared`, `disabled` (the rule was disabled), `removed` (action, rule or agent deleted), `occurred` (event rule) |
 | `state` | `active`, `finished`, `inactive`, `occurred` |
 | `trigger.subjects` | What caused this effect, for this target, now. For state rules, every subject that has entered it. Each has its `id`, `matched-since` (when it started matching), `entered-at` (when it counted, after `for` and `delay`), `url` (evidence subjects: the stream's history page in the UI, `/evidence/history/{id}`, since `id` is the stream UUID and not an evidence record id), and `document`, the subject document the rule's expressions were evaluated against (the source's schema, kebab-case) |
 | `trigger.changes` | State rules: the subject IDs that `entered` or `left` with this generation. Lets a plugin act per subject (edit one message, resolve another) |
@@ -368,8 +369,12 @@ generation created before that report arrived.
   ([plugin runtime](plugin-runtime.md#concurrency-and-ordering)).
 - At least once: the same generation may arrive twice. The effector deduplicates by
   `webhook-id` and generation.
-- When retries run out, the effect's applied status becomes `unknown`, and the heartbeat
-  digest triggers a resync once the agent is back.
+- When retries run out, the API records the generation as undelivered (the effect's
+  `delivery-failed`), not as a report: the effect's `applied` block stays what the agent
+  last reported. The heartbeat digest triggers a resync once the agent is back, and the
+  fetched effect is behind (its applied generation is older), so the agent applies it. The
+  agent's report of that generation, or a later generation's successful delivery, clears
+  `delivery-failed`.
 - **Redeliver** (an admin action) doesn't resend the same generation, which the agent would
   drop as already applied. It creates a new generation with transition `redelivered` and the
   same content, so the plugin applies it again.
@@ -382,7 +387,7 @@ All routes take the agent's JWT. An agent only sees and reports on effects it ow
 | --- | --- |
 | `PUT /api/agent/instances/{instanceId}/effector` | Register ([above](#registration)) |
 | `POST /api/agent/heartbeat` | Heartbeat ([above](#heartbeat)) |
-| `GET /api/agent/effects?plugin=&state=&cursor=` | Page through the **held** set of owned effects ([What the agent holds](#what-the-agent-holds)): active, finished until applied, cleared until applied. Same document as webhooks |
+| `GET /api/agent/effects?plugin=&state=&cursor=` | Page through the **held** set of owned effects ([What the agent holds](#what-the-agent-holds)): active, finished until applied, cleared until applied. Same document as webhooks. `state` filters by the state the documents show (`active`, `finished`, `inactive`, `occurred`; `inactive` includes effects pending again); any other value, or a `plugin` that isn't printable UTF-8, is a 422 |
 | `PUT /api/agent/instances/{instanceId}/targets` | Publish listed targets for actions with `publish-targets` ([below](#published-targets)) |
 | `GET /api/agent/effects/{effectId}` | One effect, current generation |
 | `PUT /api/agent/effects/{effectId}/status` | Report applied state |
@@ -421,6 +426,7 @@ one generation. What each report does to the stored values:
 | `status`, `message` | Replaced |
 | `refs` | **Merged key by key**: keys in the report overwrite stored ones, keys it doesn't mention are kept, and a key set to `null` is removed. A report without `refs` keeps them all, so a later `in-progress` doesn't wipe a stored message ID |
 | `links` | Replaced when the report has `links`; kept when it doesn't |
+| `observed-at` | When the plugin saw this status, by the agent's clock; shown as the effect's applied-at. Optional: without it, applied-at is the time of the report. Stored in UTC; outside the years 1 to 9999 in UTC (an offset can push `9999-12-31T23:59:59-01:00` there) it's a 400. More than 5 minutes ahead of the API's clock it's ignored, as clock skew |
 
 Refs and links survive across generations too, until the plugin changes them.
 
@@ -434,7 +440,8 @@ and the rest of the report is kept: the stored `message` ends with "dropped N in
 so one bad link doesn't cost the effect its status.
 
 `409` if `generation` is lower than one already reported. `404` if the effector doesn't own
-the effect.
+the effect. `400` if `refs` hold a NUL character (Postgres can't store one in jsonb); a NUL in
+`message` or in a link's `rel` or `title` is dropped, so the status is still recorded.
 
 ### Published targets
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/google/cel-go/cel"
@@ -106,12 +107,48 @@ func (c *Compiled) WarningsGiven(condition *Compiled) []Issue {
 type Env struct {
 	env       *cel.Env
 	costLimit uint64
-
-	mu    sync.Mutex
-	cache map[string]*Compiled
+	cache     *programCache
+	// noStore: Compile uses cached programs but doesn't add any (Uncached).
+	noStore bool
 }
 
-const maxCachedPrograms = 1024
+// MaxExpressionLength bounds an expression, in characters (Unicode code points): compiling
+// costs time and memory in proportion to its length (about 3 s and 3.5 MiB at cel-go's
+// default limit of 100,000).
+const MaxExpressionLength = 8192
+
+// The program cache holds at most maxCachedPrograms programs, of maxCachedBytes of
+// expression text in all (a program's memory grows with its expression's length). When
+// either would be exceeded it starts over.
+const (
+	maxCachedPrograms = 1024
+	maxCachedBytes    = 1 << 20
+)
+
+type programCache struct {
+	mu       sync.Mutex
+	programs map[string]*Compiled
+	bytes    int
+}
+
+func (c *programCache) get(key string) *Compiled {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.programs[key]
+}
+
+func (c *programCache) put(key string, p *Compiled) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.programs[key]; ok {
+		return
+	}
+	if len(c.programs) >= maxCachedPrograms || c.bytes+len(key) > maxCachedBytes {
+		c.programs, c.bytes = map[string]*Compiled{}, 0
+	}
+	c.programs[key] = p
+	c.bytes += len(key)
+}
 
 // NewEvidenceEnv builds the evidence source's CEL environment: `subject` (EvidenceSubject),
 // `now` (timestamp), the standard library and the strings, lists and math extensions.
@@ -133,43 +170,57 @@ func NewEvidenceEnv(costLimit uint64) (*Env, error) {
 		ext.Strings(),
 		ext.Lists(),
 		ext.Math(),
+		cel.ParserExpressionSizeLimit(MaxExpressionLength),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("evidence CEL environment: %w", err)
 	}
-	return &Env{env: env, costLimit: costLimit, cache: map[string]*Compiled{}}, nil
+	return &Env{env: env, costLimit: costLimit, cache: &programCache{programs: map[string]*Compiled{}}}, nil
 }
 
 // CostLimit is the estimated and runtime cost limit.
 func (e *Env) CostLimit() uint64 { return e.costLimit }
 
+// Uncached is the environment with its program cache read-only: Compile returns cached
+// programs but adds none. Compiles of expressions that are only previewed use it, so they
+// never evict the programs of saved rules.
+func (e *Env) Uncached() *Env {
+	u := *e
+	u.noStore = true
+	return &u
+}
+
+// CacheSize is how many programs the cache holds, and their expressions' total size in
+// bytes.
+func (e *Env) CacheSize() (programs, bytes int) {
+	e.cache.mu.Lock()
+	defer e.cache.mu.Unlock()
+	return len(e.cache.programs), e.cache.bytes
+}
+
 // Compile compiles, type-checks and costs an expression of the given kind. Results are
 // cached by kind and text.
 func (e *Env) Compile(kind, expr string) (*Compiled, error) {
 	key := kind + "\x00" + expr
-	e.mu.Lock()
-	if c, ok := e.cache[key]; ok {
-		e.mu.Unlock()
+	if c := e.cache.get(key); c != nil {
 		return c, nil
 	}
-	e.mu.Unlock()
-
 	c, err := e.compile(kind, expr)
 	if err != nil {
 		return nil, err
 	}
-	e.mu.Lock()
-	if len(e.cache) >= maxCachedPrograms {
-		e.cache = map[string]*Compiled{}
+	if !e.noStore {
+		e.cache.put(key, c)
 	}
-	e.cache[key] = c
-	e.mu.Unlock()
 	return c, nil
 }
 
 func (e *Env) compile(kind, expr string) (*Compiled, error) {
 	if strings.TrimSpace(expr) == "" {
 		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: "expression is empty"}}}
+	}
+	if n := utf8.RuneCountInString(expr); n > MaxExpressionLength {
+		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: fmt.Sprintf("the expression is %d characters long; at most %d are allowed", n, MaxExpressionLength)}}}
 	}
 	checked, iss := e.env.Compile(expr)
 	if iss != nil && iss.Err() != nil {
@@ -218,7 +269,7 @@ func (e *Env) compile(kind, expr string) (*Compiled, error) {
 	// later kind for event rules' if gets them without a change here.
 	if out.IsExactType(types.BoolType) {
 		c.guards = map[mapKey]bool{}
-		conjunctGuards(native.Expr(), c.guards)
+		conjunctGuards(native.Expr(), iterationVariables(native), c.guards)
 	}
 	if c.UsesNow {
 		partial, err := e.env.Program(checked, cel.CostLimit(e.costLimit), cel.EvalOptions(cel.OptPartialEval))
@@ -359,8 +410,17 @@ func referencesVariable(a *ast.AST, name string) bool {
 	return found
 }
 
-// mapKey is a literal key of a map operand (subject.labels, "owner").
-type mapKey struct{ operand, key string }
+// mapKey is a literal key of a map operand (subject.labels, "owner"). iter: the operand
+// starts from a macro's iteration variable, not one of the expression's variables, so
+// `subject.labels` inside `subject.components.map(subject, ...)` is another map than the
+// real subject's. A guard matches a lookup only on the same kind of variable (an iteration
+// variable's guard still covers the same name in a chained macro:
+// `filter(c, "k" in c.labels).map(c, c.labels["k"])`), and a condition's guards, always on
+// its variables, never cover a lookup on an iteration variable.
+type mapKey struct {
+	operand, key string
+	iter         bool
+}
 
 // lookupWarning is an unguarded map lookup and the warning it gives.
 type lookupWarning struct {
@@ -379,9 +439,10 @@ func unguardedMapLookups(a *ast.AST) []lookupWarning {
 	}
 	var lookups []found
 	guards := map[mapKey]bool{}
+	iterVars := iterationVariables(a)
 
 	ast.PostOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
-		if g, ok := guardOf(e); ok {
+		if g, ok := guardOf(e, iterVars); ok {
 			guards[g] = true
 			return
 		}
@@ -399,7 +460,7 @@ func unguardedMapLookups(a *ast.AST) []lookupWarning {
 				return
 			}
 			operand := renderOperand(args[0])
-			lookups = append(lookups, found{mapKey{operand, key}, fmt.Sprintf("%s[%q]", operand, key), e.ID()})
+			lookups = append(lookups, found{mapKey{operand, key, startsFrom(args[0], iterVars)}, fmt.Sprintf("%s[%q]", operand, key), e.ID()})
 		case ast.SelectKind:
 			// A field selection on a map reads a key: subject.labels.owner. (has(map.key),
 			// the test-only form, is a guard and returned above.)
@@ -408,7 +469,7 @@ func unguardedMapLookups(a *ast.AST) []lookupWarning {
 				return
 			}
 			operand := renderOperand(sel.Operand())
-			lookups = append(lookups, found{mapKey{operand, sel.FieldName()}, operand + "." + sel.FieldName(), e.ID()})
+			lookups = append(lookups, found{mapKey{operand, sel.FieldName(), startsFrom(sel.Operand(), iterVars)}, operand + "." + sel.FieldName(), e.ID()})
 		}
 	}))
 
@@ -430,8 +491,9 @@ func unguardedMapLookups(a *ast.AST) []lookupWarning {
 	return out
 }
 
-// guardOf reports the map key e checks for: `"key" in map` or has(map.key).
-func guardOf(e ast.Expr) (mapKey, bool) {
+// guardOf reports the map key e checks for: `"key" in map` or has(map.key). iterVars are the
+// expression's iterationVariables.
+func guardOf(e ast.Expr, iterVars map[int64]bool) (mapKey, bool) {
 	switch e.Kind() {
 	case ast.CallKind:
 		call := e.AsCall()
@@ -440,11 +502,11 @@ func guardOf(e ast.Expr) (mapKey, bool) {
 			return mapKey{}, false
 		}
 		if key, ok := args[0].AsLiteral().Value().(string); ok {
-			return mapKey{operand: renderOperand(args[1]), key: key}, true
+			return mapKey{operand: renderOperand(args[1]), key: key, iter: startsFrom(args[1], iterVars)}, true
 		}
 	case ast.SelectKind:
 		if sel := e.AsSelect(); sel.IsTestOnly() {
-			return mapKey{operand: renderOperand(sel.Operand()), key: sel.FieldName()}, true
+			return mapKey{operand: renderOperand(sel.Operand()), key: sel.FieldName(), iter: startsFrom(sel.Operand(), iterVars)}, true
 		}
 	}
 	return mapKey{}, false
@@ -453,8 +515,8 @@ func guardOf(e ast.Expr) (mapKey, bool) {
 // conjunctGuards collects the guards that hold whenever e is true. It is conservative: it
 // only descends through `&&`, so `a && "k" in m` counts, while a guard under `||`, `!`, a
 // ternary, a macro or any other call doesn't (it may be false while e is true).
-func conjunctGuards(e ast.Expr, into map[mapKey]bool) {
-	if g, ok := guardOf(e); ok {
+func conjunctGuards(e ast.Expr, iterVars map[int64]bool, into map[mapKey]bool) {
+	if g, ok := guardOf(e, iterVars); ok {
 		into[g] = true
 		return
 	}
@@ -462,7 +524,7 @@ func conjunctGuards(e ast.Expr, into map[mapKey]bool) {
 		return
 	}
 	for _, arg := range e.AsCall().Args() {
-		conjunctGuards(arg, into)
+		conjunctGuards(arg, iterVars, into)
 	}
 }
 
@@ -481,4 +543,37 @@ func renderOperand(e ast.Expr) string {
 		return base + "." + sel.FieldName()
 	}
 	return ""
+}
+
+// startsFrom reports whether an operand's root identifier is one of iterVars.
+func startsFrom(e ast.Expr, iterVars map[int64]bool) bool {
+	for e.Kind() == ast.SelectKind {
+		e = e.AsSelect().Operand()
+	}
+	return e.Kind() == ast.IdentKind && iterVars[e.ID()]
+}
+
+// iterationVariables are the identifiers a comprehension binds: a macro's iteration
+// variables in its loop, its accumulator in its loop and result. Such an identifier isn't
+// the expression's variable of the same name (`subject` in
+// `subject.components.map(subject, ...)`).
+func iterationVariables(a *ast.AST) map[int64]bool {
+	bound := map[int64]bool{}
+	for _, ident := range ast.MatchDescendants(ast.NavigateAST(a), ast.KindMatcher(ast.IdentKind)) {
+		name := ident.AsIdent()
+		child := ident.ID()
+		for p, ok := ident.Parent(); ok; p, ok = p.Parent() {
+			if p.Kind() == ast.ComprehensionKind {
+				c := p.AsComprehension()
+				inLoop := child == c.LoopCondition().ID() || child == c.LoopStep().ID()
+				iterVar := name == c.IterVar() || (c.HasIterVar2() && name == c.IterVar2())
+				if (inLoop && iterVar) || ((inLoop || child == c.Result().ID()) && name == c.AccuVar()) {
+					bound[ident.ID()] = true
+					break
+				}
+			}
+			child = p.ID()
+		}
+	}
+	return bound
 }

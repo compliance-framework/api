@@ -69,10 +69,17 @@ func expiryInsertOpts(at time.Time) *river.InsertOpts {
 		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: activeJobStates}}
 }
 
+// expiryTolerance is how far after an expiry its job may be scheduled and still count as
+// scheduled for it. A job waiting for an expiry snoozes for a wait computed while it ran, and
+// River schedules it with its own clock after Work returns, so the job lands slightly after
+// the expiry it waits for.
+const expiryTolerance = time.Second
+
 // expiryDuplicate decides what an expiry insert does when the subject's job already exists.
-// One scheduled after at is made available now (retry): it runs, finds the expiry ahead and
-// waits for it. A running one may have read the subject before this change, so the insert is
-// tried again later (later). Any other runs by at and waits for the latest expiry itself.
+// One scheduled more than expiryTolerance after at is made available now (retry): it runs,
+// finds the expiry ahead and waits for it. A running one may have read the subject before
+// this change, so the insert is tried again later (later). Any other runs by at (or within
+// expiryTolerance of it) and waits for the latest expiry itself.
 func expiryDuplicate(r *rivertype.JobInsertResult, at time.Time) (retry, later bool) {
 	if r == nil || !r.UniqueSkippedAsDuplicate || r.Job == nil {
 		return false, false
@@ -81,7 +88,7 @@ func expiryDuplicate(r *rivertype.JobInsertResult, at time.Time) (retry, later b
 	case rivertype.JobStateRunning:
 		return false, true
 	case rivertype.JobStateScheduled:
-		return r.Job.ScheduledAt.After(at), false
+		return r.Job.ScheduledAt.After(at.Add(expiryTolerance)), false
 	}
 	return false, false
 }
@@ -102,9 +109,17 @@ func deliverInsertOpts() *river.InsertOpts {
 		UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
-// backfillInsertOpts are the insert options of a rules.backfill job.
-func backfillInsertOpts() *river.InsertOpts {
-	return &river.InsertOpts{Queue: RulesQueue, MaxAttempts: 5}
+// backfillInsertOpts are the insert options of a rules.backfill job (and of a
+// rules.components-changed one, which pages through the streams as a backfill does): unique
+// by its args when an outbox row asked for it (eventID set), so the row's job enqueued after
+// commit and again by the dispatcher is one backfill. River's default unique states include completed,
+// so a quick backfill that already finished isn't run again either.
+func backfillInsertOpts(eventID int64) *river.InsertOpts {
+	opts := &river.InsertOpts{Queue: RulesQueue, MaxAttempts: 5}
+	if eventID != 0 {
+		opts.UniqueOpts = river.UniqueOpts{ByArgs: true}
+	}
+	return opts
 }
 
 // engineJobParams turns an outbox job row into its River job.
@@ -129,13 +144,19 @@ func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
 				return river.InsertManyParams{}, fmt.Errorf("backfill payload: %w", err)
 			}
 		}
-		return river.InsertManyParams{Args: rules.BackfillArgs{RuleID: j.SubjectID, RuleActionID: p.RuleActionID}, InsertOpts: backfillInsertOpts()}, nil
+		return river.InsertManyParams{Args: rules.BackfillArgs{RuleID: j.SubjectID, RuleActionID: p.RuleActionID, EventID: j.EventID}, InsertOpts: backfillInsertOpts(j.EventID)}, nil
 	case effectors.DomainEventSubjectExpiry:
 		var p effects.ExpiryPayload
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
 			return river.InsertManyParams{}, fmt.Errorf("expiry payload: %w", err)
 		}
 		return river.InsertManyParams{Args: rules.EvaluateExpiryArgs{Source: p.Source, SubjectID: j.SubjectID, At: p.At}, InsertOpts: expiryInsertOpts(p.At)}, nil
+	case effectors.DomainEventComponentsChanged:
+		var p outbox.ComponentsChangedPayload
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return river.InsertManyParams{}, fmt.Errorf("components payload: %w", err)
+		}
+		return river.InsertManyParams{Args: rules.ComponentsChangedArgs{ComponentIDs: p.ComponentIDs, EventID: j.EventID}, InsertOpts: backfillInsertOpts(j.EventID)}, nil
 	}
 	return river.InsertManyParams{}, fmt.Errorf("unknown engine job %q", j.Kind)
 }
@@ -198,10 +219,18 @@ func (w *DomainEventsDispatchWorker) Work(ctx context.Context, _ *river.Job[Doma
 // evaluation is already running keeps its newest outbox row, since that evaluation may have
 // read the subject before the change; queued duplicates are fine (they read it later). An
 // engine job row with a bad payload is logged and dropped.
+//
+// Engine job rows with the same unique key are folded into one job: River's unique insert
+// fails the whole statement when two of its rows share a key (SQLSTATE 21000), which would
+// fail every later dispatch the same way. Identical tick rows are the normal case: every
+// transaction that settles an effect writes its next tick. Expiries are folded per subject,
+// the others by their args (River's unique key); a folded row is marked processed with the
+// batch.
 func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outbox.Batch, logger *zap.SugaredLogger) ([]int64, error) {
 	params := make([]river.InsertManyParams, 0, len(batch.Subjects)+len(batch.Jobs))
 	jobAt := map[int]outbox.Job{}                  // param index -> its engine job row
 	expiryAt := map[rules.EvaluateExpiryArgs]int{} // (source, subject) -> param index of its earliest expiry
+	seen := map[string]struct{}{}                  // kind and args of the other engine jobs in params
 	for _, s := range batch.Subjects {
 		params = append(params, river.InsertManyParams{
 			Args:       rules.EvaluateSubjectArgs{Source: s.Source, SubjectID: s.SubjectID},
@@ -226,6 +255,11 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 				continue
 			}
 			expiryAt[key] = len(params)
+		} else if key, ok := uniqueKey(p.Args); ok {
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
 		}
 		jobAt[len(params)] = j
 		params = append(params, p)
@@ -263,6 +297,15 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 		}
 	}
 	return keep, nil
+}
+
+// uniqueKey is a job's kind and encoded args, what River's ByArgs uniqueness compares.
+func uniqueKey(args river.JobArgs) (string, bool) {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "", false
+	}
+	return args.Kind() + " " + string(raw), true
 }
 
 func (w *DomainEventsDispatchWorker) dispatchOnce(ctx context.Context, enqueue outbox.EnqueueFunc) (int, error) {
@@ -355,7 +398,7 @@ func (w *RulesSweepWorker) Work(ctx context.Context, _ *river.Job[RulesSweepArgs
 		return err
 	}
 	if res.Subjects > 0 && w.logger != nil {
-		w.logger.Debugw("Swept now-dependent subjects", "rules", res.Rules, "subjects", res.Subjects)
+		w.logger.Debugw("Swept now-dependent subjects", "rules", res.Rules, "subjects", res.Subjects, "failed", res.Failed)
 	}
 	return nil
 }
@@ -422,6 +465,31 @@ func (w *RulesBackfillWorker) Timeout(*river.Job[rules.BackfillArgs]) time.Durat
 // Work implements river.Worker.
 func (w *RulesBackfillWorker) Work(ctx context.Context, job *river.Job[rules.BackfillArgs]) error {
 	return w.engine.Backfill(ctx, job.Args.RuleID, job.Args.RuleActionID)
+}
+
+// RulesComponentsChangedWorker re-evaluates the evidence streams linked to changed system
+// components (Engine.ComponentsChanged).
+type RulesComponentsChangedWorker struct {
+	river.WorkerDefaults[rules.ComponentsChangedArgs]
+	engine *effects.Engine
+	logger *zap.SugaredLogger
+}
+
+// Timeout bounds one run, which pages through every stream as a backfill does.
+func (w *RulesComponentsChangedWorker) Timeout(*river.Job[rules.ComponentsChangedArgs]) time.Duration {
+	return 30 * time.Minute
+}
+
+// Work implements river.Worker.
+func (w *RulesComponentsChangedWorker) Work(ctx context.Context, job *river.Job[rules.ComponentsChangedArgs]) error {
+	n, err := w.engine.ComponentsChanged(ctx, job.Args.ComponentIDs)
+	if err != nil {
+		return err
+	}
+	if n > 0 && w.logger != nil {
+		w.logger.Debugw("Re-evaluating the evidence streams of changed components", "components", len(job.Args.ComponentIDs), "streams", n)
+	}
+	return nil
 }
 
 // EffectsTickWorker re-runs the state machine for one effect at its scheduled time.
@@ -551,9 +619,9 @@ func (s *riverEffectScheduler) EnqueueEffectDeliver(ctx context.Context, effectI
 	return s.EnqueueDeliver(ctx, effectID, generation)
 }
 
-// EnqueueBackfill enqueues rules.backfill for a rule or one action.
-func (s *riverEffectScheduler) EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
-	return s.insert(ctx, rules.BackfillArgs{RuleID: ruleID, RuleActionID: actionID}, backfillInsertOpts())
+// EnqueueBackfill enqueues rules.backfill for a rule or one action, once per outbox row.
+func (s *riverEffectScheduler) EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error {
+	return s.insert(ctx, rules.BackfillArgs{RuleID: ruleID, RuleActionID: actionID, EventID: eventID}, backfillInsertOpts(eventID))
 }
 
 // EnqueueExpiry schedules rules.evaluate-expiry for one subject at `at`, bringing the
