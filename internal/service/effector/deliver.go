@@ -149,15 +149,24 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 		}
 		return Outcome{Next: Done}
 	case code == http.StatusGone:
-		log.Warnw("The agent doesn't have the effector action; the rule action is degraded", "effector_action", effect.EffectorAction)
+		// The agent doesn't have the effector action: the rule action is degraded. Nothing
+		// re-sends the generation when the action is registered again, so it's recorded too,
+		// for a person to re-send.
+		reason := refusalReason(code, resp.Body)
+		log.Warnw("The agent doesn't have the effector action; the rule action is degraded", "effector_action", effect.EffectorAction, "reason", reason)
 		if err := db.Model(&effectors.RuleAction{}).Where("id = ?", effect.RuleActionID).
 			Update("status", effectors.RuleActionStatusDegraded).Error; err != nil {
 			log.Warnw("Failed to mark the rule action degraded", "error", err)
 		}
+		d.recordUndelivered(ctx, &effect, reason)
 		return Outcome{Next: Done}
-	case code == http.StatusUnauthorized:
-		// The signature was rejected: the agent can't take any delivery.
-		log.Errorw("The agent rejected a delivery's signature; not retried", "status", code, "response", string(resp.Body))
+	case code == http.StatusUnauthorized, code == http.StatusMisdirectedRequest:
+		// The agent can't take any delivery: no key it holds verifies the signature (401), or
+		// the URL reaches another agent (421 wrong-recipient). The generation is recorded and
+		// the agent turns failing; its next successful delivery turns it ready.
+		reason := refusalReason(code, resp.Body)
+		log.Errorw("The agent can't take deliveries; not retried", "status", code, "reason", reason)
+		d.recordUndelivered(ctx, &effect, reason)
 		d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorReady, effectors.AgentEffectorFailing)
 		return Outcome{Next: Done}
 	case code == http.StatusForbidden:
@@ -178,27 +187,30 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 		d.recordUndelivered(ctx, &effect, reason)
 		return Outcome{Next: Done}
 	default:
-		log.Errorw("The agent rejected a delivery; not retried", "status", code, "response", string(resp.Body))
+		// Any other answer (a redirect, 404, 405, another 4xx) ends the delivery too: record
+		// it, for a person to see and re-send. The agent's status doesn't change.
+		reason := refusalReason(code, resp.Body)
+		log.Errorw("The agent rejected a delivery; not retried", "status", code, "reason", reason)
+		d.recordUndelivered(ctx, &effect, reason)
 		return Outcome{Next: Done}
 	}
 }
 
 // permanentRefusal reports whether an agent's answer refuses a delivery for good: a body it
-// can't take (400 malformed, 413 too large, 421 addressed to another agent, 422 unknown event
-// type) or headers it can't (431). Retrying sends the same delivery, so it's recorded as
-// undelivered instead.
+// can't take (400 malformed, 413 too large, 422 unknown event type) or headers it can't
+// (431). Retrying sends the same delivery, so it's recorded as undelivered instead.
 func permanentRefusal(code int) bool {
 	switch code {
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusMisdirectedRequest,
-		http.StatusUnprocessableEntity, http.StatusRequestHeaderFieldsTooLarge:
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity,
+		http.StatusRequestHeaderFieldsTooLarge:
 		return true
 	}
 	return false
 }
 
-// refusalReason is the undelivered reason of a delivery the agent refused for good: its status
-// and its answer, the error code and message of its rejection body, else the trimmed body,
-// else the status text.
+// refusalReason is the undelivered reason of a delivery the agent answered without taking it:
+// its status and its answer, the error code and message of its rejection body, else the
+// trimmed body, else the status text.
 func refusalReason(code int, body []byte) string {
 	answer := http.StatusText(code)
 	if errCode, message := agentRejection(body); errCode != "" {

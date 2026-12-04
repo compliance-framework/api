@@ -170,6 +170,9 @@ func (s *DelivererSuite) TestResponses() {
 	var action effectors.RuleAction
 	s.Require().NoError(s.DB.First(&action, "id = ?", effect.RuleActionID).Error)
 	s.Equal(effectors.RuleActionStatusDegraded, action.Status)
+	s.Require().NotNil(s.reload(effect.ID).UndeliveredGeneration, "a 410 is recorded, for a re-send once the action is back")
+	s.Equal(Done, deliver(http.StatusOK, false).Next)
+	s.Nil(s.reload(effect.ID).UndeliveredGeneration)
 
 	// A refused target is the rule action's problem: recorded against it, the agent stays
 	// ready.
@@ -202,7 +205,7 @@ func (s *DelivererSuite) TestResponses() {
 	s.Equal(int64(1), *reloaded.UndeliveredGeneration)
 
 	rows := s.deliveries(effect.ID)
-	s.Len(rows, 8)
+	s.Len(rows, 9)
 	for i, r := range rows {
 		s.Equal(i+1, r.Attempt)
 		s.Equal(WebhookID(effect.ID, 1), r.WebhookID, "the same webhook-id on every attempt")
@@ -224,7 +227,6 @@ func (s *DelivererSuite) TestPermanentRefusalsAreRecorded() {
 		{http.StatusRequestEntityTooLarge, `{"error":"too-large","message":"body exceeds 10 MiB"}`, "(413, not retried): too-large: body exceeds 10 MiB"},
 		{http.StatusUnprocessableEntity, `{"error":"unknown-event","message":"unknown event type effect.apply"}`, "(422, not retried): unknown-event"},
 		{http.StatusRequestHeaderFieldsTooLarge, "", "(431, not retried): Request Header Fields Too Large"},
-		{http.StatusMisdirectedRequest, `{"error":"wrong-recipient","message":"addressed to another agent"}`, "(421, not retried): wrong-recipient"},
 	} {
 		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
 			Updates(map[string]any{"undelivered_generation": nil, "undelivered_at": nil, "undelivered_reason": nil}).Error)
@@ -244,6 +246,78 @@ func (s *DelivererSuite) TestPermanentRefusalsAreRecorded() {
 		var ae effectors.AgentEffector
 		s.Require().NoError(s.DB.First(&ae, "agent_id = ?", agentID).Error)
 		s.Equal(effectors.AgentEffectorReady, ae.Status, "%d doesn't make the agent failing", tc.status)
+	}
+}
+
+func (s *DelivererSuite) reload(id uuid.UUID) effectors.Effect {
+	var e effectors.Effect
+	s.Require().NoError(s.DB.First(&e, "id = ?", id).Error)
+	return e
+}
+
+// Every answer that ends a delivery without delivering it is recorded as undelivered, with
+// the agent's answer, so a person sees it and can re-send that generation: nothing else
+// brings it back. A 401 or 421 means the agent can't take any delivery (its keys, or the URL
+// reaching another agent): the agent turns failing too. Any other answer leaves its status.
+func (s *DelivererSuite) TestUndeliveredAnswersAreRecordedAndResent() {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		status  int
+		body    string
+		reason  string
+		failing bool
+	}{
+		{http.StatusUnauthorized, `{"error":"bad-signature","message":"no key verifies it"}`, "(401, not retried): bad-signature: no key verifies it", true},
+		{http.StatusMisdirectedRequest, `{"error":"wrong-recipient","message":"addressed to another agent"}`, "(421, not retried): wrong-recipient: addressed to another agent", true},
+		{http.StatusGone, `{"error":"unknown-action","message":"notify-owner"}`, "(410, not retried): unknown-action", false},
+		{http.StatusNotFound, "404 page not found\n", "(404, not retried): 404 page not found", false},
+		{http.StatusMethodNotAllowed, "", "(405, not retried): Method Not Allowed", false},
+		{http.StatusFound, "", "(302, not retried): Found", false},
+		{http.StatusTeapot, "", "(418, not retried)", false},
+	} {
+		s.Run(http.StatusText(tc.status), func() {
+			effect, agentID := s.seed(effectors.AgentEffectorReady)
+			// A clear: the generation a lost delivery can't otherwise bring back.
+			s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
+				Updates(map[string]any{"generation": 2, "state": effectors.EffectStateInactive, "transition": types.EffectTransitionCleared}).Error)
+			d := s.deliverer()
+			s.mu.Lock()
+			s.status, s.body = tc.status, tc.body
+			s.mu.Unlock()
+			s.Equal(Done, d.Deliver(ctx, effect.ID, 2, 1, time.Now(), false).Next, "%d isn't retried", tc.status)
+
+			e := s.reload(effect.ID)
+			s.Require().NotNil(e.UndeliveredGeneration, "%d is recorded", tc.status)
+			s.Equal(int64(2), *e.UndeliveredGeneration)
+			s.NotNil(e.UndeliveredAt)
+			s.Require().NotNil(e.UndeliveredReason)
+			s.Contains(*e.UndeliveredReason, tc.reason)
+			var ae effectors.AgentEffector
+			s.Require().NoError(s.DB.First(&ae, "agent_id = ?", agentID).Error)
+			if tc.failing {
+				s.Equal(effectors.AgentEffectorFailing, ae.Status, "%d makes the agent failing", tc.status)
+			} else {
+				s.Equal(effectors.AgentEffectorReady, ae.Status, "%d leaves the agent ready", tc.status)
+			}
+
+			// A person re-sends it: the same generation, delivered once the agent takes it.
+			out := &effects.Outcome{}
+			s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+				_, err := effects.NewMachine(tx, time.Now(), out).Redeliver(effect.ID)
+				return err
+			}))
+			s.Require().Len(out.Deliveries, 1)
+			s.Equal(int64(2), out.Deliveries[0].Generation, "no new generation")
+			s.mu.Lock()
+			s.status, s.body, s.received = http.StatusAccepted, "", nil
+			s.mu.Unlock()
+			s.Equal(Done, d.Deliver(ctx, effect.ID, 2, 1, time.Now(), false).Next)
+			s.Require().Len(s.received, 1)
+			s.Equal(types.EffectEventClear, s.received[0].hook.Type)
+			s.Nil(s.reload(effect.ID).UndeliveredGeneration, "the delivery clears the record")
+			s.Require().NoError(s.DB.First(&ae, "agent_id = ?", agentID).Error)
+			s.Equal(effectors.AgentEffectorReady, ae.Status)
+		})
 	}
 }
 

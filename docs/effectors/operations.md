@@ -13,7 +13,7 @@ existing notification system, and the order to build it in.
 | Agent refuses a delivery (`400`, `413`, `421`, `422`, `431`) | Not retried: recorded as undelivered with the agent's answer, for a person to re-send after fixing the cause | Effect `delivery-failed` with the agent's answer |
 | Plugin crash | The agent restarts it and replays the current effect document for each of its effects | Plugin restart count |
 | Provider rejects a call (rate limit, permission) | Plugin reports `failed`; the agent retries with backoff | Effect `failed` with the provider's message |
-| Effector action removed (config change) | Rule actions using it become `degraded`; effects are kept and redelivered when the action returns or the rule action is pointed at another effector | Rule shows a degraded action |
+| Effector action removed (config change) | Rule actions using it become `degraded`; effects are kept. A delivery the agent answers `410` is recorded as undelivered: when the action returns, the rule action turns `ok` and a person re-sends those effects. Pointing the rule action at another effector starts its effects there from scratch | Rule shows a degraded action; effects `delivery-failed` |
 | Rule flaps | Rate limit per rule and target; any effect that flaps stops being redelivered | Rule paused for that target; admins notified |
 | A human rejects a plugin's result in the provider | Effect `dismissed`, not retried | Decision queue item |
 | API down | Nothing new is evaluated or delivered; agents keep the last state in memory and answer provider events from it | API health |

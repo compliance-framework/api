@@ -34,10 +34,10 @@ func TestRefusalReason(t *testing.T) {
 	assert.Equal(t, "the agent refused the delivery (421, not retried): wrong-recipient: addressed to another agent",
 		refusalReason(421, []byte(`{"error":"wrong-recipient","message":"addressed to another agent"}`)))
 
-	for _, code := range []int{400, 413, 421, 422, 431} {
+	for _, code := range []int{400, 413, 422, 431} {
 		assert.True(t, permanentRefusal(code), "%d", code)
 	}
-	for _, code := range []int{200, 401, 403, 404, 409, 410, 429, 500, 503} {
+	for _, code := range []int{200, 401, 403, 404, 409, 410, 421, 429, 500, 503} {
 		assert.False(t, permanentRefusal(code), "%d", code)
 	}
 }
