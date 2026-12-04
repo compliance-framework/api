@@ -125,3 +125,12 @@ func (s *Service) EffectorJobs() effector.Jobs {
 	}
 	return s.effectorRT.scheduler
 }
+
+// EffectsEngine is the rule lifecycle the rule routes apply changes through, or nil when the
+// rule engine doesn't run (effectors off or the worker service disabled).
+func (s *Service) EffectsEngine() rules.Lifecycle {
+	if s == nil || s.effectorRT == nil {
+		return nil
+	}
+	return s.effectorRT.engine
+}

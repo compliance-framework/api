@@ -249,6 +249,11 @@ resources:
   # input data and the policy data. Agents ingest them; any logged-in subject may read them.
   artifact:
     actions: [read, ingest]
+  # Effector rules (docs/effectors): a trigger over a source and the effector actions it runs.
+  # Rules aren't scoped to SSPs; saving one also needs a type-level read on its source's
+  # resource (evidence for the evidence source). read also covers effects and previews.
+  rule:
+    actions: [read, create, update, delete]
 
   # ── Archetype F: platform / admin ──
   # The Phase-1 `admin` umbrella is retained as the resource the admin enforcement gates on

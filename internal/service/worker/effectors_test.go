@@ -85,3 +85,10 @@ func TestEffectorJobsAccessor(t *testing.T) {
 	jobs := (&Service{effectorRT: &effectorRuntime{scheduler: scheduler}}).EffectorJobs()
 	assert.Same(t, scheduler, jobs)
 }
+
+// Likewise the rule lifecycle.
+func TestEffectsEngineAccessor(t *testing.T) {
+	assert.True(t, (*Service)(nil).EffectsEngine() == nil && (&Service{}).EffectsEngine() == nil)
+	engine := &effects.Engine{}
+	assert.Same(t, engine, (&Service{effectorRT: &effectorRuntime{engine: engine}}).EffectsEngine())
+}

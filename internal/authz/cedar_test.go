@@ -122,6 +122,13 @@ func TestCedarRBACMatrix(t *testing.T) {
 		{user("subscriber@x"), "ingest", "artifact", false},
 		{user("nobody@x"), "read", "artifact", false},
 
+		// rule: admins manage rules ("*": ["*"]); every other role only reads them
+		{user("admin@x"), "create", "rule", true},
+		{user("admin@x"), "delete", "rule", true},
+		{user("viewer@x"), "read", "rule", true},
+		{user("contributor@x"), "update", "rule", false},
+		{agent, "read", "rule", false},
+
 		// no role / anonymous: deny-by-default
 		{user("nobody@x"), "read", "evidence", false},
 		{Subject{Type: "anonymous"}, "read", "evidence", false},

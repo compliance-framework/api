@@ -1894,6 +1894,13 @@ definitions:
         - $ref: '#/definitions/handler.riskResponse'
         description: Wrapped response data
     type: object
+  handler.GenericDataResponse-handler_ruleResponse:
+    properties:
+      data:
+        allOf:
+        - $ref: '#/definitions/handler.ruleResponse'
+        description: Wrapped response data
+    type: object
   handler.GenericDataResponse-handler_testNotificationResponse:
     properties:
       data:
@@ -4013,6 +4020,165 @@ definitions:
         type: integer
       open-residual-score:
         type: integer
+    type: object
+  handler.ruleActionEffector:
+    properties:
+      action:
+        type: string
+      agent:
+        type: string
+      agent-name:
+        description: AgentName is set on responses.
+        type: string
+    type: object
+  handler.ruleActionRequest:
+    properties:
+      delay:
+        type: string
+      effector:
+        $ref: '#/definitions/handler.ruleActionEffector'
+      max-repeats:
+        type: integer
+      params:
+        additionalProperties: {}
+        description: |-
+          Params are values for the effector action's parameters: only fields its plugin's schema
+          declares and its operator doesn't lock (docs/effectors/action-parameters.md).
+        type: object
+      repeat:
+        type: string
+      target:
+        $ref: '#/definitions/handler.ruleActionTarget'
+    type: object
+  handler.ruleActionResponse:
+    properties:
+      created-at:
+        type: string
+      delay:
+        type: string
+      effector:
+        $ref: '#/definitions/handler.ruleActionEffector'
+      id:
+        type: string
+      max-repeats:
+        type: integer
+      params:
+        additionalProperties: {}
+        description: Params are the values the rule set for the action's parameters
+          ({} when none).
+        type: object
+      repeat:
+        type: string
+      status:
+        description: |-
+          Status is ok, or degraded when no fresh instance of the agent registers the action or
+          its params no longer match the registered parameter schema and locks.
+        type: string
+      target:
+        $ref: '#/definitions/handler.ruleActionTarget'
+      updated-at:
+        type: string
+      warnings:
+        items:
+          type: string
+        type: array
+    type: object
+  handler.ruleActionTarget:
+    properties:
+      expr:
+        type: string
+      identity:
+        type: string
+    type: object
+  handler.ruleErrorResponse:
+    properties:
+      count:
+        type: integer
+      error:
+        type: string
+      expression:
+        type: string
+      first-seen:
+        type: string
+      last-seen:
+        type: string
+      rule-action-id:
+        type: string
+      subject-id:
+        type: string
+    type: object
+  handler.ruleRequest:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/handler.ruleActionRequest'
+        type: array
+      description:
+        type: string
+      enabled:
+        type: boolean
+      name:
+        type: string
+      trigger:
+        $ref: '#/definitions/handler.ruleTrigger'
+    type: object
+  handler.ruleResponse:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/handler.ruleActionResponse'
+        type: array
+      created-at:
+        type: string
+      created-by:
+        type: string
+      description:
+        type: string
+      enabled:
+        type: boolean
+      errors:
+        description: Errors are recent evaluation failures (GET one rule only).
+        items:
+          $ref: '#/definitions/handler.ruleErrorResponse'
+        type: array
+      id:
+        type: string
+      name:
+        type: string
+      trigger:
+        $ref: '#/definitions/handler.ruleTrigger'
+      updated-at:
+        type: string
+      updated-by:
+        type: string
+      warnings:
+        description: Warnings from validation (save responses only), such as unguarded
+          map lookups.
+        items:
+          type: string
+        type: array
+    type: object
+  handler.ruleTrigger:
+    properties:
+      for:
+        description: For is how long when must hold for a subject before it counts
+          (30m, 7d).
+        type: string
+      if:
+        type: string
+      kind:
+        description: 'Kind is set on responses: state.'
+        type: string
+      "on":
+        description: On and If are event rules, not in phase 1.
+        items:
+          type: string
+        type: array
+      source:
+        type: string
+      when:
+        description: When is CEL returning bool, over `subject` and `now`.
+        type: string
     type: object
   handler.selectableUserResponse:
     properties:
@@ -35973,6 +36139,96 @@ paths:
       summary: Get risk score timeseries
       tags:
       - Risks
+  /rules:
+    post:
+      consumes:
+      - application/json
+      description: Creates a rule and its actions. Expressions are compiled and type-checked
+        against the source and costed, and every action's agent, effector action,
+        fixed target and params (against the registered parameter schema and the operator's
+        locks) are checked; failures are a 422 with field errors. Saving needs type-level
+        read on the source's resource (403 otherwise). An enabled rule (the default)
+        is evaluated against every current subject in the background.
+      parameters:
+      - description: Rule
+        in: body
+        name: rule
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ruleRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Create a rule
+      tags:
+      - Rules
+  /rules/{id}:
+    get:
+      description: A rule with its actions and its recent evaluation errors.
+      parameters:
+      - description: Rule ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.GenericDataResponse-handler_ruleResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Get a rule
+      tags:
+      - Rules
   /subjects:
     get:
       description: 'Lists the entities evidence can name as its subject: defined components,
