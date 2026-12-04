@@ -275,7 +275,9 @@ func nonNilSlice[T any](s []T) []T {
 	return s
 }
 
-// Jobs enqueues the effector jobs registration needs. The worker service implements it.
+// Jobs enqueues effector jobs for the API: verification (registration, heartbeats) and
+// deliveries (an admin's redeliver). The worker service implements it.
 type Jobs interface {
 	EnqueueEffectorVerify(ctx context.Context, agentID uuid.UUID) error
+	EnqueueEffectDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
 }

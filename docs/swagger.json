@@ -5145,6 +5145,262 @@
                 ]
             }
         },
+        "/effects/{id}": {
+            "get": {
+                "description": "One effect, with its subjects and the effect document as it would be delivered now.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Get an effect",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-handler_effectResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/effects/{id}/deliveries": {
+            "get": {
+                "description": "Every webhook delivery attempt for an effect in the last 24 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Effect deliveries",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataListResponse-handler_effectDeliveryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/effects/{id}/history": {
+            "get": {
+                "description": "Every generation of an effect in the last 24 hours: transition, state, and the subjects that entered or left.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Effect history",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataListResponse-handler_effectHistoryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/effects/{id}/redeliver": {
+            "post": {
+                "description": "Applies an active or finished effect again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied. 409 for a pending or inactive effect.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "Redeliver an effect",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.GenericDataResponse-handler_effectResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/evidence": {
             "post": {
                 "description": "Creates a new Evidence record including activities, inventory items, components, and subjects.",
@@ -34199,6 +34455,82 @@
                 ]
             }
         },
+        "/rules/{id}/effects": {
+            "get": {
+                "description": "The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, with their subjects. Most recently changed first, paginated.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "List a rule's effects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Rule ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only effects in this state",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (from 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ListResponse-handler_effectResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/rules/{id}/enabled": {
             "put": {
                 "description": "Disabling clears every effect of the rule (transition disabled) and stops evaluating it. Enabling evaluates it again from scratch. Needs type-level read on the source's resource.",
@@ -39113,6 +39445,32 @@
                 "meta": {}
             }
         },
+        "handler.GenericDataListResponse-handler_effectDeliveryResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Items from the list response",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectDeliveryResponse"
+                    }
+                },
+                "meta": {}
+            }
+        },
+        "handler.GenericDataListResponse-handler_effectHistoryResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Items from the list response",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectHistoryResponse"
+                    }
+                },
+                "meta": {}
+            }
+        },
         "handler.GenericDataListResponse-handler_effectiveRole": {
             "type": "object",
             "properties": {
@@ -40339,6 +40697,19 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/handler.configuredSystemDestinationResponse"
+                        }
+                    ]
+                }
+            }
+        },
+        "handler.GenericDataResponse-handler_effectResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Wrapped response data",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.effectResponse"
                         }
                     ]
                 }
@@ -43119,6 +43490,175 @@
                     "type": "string"
                 },
                 "providerType": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.effectAppliedResponse": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectLink"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "refs": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.effectDeliveryResponse": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "attempt": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "status-code": {
+                    "type": "integer"
+                },
+                "webhook-id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.effectHistoryResponse": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "entered": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "left": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "repeat-count": {
+                    "type": "integer"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "transition": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.effectResponse": {
+            "type": "object",
+            "properties": {
+                "active-since": {
+                    "type": "string"
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "applied": {
+                    "description": "Applied is what the agent last reported.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.effectAppliedResponse"
+                        }
+                    ]
+                },
+                "created-at": {
+                    "type": "string"
+                },
+                "document": {
+                    "description": "Document is the effect document as it would be delivered now (GET one only).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EffectorWebhook"
+                        }
+                    ]
+                },
+                "effector-action": {
+                    "type": "string"
+                },
+                "generation": {
+                    "type": "integer"
+                },
+                "held": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last-repeat-at": {
+                    "type": "string"
+                },
+                "repeat-count": {
+                    "type": "integer"
+                },
+                "rule-action-id": {
+                    "type": "string"
+                },
+                "rule-id": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is pending (inside for/delay), active, finished or inactive.",
+                    "type": "string"
+                },
+                "subjects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectSubjectResponse"
+                    }
+                },
+                "target": {
+                    "type": "string"
+                },
+                "transition": {
+                    "type": "string"
+                },
+                "updated-at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.effectSubjectResponse": {
+            "type": "object",
+            "properties": {
+                "entered-at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "matched-since": {
                     "type": "string"
                 }
             }
@@ -55341,6 +55881,29 @@
                 }
             }
         },
+        "service.ListResponse-handler_effectResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectResponse"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "totalPages": {
+                    "type": "integer"
+                }
+            }
+        },
         "service.ListResponse-handler_riskResponse": {
             "type": "object",
             "properties": {
@@ -57457,6 +58020,31 @@
                 },
                 "value-pattern": {
                     "description": "RE2, anchored",
+                    "type": "string"
+                }
+            }
+        },
+        "types.EffectorWebhook": {
+            "type": "object",
+            "properties": {
+                "agent-id": {
+                    "description": "effector.verify",
+                    "type": "string"
+                },
+                "challenge": {
+                    "description": "effector.verify",
+                    "type": "string"
+                },
+                "effect": {
+                    "description": "effect.apply, effect.clear",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_compliance-framework_api_sdk_types.Effect"
+                        }
+                    ]
+                },
+                "type": {
+                    "description": "effector.verify, effect.apply, effect.clear",
                     "type": "string"
                 }
             }

@@ -288,6 +288,13 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	rulesGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
 	rulesHandler.Register(rulesGroup, ruleGuard)
 
+	// Effects of rules: rule:read to view, rule:update to redeliver.
+	effectsHandler := NewEffectsHandler(logger, db, config).WithJobs(services.EffectorJobs)
+	effectsHandler.RegisterRuleEffects(rulesGroup, ruleGuard)
+	effectsGroup := server.API().Group("/effects")
+	effectsGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	effectsHandler.Register(effectsGroup, ruleGuard)
+
 	// The effector actions agents registered, for the rule builder: rule:read.
 	effectorActionsGroup := server.API().Group("/effector-actions")
 	effectorActionsGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))

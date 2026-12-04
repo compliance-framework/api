@@ -464,6 +464,11 @@ func (s *riverEffectScheduler) EnqueueEffectorVerify(ctx context.Context, agentI
 	})
 }
 
+// EnqueueEffectDeliver is EnqueueDeliver, for the API's redeliver route (effector.Jobs).
+func (s *riverEffectScheduler) EnqueueEffectDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error {
+	return s.EnqueueDeliver(ctx, effectID, generation)
+}
+
 // EnqueueBackfill enqueues rules.backfill for a rule or one action.
 func (s *riverEffectScheduler) EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
 	return s.insert(ctx, rules.BackfillArgs{RuleID: ruleID, RuleActionID: actionID}, backfillInsertOpts())
