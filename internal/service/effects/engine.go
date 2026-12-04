@@ -18,7 +18,8 @@ import (
 // backfillPageSize is how many subjects a backfill loads at a time.
 const backfillPageSize = 500
 
-// Engine evaluates rules against subjects and drives their effects.
+// Engine evaluates rules against subjects and drives their effects. It implements
+// rules.Lifecycle for rule and rule action changes.
 type Engine struct {
 	db         *gorm.DB
 	env        *rules.Env
@@ -246,6 +247,78 @@ func (e *Engine) Tick(ctx context.Context, effectID uuid.UUID) error {
 	}
 	e.flush(ctx, out)
 	return nil
+}
+
+// Apply implements rules.Lifecycle: it applies a rule or rule action change to effects
+// inside the transaction that saved it, and returns the jobs to enqueue once it commits.
+func (e *Engine) Apply(_ context.Context, tx *gorm.DB, change rules.Change) (rules.AfterCommit, error) {
+	out := &Outcome{}
+	m := NewMachine(tx, e.now(), out)
+	rule := change.Rule
+	switch change.Kind {
+	case rules.RuleCreated, rules.RuleTriggerChanged, rules.RuleEnabled:
+		out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID})
+	case rules.RuleDisabled, rules.RuleDeleted:
+		transition := TransitionDisabled
+		if change.Kind == rules.RuleDeleted {
+			transition = TransitionRemoved
+		}
+		var ids []uuid.UUID
+		if err := tx.Model(&effectors.Effect{}).Where("rule_id = ?", rule.ID).Order("rule_action_id, id").Pluck("id", &ids).Error; err != nil {
+			return nil, err
+		}
+		if err := m.Clear(ids, transition); err != nil {
+			return nil, err
+		}
+		if err := tx.Where("rule_id = ?", rule.ID).Delete(&effectors.RuleSubjectMatch{}).Error; err != nil {
+			return nil, err
+		}
+		if err := tx.Where("rule_id = ?", rule.ID).Delete(&effectors.RuleSubjectWatch{}).Error; err != nil {
+			return nil, err
+		}
+	case rules.ActionCreated, rules.ActionChanged:
+		id := change.Action.ID
+		out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID, ActionID: &id})
+		if change.Kind == rules.ActionChanged && change.ParamsChanged {
+			if err := m.RedeliverAction(change.Action); err != nil {
+				return nil, err
+			}
+		}
+	case rules.ActionParamsChanged:
+		if err := m.RedeliverAction(change.Action); err != nil {
+			return nil, err
+		}
+	case rules.ActionRepointed:
+		// The old agent's effects are removed; the action starts from scratch on the new one.
+		var ids []uuid.UUID
+		if err := tx.Model(&effectors.Effect{}).
+			Where("rule_action_id = ? AND (agent_id <> ? OR effector_action <> ?)", change.Action.ID, change.Action.AgentID, change.Action.EffectorAction).
+			Order("id").Pluck("id", &ids).Error; err != nil {
+			return nil, err
+		}
+		if err := m.Clear(ids, TransitionRemoved); err != nil {
+			return nil, err
+		}
+		if rule.Enabled {
+			id := change.Action.ID
+			out.Backfills = append(out.Backfills, BackfillRequest{RuleID: rule.ID, ActionID: &id})
+		}
+	case rules.ActionDeleted:
+		var ids []uuid.UUID
+		if err := tx.Model(&effectors.Effect{}).Where("rule_action_id = ?", change.Action.ID).Order("id").Pluck("id", &ids).Error; err != nil {
+			return nil, err
+		}
+		if err := m.Clear(ids, TransitionRemoved); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("unknown rule change %q", change.Kind)
+	}
+	// The jobs are written with the change, so none is lost if enqueuing after commit fails.
+	if err := out.Persist(tx, m.now); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error { return out.Flush(ctx, e.db, e.scheduler) }, nil
 }
 
 // evaluator evaluates rules against subjects inside one transaction, caching compiled

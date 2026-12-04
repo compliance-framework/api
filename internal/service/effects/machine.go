@@ -1,6 +1,7 @@
 package effects
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -260,6 +261,47 @@ func (m *Machine) bump(e *effectors.Effect, transition string, entered, left []s
 	return nil
 }
 
+// Clear takes effects out of play: every subject is dropped, a delivered effect (active or
+// finished) gets transition (disabled or removed) and turns inactive, and a pending one
+// turns inactive silently.
+func (m *Machine) Clear(effectIDs []uuid.UUID, transition string) error {
+	if len(effectIDs) == 0 {
+		return nil
+	}
+	effects, err := m.lockEffects(effectIDs)
+	if err != nil {
+		return err
+	}
+	for i := range effects {
+		e := &effects[i]
+		var removed []effectors.EffectSubject
+		if err := m.tx.Clauses(clause.Returning{}).Where("effect_id = ?", e.ID).Delete(&removed).Error; err != nil {
+			return fmt.Errorf("drop effect subjects: %w", err)
+		}
+		var left []string
+		for _, r := range removed {
+			if r.EnteredAt != nil {
+				left = append(left, r.SubjectID.String())
+			}
+		}
+		delivered := e.State == effectors.EffectStateActive || e.State == effectors.EffectStateFinished
+		e.State = effectors.EffectStateInactive
+		e.ActiveSince, e.LastRepeatAt, e.RepeatCount = nil, nil, 0
+		if delivered {
+			if err := m.bump(e, transition, nil, left); err != nil {
+				return err
+			}
+		}
+		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+			"state": e.State, "generation": e.Generation, "transition": e.Transition,
+			"repeat_count": 0, "active_since": nil, "last_repeat_at": nil, "held": e.Held, "updated_at": m.now,
+		}).Error; err != nil {
+			return fmt.Errorf("save effect: %w", err)
+		}
+	}
+	return nil
+}
+
 func keys(m map[uuid.UUID]struct{}) []uuid.UUID {
 	out := make([]uuid.UUID, 0, len(m))
 	for k := range m {
@@ -279,4 +321,52 @@ func compareUUID(a, b uuid.UUID) int {
 		}
 	}
 	return 0
+}
+
+// ErrNotRedeliverable is returned by Redeliver for an effect that isn't active or finished.
+var ErrNotRedeliverable = errors.New("only an active or finished effect can be redelivered")
+
+// Redeliver applies an effect again (an admin's redeliver): a new generation with transition
+// redelivered and the same content, so the agent doesn't drop it as already applied. Only
+// active and finished effects can be redelivered.
+func (m *Machine) Redeliver(effectID uuid.UUID) (*effectors.Effect, error) {
+	e, err := m.LockEffect(effectID)
+	if err != nil {
+		return nil, err
+	}
+	if e == nil {
+		return nil, ErrEffectNotFound
+	}
+	if e.State != effectors.EffectStateActive && e.State != effectors.EffectStateFinished {
+		return nil, ErrNotRedeliverable
+	}
+	if err := m.bump(e, TransitionRedelivered, nil, nil); err != nil {
+		return nil, err
+	}
+	if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+		"generation": e.Generation, "transition": e.Transition, "held": e.Held, "updated_at": m.now,
+	}).Error; err != nil {
+		return nil, fmt.Errorf("save effect: %w", err)
+	}
+	return e, nil
+}
+
+// RedeliverAction redelivers every active or finished effect of a rule action on its current
+// agent and effector action (its params changed): plugins re-render what they posted. Pending
+// and inactive effects aren't delivered as applied, so their next delivery simply carries the
+// new params.
+func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
+	var ids []uuid.UUID
+	if err := m.tx.Model(&effectors.Effect{}).
+		Where("rule_action_id = ? AND agent_id = ? AND effector_action = ? AND state IN ?", action.ID, action.AgentID, action.EffectorAction,
+			[]string{effectors.EffectStateActive, effectors.EffectStateFinished}).
+		Order("id").Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("list the action's effects: %w", err)
+	}
+	for _, id := range ids {
+		if _, err := m.Redeliver(id); err != nil && !errors.Is(err, ErrNotRedeliverable) && !errors.Is(err, ErrEffectNotFound) {
+			return err
+		}
+	}
+	return nil
 }

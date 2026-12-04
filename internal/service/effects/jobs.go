@@ -44,6 +44,7 @@ func (DeliverArgs) Kind() string { return JobKindDeliver }
 type Scheduler interface {
 	EnqueueTick(ctx context.Context, effectID uuid.UUID, at time.Time) error
 	EnqueueDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
+	EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error
 }
 
 // Outcome collects the jobs a transaction decided on. Persist writes them to the outbox in
@@ -51,9 +52,16 @@ type Scheduler interface {
 type Outcome struct {
 	Ticks      []TickArgs
 	Deliveries []DeliverArgs
+	Backfills  []BackfillRequest
 
 	// persisted are the outbox rows Persist wrote.
 	persisted []int64
+}
+
+// BackfillRequest asks for a rule (or one action) to be evaluated against every subject.
+type BackfillRequest struct {
+	RuleID   uuid.UUID
+	ActionID *uuid.UUID
 }
 
 // Outbox payloads of the engine's job rows.
@@ -65,6 +73,10 @@ type (
 	// DeliverPayload is the payload of an effect.deliver row.
 	DeliverPayload struct {
 		Generation int64 `json:"generation"`
+	}
+	// BackfillPayload is the payload of a rule.backfill row.
+	BackfillPayload struct {
+		RuleActionID *uuid.UUID `json:"rule_action_id,omitempty"`
 	}
 )
 
@@ -110,7 +122,7 @@ func (o *Outcome) earliestTicks() []TickArgs {
 
 // Empty reports whether there is nothing to enqueue.
 func (o *Outcome) Empty() bool {
-	return o == nil || len(o.Ticks)+len(o.Deliveries) == 0
+	return o == nil || len(o.Ticks)+len(o.Deliveries)+len(o.Backfills) == 0
 }
 
 // Persist writes every job to the outbox inside tx (the transaction that decided them), so
@@ -139,6 +151,11 @@ func (o *Outcome) Persist(tx *gorm.DB, now time.Time) error {
 			return err
 		}
 	}
+	for _, b := range o.Backfills {
+		if err := write(effectors.DomainEventRuleBackfill, b.RuleID, BackfillPayload{RuleActionID: b.ActionID}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -157,6 +174,11 @@ func (o *Outcome) Flush(ctx context.Context, db *gorm.DB, s Scheduler) error {
 	}
 	for _, d := range o.Deliveries {
 		if err := s.EnqueueDeliver(ctx, d.EffectID, d.Generation); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, b := range o.Backfills {
+		if err := s.EnqueueBackfill(ctx, b.RuleID, b.ActionID); err != nil {
 			errs = append(errs, err)
 		}
 	}
