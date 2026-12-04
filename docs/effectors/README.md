@@ -32,6 +32,8 @@ Read them in this order. Each one ends with its own open questions.
 | [Effector interface](effector-interface.md) | Effectors as agents: the `effector` block, effector plugins and actions, remote config, validation, the plugin gRPC contract | operating an effector or writing a plugin |
 | [Action parameters](action-parameters.md) | How a rule shapes what its action does (wording, layout, per-transition behaviour) within a plugin-declared schema and operator locks; choosing targets instead of typing them | designing the rule builder or a plugin's parameters |
 | [Plugin runtime](plugin-runtime.md) | How the agent runs effector plugins: processes, listener, gRPC messages, status flow, timeouts, ordering, retries | implementing the agent side or a plugin |
+| [LLDs: API](lld/api.md), [agent](lld/agent.md), [effector-slack-notify](lld/effector-slack-notify.md), [UI](lld/ui.md) | Phase 1 low-level designs: code layout, models, routes, PRs | implementing phase 1 |
+| [Implementation order](lld/implementation-order.md) | Phase 1 order across repositories, the end-to-end scenario, what needs a person | planning phase 1 |
 | [Example plugins](plugins.md) | Illustrative plugins and how a plugin maps onto the contract. Plugins themselves are out of scope | writing a plugin |
 | [Security](security.md) | Trust boundaries, identity, signing, credentials, who may create which rules | reviewing the design |
 | [Operations](operations.md) | Failure modes, observability, HA, phasing, how this relates to notifications | planning the rollout |
