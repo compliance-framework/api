@@ -383,7 +383,8 @@ func (h *EffectsHandler) Redeliver(ctx *echo.Context) error {
 		if effect, err = effects.NewMachine(tx, now, out).Redeliver(id); err != nil {
 			return err
 		}
-		// The delivery is written with the new generation, so it can't be lost.
+		// The delivery is written in the same transaction as the redeliver (a new generation,
+		// or the undelivered one re-sent unchanged), so it can't be lost.
 		return out.Persist(tx, now)
 	})
 	switch {
