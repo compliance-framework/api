@@ -8,6 +8,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -45,7 +46,14 @@ type Scheduler interface {
 	EnqueueTick(ctx context.Context, effectID uuid.UUID, at time.Time) error
 	EnqueueDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
 	EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error
+	// EnqueueExpiry schedules rules.evaluate-expiry for one subject at `at`; one per subject.
+	// It returns ErrEnqueueLater when the subject's job is running and may have read the
+	// subject before this change: the outbox row stays for the dispatcher.
+	EnqueueExpiry(ctx context.Context, source string, subjectID uuid.UUID, at time.Time) error
 }
+
+// ErrEnqueueLater: the job can't be enqueued now; its outbox row stays for the dispatcher.
+var ErrEnqueueLater = errors.New("enqueue later")
 
 // Outcome collects the jobs a transaction decided on. Persist writes them to the outbox in
 // that transaction; Flush enqueues them once it commits.
@@ -53,6 +61,7 @@ type Outcome struct {
 	Ticks      []TickArgs
 	Deliveries []DeliverArgs
 	Backfills  []BackfillRequest
+	Expiries   []rules.EvaluateExpiryArgs
 
 	// persisted are the outbox rows Persist wrote.
 	persisted []int64
@@ -78,6 +87,11 @@ type (
 	BackfillPayload struct {
 		RuleActionID *uuid.UUID `json:"rule_action_id,omitempty"`
 	}
+	// ExpiryPayload is the payload of a subject.expiry row.
+	ExpiryPayload struct {
+		Source string    `json:"source"`
+		At     time.Time `json:"at"`
+	}
 )
 
 // tickAt rounds a tick time up to the next whole second: ticks are unique by (effect, at),
@@ -93,6 +107,11 @@ func tickAt(at time.Time) time.Time {
 
 func (o *Outcome) tick(effectID uuid.UUID, at time.Time) {
 	o.Ticks = append(o.Ticks, TickArgs{EffectID: effectID, At: tickAt(at)})
+}
+
+// expireAt schedules an evaluation of a subject when its latest evidence expires at `at`.
+func (o *Outcome) expireAt(source string, subjectID uuid.UUID, at time.Time) {
+	o.Expiries = append(o.Expiries, rules.EvaluateExpiryArgs{Source: source, SubjectID: subjectID, At: at.UTC()})
 }
 
 func (o *Outcome) deliver(effectID uuid.UUID, generation int64) {
@@ -122,7 +141,7 @@ func (o *Outcome) earliestTicks() []TickArgs {
 
 // Empty reports whether there is nothing to enqueue.
 func (o *Outcome) Empty() bool {
-	return o == nil || len(o.Ticks)+len(o.Deliveries)+len(o.Backfills) == 0
+	return o == nil || len(o.Ticks)+len(o.Deliveries)+len(o.Backfills)+len(o.Expiries) == 0
 }
 
 // Persist writes every job to the outbox inside tx (the transaction that decided them), so
@@ -156,36 +175,57 @@ func (o *Outcome) Persist(tx *gorm.DB, now time.Time) error {
 			return err
 		}
 	}
+	for _, x := range o.Expiries {
+		if err := write(effectors.DomainEventSubjectExpiry, x.SubjectID, ExpiryPayload{Source: x.Source, At: x.At}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 // Flush enqueues everything collected, after the transaction that persisted it committed,
-// and marks the outbox rows processed when every job was enqueued. On failure the rows stay
-// for the dispatcher, so the error is only worth logging.
+// and marks the outbox rows of the jobs it enqueued processed. The others stay for the
+// dispatcher, so an error is only worth logging.
 func (o *Outcome) Flush(ctx context.Context, db *gorm.DB, s Scheduler) error {
 	if o.Empty() || s == nil {
 		return nil
 	}
-	var errs []error
+	// Enqueued in Persist's order, so the i-th job is the i-th persisted row.
+	var enqueues []func() error
 	for _, t := range o.earliestTicks() {
-		if err := s.EnqueueTick(ctx, t.EffectID, t.At); err != nil {
-			errs = append(errs, err)
-		}
+		enqueues = append(enqueues, func() error { return s.EnqueueTick(ctx, t.EffectID, t.At) })
 	}
 	for _, d := range o.Deliveries {
-		if err := s.EnqueueDeliver(ctx, d.EffectID, d.Generation); err != nil {
+		enqueues = append(enqueues, func() error { return s.EnqueueDeliver(ctx, d.EffectID, d.Generation) })
+	}
+	for _, b := range o.Backfills {
+		enqueues = append(enqueues, func() error { return s.EnqueueBackfill(ctx, b.RuleID, b.ActionID) })
+	}
+	for _, x := range o.Expiries {
+		enqueues = append(enqueues, func() error { return s.EnqueueExpiry(ctx, x.Source, x.SubjectID, x.At) })
+	}
+	var errs []error
+	var done []int64
+	for i, enqueue := range enqueues {
+		err := enqueue()
+		switch {
+		case err == nil:
+			if i < len(o.persisted) {
+				done = append(done, o.persisted[i])
+			}
+		case !errors.Is(err, ErrEnqueueLater):
 			errs = append(errs, err)
 		}
 	}
-	for _, b := range o.Backfills {
-		if err := s.EnqueueBackfill(ctx, b.RuleID, b.ActionID); err != nil {
-			errs = append(errs, err)
+	if db != nil {
+		if err := outbox.MarkProcessed(ctx, db, done, time.Now()); err != nil {
+			errs = append(errs, fmt.Errorf("mark effect jobs enqueued: %w", err))
 		}
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("enqueue effect jobs (the dispatcher will): %w", errors.Join(errs...))
 	}
-	return o.Enqueued(ctx, db)
+	return nil
 }
 
 // Enqueued marks the outbox rows Persist wrote processed, once every job was enqueued

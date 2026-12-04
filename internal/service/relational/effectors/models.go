@@ -35,6 +35,9 @@ const (
 	// DomainEventRuleBackfill: rules.backfill for a rule (subject_id), payload
 	// {"rule_action_id"}.
 	DomainEventRuleBackfill = "rule.backfill"
+	// DomainEventSubjectExpiry: rules.evaluate-expiry for a subject (subject_id), payload
+	// {"source", "at"}: its latest evidence expires at "at".
+	DomainEventSubjectExpiry = "subject.expiry"
 )
 
 // Effect states. pending is internal to the API and never delivered.

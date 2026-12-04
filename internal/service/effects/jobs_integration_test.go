@@ -12,6 +12,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
@@ -24,6 +25,9 @@ type fakeScheduler struct {
 	ticks      []effects.TickArgs
 	deliveries []effects.DeliverArgs
 	backfills  []effects.BackfillRequest
+	expiries   []rules.EvaluateExpiryArgs
+	// later answers EnqueueExpiry with ErrEnqueueLater (the subject's job is running).
+	later bool
 }
 
 func (f *fakeScheduler) EnqueueTick(_ context.Context, id uuid.UUID, at time.Time) error {
@@ -47,6 +51,16 @@ func (f *fakeScheduler) EnqueueBackfill(_ context.Context, ruleID uuid.UUID, act
 	return nil
 }
 
+func (f *fakeScheduler) EnqueueExpiry(_ context.Context, source string, subjectID uuid.UUID, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.later {
+		return effects.ErrEnqueueLater
+	}
+	f.expiries = append(f.expiries, rules.EvaluateExpiryArgs{Source: source, SubjectID: subjectID, At: at})
+	return nil
+}
+
 // failingScheduler fails every enqueue.
 type failingScheduler struct{}
 
@@ -59,6 +73,10 @@ func (failingScheduler) EnqueueDeliver(context.Context, uuid.UUID, int64) error 
 }
 
 func (failingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID) error {
+	return errors.New("queue down")
+}
+
+func (failingScheduler) EnqueueExpiry(context.Context, string, uuid.UUID, time.Time) error {
 	return errors.New("queue down")
 }
 
@@ -91,17 +109,18 @@ func (s *JobsSuite) jobs(processed bool) []effectors.DomainEvent {
 	return rows
 }
 
-// outcome is two ticks of one effect (the earliest wins), a delivery and a backfill of one
-// action.
+// outcome is two ticks of one effect (the earliest wins), a delivery, a backfill of one
+// action and a subject's expiry.
 func (s *JobsSuite) outcome(effect uuid.UUID, at time.Time) *effects.Outcome {
 	return &effects.Outcome{
 		Ticks:      []effects.TickArgs{{EffectID: effect, At: at.Add(time.Hour)}, {EffectID: effect, At: at}},
 		Deliveries: []effects.DeliverArgs{{EffectID: effect, Generation: 4}},
 		Backfills:  []effects.BackfillRequest{{RuleID: backfillRule, ActionID: &backfillAction}},
+		Expiries:   []rules.EvaluateExpiryArgs{{Source: effectors.SourceEvidence, SubjectID: expiringStream, At: at}},
 	}
 }
 
-var backfillRule, backfillAction = uuid.New(), uuid.New()
+var backfillRule, backfillAction, expiringStream = uuid.New(), uuid.New(), uuid.New()
 
 func (s *JobsSuite) persist(out *effects.Outcome) {
 	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error { return out.Persist(tx, time.Now()) }))
@@ -115,7 +134,7 @@ func (s *JobsSuite) TestPersistThenFlush() {
 	s.persist(out)
 
 	rows := s.jobs(false)
-	s.Require().Len(rows, 3, "one tick (the earliest), one delivery and one backfill")
+	s.Require().Len(rows, 4, "one tick (the earliest), one delivery, one backfill and one expiry")
 	s.Equal(effectors.DomainEventEffectTick, rows[0].Kind)
 	s.Equal(effect, rows[0].SubjectID)
 	var tp effects.TickPayload
@@ -130,14 +149,21 @@ func (s *JobsSuite) TestPersistThenFlush() {
 	var bp effects.BackfillPayload
 	s.Require().NoError(json.Unmarshal(rows[2].Payload, &bp))
 	s.Equal(backfillAction, *bp.RuleActionID)
+	s.Equal(effectors.DomainEventSubjectExpiry, rows[3].Kind)
+	s.Equal(expiringStream, rows[3].SubjectID)
+	var ep effects.ExpiryPayload
+	s.Require().NoError(json.Unmarshal(rows[3].Payload, &ep))
+	s.Equal(effectors.SourceEvidence, ep.Source)
+	s.True(ep.At.Equal(at))
 
 	sched := &fakeScheduler{}
 	s.Require().NoError(out.Flush(ctx, s.DB, sched))
 	s.Equal([]effects.TickArgs{{EffectID: effect, At: at}}, sched.ticks)
 	s.Equal([]effects.DeliverArgs{{EffectID: effect, Generation: 4}}, sched.deliveries)
 	s.Equal([]effects.BackfillRequest{{RuleID: backfillRule, ActionID: &backfillAction}}, sched.backfills)
+	s.Equal([]rules.EvaluateExpiryArgs{{Source: effectors.SourceEvidence, SubjectID: expiringStream, At: at}}, sched.expiries)
 	s.Empty(s.jobs(false), "enqueued: the rows are processed")
-	s.Len(s.jobs(true), 3)
+	s.Len(s.jobs(true), 4)
 }
 
 func (s *JobsSuite) TestFailedFlushLeavesTheRowsForTheDispatcher() {
@@ -146,11 +172,23 @@ func (s *JobsSuite) TestFailedFlushLeavesTheRowsForTheDispatcher() {
 	err := out.Flush(context.Background(), s.DB, failingScheduler{})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "queue down")
-	s.Len(s.jobs(false), 3)
+	s.Len(s.jobs(false), 4)
 
 	// No scheduler: nothing is enqueued and the rows stay too.
 	s.Require().NoError(out.Flush(context.Background(), s.DB, nil))
-	s.Len(s.jobs(false), 3)
+	s.Len(s.jobs(false), 4)
+}
+
+// An expiry whose subject's job is running is left for the dispatcher alone: the other rows
+// are marked processed and Flush doesn't fail.
+func (s *JobsSuite) TestFlushLeavesAnExpiryToEnqueueLater() {
+	out := s.outcome(uuid.New(), time.Now())
+	s.persist(out)
+	s.Require().NoError(out.Flush(context.Background(), s.DB, &fakeScheduler{later: true}))
+	rows := s.jobs(false)
+	s.Require().Len(rows, 1)
+	s.Equal(effectors.DomainEventSubjectExpiry, rows[0].Kind)
+	s.Len(s.jobs(true), 3)
 }
 
 func (s *JobsSuite) TestRolledBackPersistWritesNothing() {

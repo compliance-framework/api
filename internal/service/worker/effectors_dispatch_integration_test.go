@@ -43,6 +43,7 @@ func (s *DomainEventsDispatchSuite) SetupTest() {
 func (s *DomainEventsDispatchSuite) newWorker() *DomainEventsDispatchWorker {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &RulesEvaluateSubjectWorker{})
+	river.AddWorker(workers, &RulesEvaluateExpiryWorker{})
 	river.AddWorker(workers, &RulesBackfillWorker{})
 	river.AddWorker(workers, &EffectsTickWorker{})
 	river.AddWorker(workers, &EffectsDeliverWorker{})
@@ -163,6 +164,71 @@ func (s *DomainEventsDispatchSuite) TestDispatchEnqueuesEngineJobs() {
 	s.Equal(ruleID, backfill.RuleID)
 	s.Equal(actionID, *backfill.RuleActionID)
 	s.Zero(s.unprocessed())
+}
+
+func (s *DomainEventsDispatchSuite) writeExpiry(subject uuid.UUID, at time.Time) {
+	_, err := outbox.WriteJob(s.DB, effectors.DomainEventSubjectExpiry, subject, effects.ExpiryPayload{Source: effectors.SourceEvidence, At: at}, time.Now())
+	s.Require().NoError(err)
+}
+
+func (s *DomainEventsDispatchSuite) expiryJobs() (args []rules.EvaluateExpiryArgs, scheduled []time.Time) {
+	for _, j := range s.jobs() {
+		if j.Kind != rules.JobKindEvaluateExpiry {
+			continue
+		}
+		var a rules.EvaluateExpiryArgs
+		s.Require().NoError(json.Unmarshal(j.Args, &a))
+		args = append(args, a)
+		scheduled = append(scheduled, j.ScheduledAt)
+	}
+	return args, scheduled
+}
+
+// Expiry rows become one rules.evaluate-expiry job per subject, scheduled at the earliest
+// expiry asked for: a job scheduled later is brought forward (it then waits for the expiry
+// itself), and a running one keeps the row until it's done.
+func (s *DomainEventsDispatchSuite) TestDispatchSchedulesOneExpiryJobPerSubject() {
+	w := s.newWorker()
+	a := uuid.New()
+	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	s.writeExpiry(a, at.Add(time.Hour))
+	s.writeExpiry(a, at)
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+	args, scheduled := s.expiryJobs()
+	s.Require().Len(args, 1, "one job for the subject, at the batch's earliest expiry")
+	s.Equal(rules.EvaluateExpiryArgs{Source: effectors.SourceEvidence, SubjectID: a, At: at}, args[0])
+	s.Equal(RulesQueue, s.jobs()[0].Queue)
+	s.True(scheduled[0].Equal(at))
+	s.Zero(s.unprocessed())
+
+	// A later expiry is folded into the scheduled job.
+	s.writeExpiry(a, at.Add(2*time.Hour))
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+	args, scheduled = s.expiryJobs()
+	s.Require().Len(args, 1)
+	s.True(scheduled[0].Equal(at))
+
+	// An earlier one brings it forward: made available now.
+	s.writeExpiry(a, at.Add(-30*time.Minute))
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+	args, scheduled = s.expiryJobs()
+	s.Require().Len(args, 1)
+	s.True(scheduled[0].Before(at.Add(-30*time.Minute)), "available now, scheduled at %s", scheduled[0])
+	var state string
+	s.Require().NoError(s.DB.Raw(`SELECT state FROM river_job WHERE kind = ?`, rules.JobKindEvaluateExpiry).Scan(&state).Error)
+	s.Equal("available", state)
+	s.Zero(s.unprocessed())
+
+	// Running: the row waits for the next dispatch.
+	s.Require().NoError(s.DB.Exec(`UPDATE river_job SET state = 'running', attempt = 1, attempted_at = now() WHERE kind = ?`, rules.JobKindEvaluateExpiry).Error)
+	s.writeExpiry(a, at)
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+	s.Equal(int64(1), s.unprocessed())
+	s.Require().NoError(s.DB.Exec(`UPDATE river_job SET state = 'completed', finalized_at = now() WHERE kind = ?`, rules.JobKindEvaluateExpiry).Error)
+	s.Require().NoError(w.Work(context.Background(), &river.Job[DomainEventsDispatchArgs]{}))
+	s.Zero(s.unprocessed())
+	args, _ = s.expiryJobs()
+	s.Len(args, 2, "a new job once the last one completed")
 }
 
 // A change to a subject whose evaluation is running stays in the outbox until it can be

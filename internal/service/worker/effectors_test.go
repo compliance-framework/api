@@ -10,6 +10,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -73,6 +74,38 @@ func TestEngineJobParams(t *testing.T) {
 	p, err := engineJobParams(outbox.Job{Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
 	require.NoError(t, err, "a backfill of the whole rule has no payload")
 	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+
+	_, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventSubjectExpiry, SubjectID: effectID, Payload: []byte(`nope`)})
+	assert.Error(t, err)
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	p, err = engineJobParams(outbox.Job{Kind: effectors.DomainEventSubjectExpiry, SubjectID: effectID, Payload: []byte(`{"source":"evidence","at":"2026-12-01T10:00:00Z"}`)})
+	require.NoError(t, err)
+	assert.Equal(t, rules.EvaluateExpiryArgs{Source: effectors.SourceEvidence, SubjectID: effectID, At: at}, p.Args)
+	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	assert.True(t, p.InsertOpts.ScheduledAt.Equal(at), "scheduled for the expiry")
+}
+
+func TestExpiryDuplicate(t *testing.T) {
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	dup := func(state rivertype.JobState, scheduled time.Time) *rivertype.JobInsertResult {
+		return &rivertype.JobInsertResult{UniqueSkippedAsDuplicate: true, Job: &rivertype.JobRow{State: state, ScheduledAt: scheduled}}
+	}
+	for name, tc := range map[string]struct {
+		res          *rivertype.JobInsertResult
+		retry, later bool
+	}{
+		"inserted":                   {res: &rivertype.JobInsertResult{Job: &rivertype.JobRow{State: rivertype.JobStateScheduled}}},
+		"no result":                  {},
+		"scheduled later":            {res: dup(rivertype.JobStateScheduled, at.Add(time.Hour)), retry: true},
+		"scheduled earlier":          {res: dup(rivertype.JobStateScheduled, at.Add(-time.Hour))},
+		"scheduled at the same time": {res: dup(rivertype.JobStateScheduled, at)},
+		"available":                  {res: dup(rivertype.JobStateAvailable, at.Add(time.Hour))},
+		"running":                    {res: dup(rivertype.JobStateRunning, at.Add(-time.Hour)), later: true},
+	} {
+		retry, later := expiryDuplicate(tc.res, at)
+		assert.Equal(t, tc.retry, retry, name)
+		assert.Equal(t, tc.later, later, name)
+	}
 }
 
 // The API gets nil effector jobs, not a nil scheduler in an interface, when the rule engine

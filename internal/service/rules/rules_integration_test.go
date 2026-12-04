@@ -58,12 +58,13 @@ func (s *RulesSuite) TestBuildsFromLatestEvidence() {
 	}
 	s.Require().NoError(s.DB.Create(&latest).Error)
 
-	doc, err := rules.EvidenceSubjectFor(context.Background(), s.DB, stream)
+	doc, err := rules.EvidenceSubjectFor(context.Background(), s.DB, stream, base)
 	s.Require().NoError(err)
 	s.Require().NotNil(doc)
 	s.Equal(stream.String(), doc.ID)
 	s.Equal("Branch protection", doc.Title)
 	s.Equal("not-satisfied", doc.Status)
+	s.Equal("not-satisfied", doc.ReportedStatus)
 	s.Equal(map[string]string{"team": "payments", "owner": "U1"}, doc.Labels)
 	s.True(doc.End.Equal(base))
 	s.True(doc.Expires.Equal(expires))
@@ -85,7 +86,7 @@ func (s *RulesSuite) TestBuildsFromLatestEvidence() {
 }
 
 func (s *RulesSuite) TestMissingStreamAndPaging() {
-	doc, err := rules.EvidenceSubjectFor(context.Background(), s.DB, uuid.New())
+	doc, err := rules.EvidenceSubjectFor(context.Background(), s.DB, uuid.New(), time.Now())
 	s.Require().NoError(err)
 	s.Nil(doc)
 
@@ -103,7 +104,7 @@ func (s *RulesSuite) TestMissingStreamAndPaging() {
 	s.Len(rest, 1)
 	s.ElementsMatch(streams, append(page, rest...))
 
-	docs, err := rules.EvidenceSubjects(context.Background(), s.DB, streams)
+	docs, err := rules.EvidenceSubjects(context.Background(), s.DB, streams, time.Now())
 	s.Require().NoError(err)
 	s.Len(docs, 3)
 }
@@ -238,7 +239,7 @@ func (s *RulesSuite) TestSystemComponentsCarryTheirDefinedComponentLabels() {
 		Components: []relational.SystemComponent{withDefinition, plain},
 	}).Error)
 
-	doc, err := rules.EvidenceSubjectFor(context.Background(), s.DB, stream)
+	doc, err := rules.EvidenceSubjectFor(context.Background(), s.DB, stream, time.Now())
 	s.Require().NoError(err)
 	s.Require().Len(doc.Components, 2)
 	byTitle := map[string]rules.EvidenceComponent{}

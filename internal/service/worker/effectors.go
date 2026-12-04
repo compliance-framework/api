@@ -53,10 +53,37 @@ const evaluateSubjectMaxAttempts = 20
 // evaluation runs stays in the outbox until it can be enqueued (see dispatch).
 func evaluateSubjectInsertOpts() *river.InsertOpts {
 	return &river.InsertOpts{Queue: RulesQueue, MaxAttempts: evaluateSubjectMaxAttempts,
-		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
-			rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
-			rivertype.JobStateRetryable, rivertype.JobStateScheduled,
-		}}}
+		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: activeJobStates}}
+}
+
+// activeJobStates are the states a unique job is deduplicated in while it waits or runs.
+var activeJobStates = []rivertype.JobState{
+	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+	rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+}
+
+// expiryInsertOpts schedule rules.evaluate-expiry at `at`: one per subject while it waits or
+// runs, so a stream evaluated on every collection has one job, not one per expiry.
+func expiryInsertOpts(at time.Time) *river.InsertOpts {
+	return &river.InsertOpts{Queue: RulesQueue, MaxAttempts: evaluateSubjectMaxAttempts, ScheduledAt: at,
+		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: activeJobStates}}
+}
+
+// expiryDuplicate decides what an expiry insert does when the subject's job already exists.
+// One scheduled after at is made available now (retry): it runs, finds the expiry ahead and
+// waits for it. A running one may have read the subject before this change, so the insert is
+// tried again later (later). Any other runs by at and waits for the latest expiry itself.
+func expiryDuplicate(r *rivertype.JobInsertResult, at time.Time) (retry, later bool) {
+	if r == nil || !r.UniqueSkippedAsDuplicate || r.Job == nil {
+		return false, false
+	}
+	switch r.Job.State {
+	case rivertype.JobStateRunning:
+		return false, true
+	case rivertype.JobStateScheduled:
+		return r.Job.ScheduledAt.After(at), false
+	}
+	return false, false
 }
 
 // tickInsertOpts schedules effects.tick at `at`; one per (effect, time).
@@ -103,13 +130,20 @@ func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
 			}
 		}
 		return river.InsertManyParams{Args: rules.BackfillArgs{RuleID: j.SubjectID, RuleActionID: p.RuleActionID}, InsertOpts: backfillInsertOpts()}, nil
+	case effectors.DomainEventSubjectExpiry:
+		var p effects.ExpiryPayload
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return river.InsertManyParams{}, fmt.Errorf("expiry payload: %w", err)
+		}
+		return river.InsertManyParams{Args: rules.EvaluateExpiryArgs{Source: p.Source, SubjectID: j.SubjectID, At: p.At}, InsertOpts: expiryInsertOpts(p.At)}, nil
 	}
 	return river.InsertManyParams{}, fmt.Errorf("unknown engine job %q", j.Kind)
 }
 
-// txInserter inserts jobs inside a pgx transaction (river.Client.InsertManyTx).
+// txInserter inserts and retries jobs inside a pgx transaction (river.Client).
 type txInserter interface {
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
+	JobRetryTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 }
 
 // DomainEventsDispatchWorker turns outbox rows into rules.evaluate-subject jobs.
@@ -166,6 +200,8 @@ func (w *DomainEventsDispatchWorker) Work(ctx context.Context, _ *river.Job[Doma
 // engine job row with a bad payload is logged and dropped.
 func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outbox.Batch, logger *zap.SugaredLogger) ([]int64, error) {
 	params := make([]river.InsertManyParams, 0, len(batch.Subjects)+len(batch.Jobs))
+	jobAt := map[int]outbox.Job{}                  // param index -> its engine job row
+	expiryAt := map[rules.EvaluateExpiryArgs]int{} // (source, subject) -> param index of its earliest expiry
 	for _, s := range batch.Subjects {
 		params = append(params, river.InsertManyParams{
 			Args:       rules.EvaluateSubjectArgs{Source: s.Source, SubjectID: s.SubjectID},
@@ -180,6 +216,18 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 			}
 			continue
 		}
+		if x, ok := p.Args.(rules.EvaluateExpiryArgs); ok {
+			// One job per subject: the batch's earliest expiry stands for the others.
+			key := rules.EvaluateExpiryArgs{Source: x.Source, SubjectID: x.SubjectID}
+			if i, seen := expiryAt[key]; seen {
+				if x.At.Before(params[i].Args.(rules.EvaluateExpiryArgs).At) {
+					params[i], jobAt[i] = p, j
+				}
+				continue
+			}
+			expiryAt[key] = len(params)
+		}
+		jobAt[len(params)] = j
 		params = append(params, p)
 	}
 	if len(params) == 0 {
@@ -197,6 +245,21 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 		r := results[i]
 		if r.UniqueSkippedAsDuplicate && r.Job != nil && r.Job.State == rivertype.JobStateRunning {
 			keep = append(keep, s.LastEventID)
+		}
+	}
+	for i, j := range jobAt {
+		args, ok := params[i].Args.(rules.EvaluateExpiryArgs)
+		if !ok || i >= len(results) {
+			continue
+		}
+		retry, later := expiryDuplicate(results[i], args.At)
+		if later {
+			keep = append(keep, j.EventID)
+		}
+		if retry {
+			if _, err := client.JobRetryTx(ctx, tx, results[i].Job.ID); err != nil {
+				return nil, fmt.Errorf("bring an expiry evaluation forward: %w", err)
+			}
 		}
 	}
 	return keep, nil
@@ -324,6 +387,25 @@ type RulesEvaluateSubjectWorker struct {
 // Work implements river.Worker.
 func (w *RulesEvaluateSubjectWorker) Work(ctx context.Context, job *river.Job[rules.EvaluateSubjectArgs]) error {
 	return w.engine.EvaluateSubject(ctx, job.Args.Source, job.Args.SubjectID)
+}
+
+// RulesEvaluateExpiryWorker evaluates a subject when its latest evidence expires, or waits
+// (snoozes) for a later expiry.
+type RulesEvaluateExpiryWorker struct {
+	river.WorkerDefaults[rules.EvaluateExpiryArgs]
+	engine *effects.Engine
+}
+
+// Work implements river.Worker.
+func (w *RulesEvaluateExpiryWorker) Work(ctx context.Context, job *river.Job[rules.EvaluateExpiryArgs]) error {
+	wait, err := w.engine.EvaluateExpiry(ctx, job.Args.Source, job.Args.SubjectID)
+	if err != nil {
+		return err
+	}
+	if wait > 0 {
+		return river.JobSnooze(wait)
+	}
+	return nil
 }
 
 // RulesBackfillWorker evaluates a rule, or one of its actions, against every subject.
@@ -472,6 +554,26 @@ func (s *riverEffectScheduler) EnqueueEffectDeliver(ctx context.Context, effectI
 // EnqueueBackfill enqueues rules.backfill for a rule or one action.
 func (s *riverEffectScheduler) EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID) error {
 	return s.insert(ctx, rules.BackfillArgs{RuleID: ruleID, RuleActionID: actionID}, backfillInsertOpts())
+}
+
+// EnqueueExpiry schedules rules.evaluate-expiry for one subject at `at`, bringing the
+// subject's job forward when it's scheduled later.
+func (s *riverEffectScheduler) EnqueueExpiry(ctx context.Context, source string, subjectID uuid.UUID, at time.Time) error {
+	if s.client == nil {
+		return fmt.Errorf("river client not initialized")
+	}
+	res, err := s.client.Insert(ctx, rules.EvaluateExpiryArgs{Source: source, SubjectID: subjectID, At: at}, expiryInsertOpts(at))
+	if err != nil {
+		return err
+	}
+	retry, later := expiryDuplicate(res, at)
+	if later {
+		return effects.ErrEnqueueLater
+	}
+	if retry {
+		_, err = s.client.JobRetry(ctx, res.Job.ID)
+	}
+	return err
 }
 
 // The scheduler enqueues the engine's jobs and registration's verifications.

@@ -166,7 +166,7 @@ func (s *EffectorsPipelineSuite) TestEvidenceToDelivery() {
 	// Verification makes the agent's effector ready (registration enqueues it in production).
 	s.Require().NoError(rt.scheduler.EnqueueEffectorVerify(ctx, *agent.ID))
 
-	evidence := evidencesvc.NewEvidenceService(s.DB, logger, &config.Config{}, nil, evidencesvc.WithDomainEvents())
+	evidence := evidencesvc.NewEvidenceService(s.DB, logger, &config.Config{EvidenceDefaultExpiryMonths: 1}, nil, evidencesvc.WithDomainEvents())
 	stream := uuid.New()
 	ingest := func(status string) {
 		ts := time.Now().UTC()
