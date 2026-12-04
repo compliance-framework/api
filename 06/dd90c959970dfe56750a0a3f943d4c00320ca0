@@ -1,0 +1,2 @@
+lisa-design:
+- D3: 400/413/422/431 answers are recorded with recordUndelivered (the give-up's record) but, unlike the give-up, don't turn the agent's effector failing: the agent answered and takes other deliveries; the problem is that one delivery.
