@@ -1,0 +1,3 @@
+lisa-design:
+- D4: a re-send of an undelivered generation needs DeliverArgs.Resend (Unix ns of the re-send): River's default unique states include completed (it can't safely be removed, per River's UniqueOpts doc), so the generation's completed job would swallow identical args. Each click is a new job; a double click delivers twice, which the agent dedupes (same webhook-id). Normal deliveries omit resend, so their uniqueness hash is unchanged.
+- D4: RedeliverAction (params changed) calls redeliver(id, false) and always bumps; only a person's Redeliver re-sends the same generation.
