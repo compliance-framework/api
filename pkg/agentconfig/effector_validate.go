@@ -44,6 +44,18 @@ func (ov *overlayValidator) enum(ptr, s string, values []string) {
 	}
 }
 
+// onStale accepts only the on_stale values implemented today. fail-open and fail-closed
+// were designed but are not implemented: say so instead of a bare enum error.
+func (ov *overlayValidator) onStale(ptr, s string) {
+	switch {
+	case s == "" || slices.Contains(OnStaleValues, s):
+	case s == "fail-open" || s == "fail-closed":
+		ov.add(ptr, FieldCodeInvalidValue, "on_stale %q is not supported yet: only %s is implemented", s, strings.Join(OnStaleValues, ", "))
+	default:
+		ov.add(ptr, FieldCodeInvalidValue, "must be one of %s", strings.Join(OnStaleValues, ", "))
+	}
+}
+
 func (ov *overlayValidator) pluginType(ptr, s string) {
 	if s != "" && !slices.Contains(PluginTypes, s) {
 		ov.add(ptr, FieldCodeInvalidValue, "must be collector or effector")
@@ -94,7 +106,7 @@ func (ov *overlayValidator) effectorPluginField(ptr, key string, fv any) {
 		}
 	case "on_stale":
 		if s, ok := ov.str(ptr, fv); ok {
-			ov.enum(ptr, s, OnStaleValues)
+			ov.onStale(ptr, s)
 		}
 	case "max_concurrency":
 		if n, ok := ov.integer(ptr, fv); ok && n < 0 {
@@ -161,7 +173,7 @@ func (ov *overlayValidator) overlayActions(ptr string, v any) {
 				}
 			case "on_stale":
 				if s, ok := ov.str(fptr, fv); ok {
-					ov.enum(fptr, s, OnStaleValues)
+					ov.onStale(fptr, s)
 				}
 			case "targets_refresh":
 				if s, ok := ov.str(fptr, fv); ok {
@@ -259,7 +271,7 @@ func (ov *overlayValidator) effectorPlugin(pptr string, p *Plugin) {
 	ov.duration(pptr+"/targets_refresh", p.TargetsRefresh)
 	ov.duration(pptr+"/apply_timeout", p.ApplyTimeout)
 	ov.duration(pptr+"/reconcile_timeout", p.ReconcileTimeout)
-	ov.enum(pptr+"/on_stale", p.OnStale, OnStaleValues)
+	ov.onStale(pptr+"/on_stale", p.OnStale)
 	if p.MaxConcurrency < 0 {
 		ov.add(pptr+"/max_concurrency", FieldCodeInvalidValue, "must not be negative")
 	}
@@ -307,7 +319,7 @@ func (ov *overlayValidator) action(aptr, name string, a Action) {
 	}
 	ov.ruleKinds(aptr+"/rule_kinds", a.RuleKinds)
 	ov.enum(aptr+"/on_clear", a.OnClear, OnClearValues)
-	ov.enum(aptr+"/on_stale", a.OnStale, OnStaleValues)
+	ov.onStale(aptr+"/on_stale", a.OnStale)
 	ov.duration(aptr+"/targets_refresh", a.TargetsRefresh)
 	if a.Params != nil {
 		ov.lockedParams(aptr+"/params/locked", a.Params.Locked)
@@ -375,7 +387,7 @@ func (c Config) validateEffector() []FieldError {
 		}
 	}
 	ov.duration("/effector/stale_after", ef.StaleAfter)
-	ov.enum("/effector/defaults/on_stale", ef.Defaults.OnStale, OnStaleValues)
+	ov.onStale("/effector/defaults/on_stale", ef.Defaults.OnStale)
 	ov.duration("/effector/defaults/reconcile_interval", ef.Defaults.ReconcileInterval)
 	ov.duration("/effector/defaults/targets_refresh", ef.Defaults.TargetsRefresh)
 	return ov.errs

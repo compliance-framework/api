@@ -12,7 +12,7 @@ and [plugin runtime](../plugin-runtime.md); where they disagree with this LLD, t
 | Long-lived, supervised effector plugin processes | `ListTargets`, published targets |
 | The listener: `/v1/webhook`, `/healthz`, `/readyz`, `/metrics` | Observations and context calls in `EffectorHelper` (stubs returning `Unimplemented`) |
 | Registration, verification answer, effects fetch, status reports, heartbeat block and resync | Leader election, multiple replicas |
-| Per-effect ordering, retries, timeouts, `on_stale` | |
+| Per-effect ordering, retries, timeouts, `on_stale: keep` (staleness tracked, no effect changes) | `on_stale` behaviours other than `keep` (future work) |
 | Remote config classification of effector fields, re-register on overlay apply | |
 | The `effector` Go package plugin authors import, and a `validate` subcommand | |
 
@@ -107,7 +107,7 @@ Validation (in `pkg/agentconfig`, run by the agent at startup and on overlay app
 | `Registrar` | Registration after startup and after each applied config change; `delivery_keys` refresh from registration and heartbeat responses |
 | `Reporter` | Forwards `Result`s and `ReportStatus` calls to `PUT /api/agent/effects/{id}/status`, dropping reports for older generations |
 | `Reconciler` | Timer per plugin (`reconcile_interval`), skipped while that plugin has calls in flight |
-| `Staleness` | Tracks the last successful API call; past `stale_after`, applies each action's `on_stale` once |
+| `Staleness` | Tracks the last successful API call; past `stale_after` the agent is stale (log and metric). Phase 1 has only `on_stale: keep`, so staleness changes no effect: the API may still reach the agent through webhooks. Other `on_stale` behaviours are future work |
 | `Metrics` | `prometheus/client_golang` (new dependency): the metrics in [plugin runtime](../plugin-runtime.md#the-listener) |
 
 ### Webhook handling
@@ -115,7 +115,9 @@ Validation (in `pkg/agentconfig`, run by the agent at startup and on overlay app
 1. Read the body (limit 10 MiB), verify the signature and timestamp, reject repeats.
 2. `effector.verify`: answer the challenge (`200 {"challenge": …}`).
 3. `effect.apply` / `effect.clear`: check the action is in the `Registry` (`410` otherwise),
-   the target matches its include/exclude (`403`), the generation isn't lower than the held
+   the target matches its include/exclude (`403 target-not-allowed`), its value matches the
+   scheme's `value_pattern` (`403 target-value-invalid`), its `scheme` and `value` agree with
+   its `identity` (`403 target-mismatch`), the generation isn't lower than the held
    one (`409`). Store, enqueue, answer `202`.
 4. `503` while shutting down or while the owning plugin is restarting.
 

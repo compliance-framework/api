@@ -65,9 +65,9 @@ effector:
   tls:                          # optional: omit when TLS is terminated in front of the agent
     cert: /tls/tls.crt
     key: /tls/tls.key
-  stale_after: 15m              # no successful API contact for this long → on_stale applies
+  stale_after: 15m              # the agent's own API calls failing for this long → stale
   defaults:                     # for every effector plugin and action, unless overridden below
-    on_stale: keep              # keep | fail-open | fail-closed
+    on_stale: keep              # only keep in phase 1 (TODO: more behaviours in the future)
     reconcile_interval: 10m
     targets_refresh: 15m
 
@@ -118,7 +118,7 @@ plugins:
         targets:
           include: ["github-repo:github.com/acme/*"]
         on_clear: revert
-        on_stale: fail-open     # overrides effector.defaults.on_stale for this action
+        on_stale: keep          # overrides effector.defaults.on_stale for this action
         config:
           check_name: CCF compliance
 
@@ -135,7 +135,7 @@ remote_config:                  # unchanged: local only
 | `listen` | Yes | Address the webhook receiver binds to |
 | `public_url` | Yes | The agent's **base URL** as the API reaches it. The agent serves `/v1/webhook` (deliveries), `/ext/{plugin}/…` (provider webhooks), `/healthz` and `/readyz` under it. It must equal the base URL an admin set for this agent in the API, after normalisation (`409` on registration otherwise), so a leaked key can't redirect deliveries. Must be `https`, unless the API runs with `CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS=true` (local development) |
 | `tls` | **No** | Certificate and key for the listener. Omit it when TLS is terminated in front of the agent (ingress, load balancer, service mesh): `public_url` still has to be `https`, but the agent itself listens in plain HTTP |
-| `stale_after` | No (`15m`) | How long without successful API contact before `on_stale` applies |
+| `stale_after` | No (`15m`) | How long the agent's own calls to the API can keep failing before it counts as stale and `on_stale` applies ([below](#stale-agents)) |
 | `defaults` | No | Defaults for plugins and actions (below) |
 
 ### Defaults and overrides
@@ -145,13 +145,25 @@ one wins:
 
 | Setting | `effector.defaults` | `plugins.<p>` | `plugins.<p>.actions.<a>` | Default |
 | --- | --- | --- | --- | --- |
-| `on_stale` | yes | yes | yes | `keep` |
+| `on_stale` | yes | yes | yes | `keep` (the only value in phase 1) |
 | `reconcile_interval` | yes | yes | — | `10m` |
 | `targets_refresh` | yes | yes | yes | `15m` |
 | `on_clear` | — | — | yes | the default the plugin declares for that effect |
 
 `reconcile_interval` is per plugin because `Reconcile` works on all of a plugin's effects at
 once.
+
+### Stale agents
+
+An agent is **stale** when its own calls to the API (registration, effects fetch, status
+reports, heartbeats) have failed for longer than `stale_after`. That says nothing about the
+other direction: the API may still reach the agent, and webhooks keep arriving and are handled
+as usual. So staleness is visible (a log line and a metric) but changes no effect.
+
+`on_stale` has one value in phase 1, `keep`: effects stay as they are while the agent is stale.
+Other behaviours (for example clearing state effects, or blocking targets with no known
+effect) are future work, to be designed once there are effect definitions that need them; the
+config rejects any other value.
 
 ### Plugin fields
 
@@ -513,7 +525,7 @@ sees that a person should know about (a bypass, a rejected fix) goes back as an 
 | Delivery | Check, update the effect in memory, queue `Apply` or `Clear` |
 | Plugin crash | Restart it with backoff, replay the current effect for each of its effects |
 | Resync | Fetch all effects again from the API, replace memory, `Reconcile` per plugin |
-| No API contact past `stale_after` | Apply each action's `on_stale`: `keep` changes nothing, `fail-open` clears state effects (for example unblocks), `fail-closed` leaves blocks and blocks targets with no known effect |
+| No API contact past `stale_after` | The agent counts as stale (log and metric). `on_stale: keep`, the only value in phase 1, changes nothing: effects stay as they are and webhooks are still handled ([stale agents](#stale-agents)) |
 | Overlay applied | Re-register. A rule action turns `degraded` once no fresh instance of the agent registers its action |
 | Shutdown | Stop accepting webhooks (`503`), let in-flight calls finish |
 
@@ -540,6 +552,9 @@ sees that a person should know about (a bypass, a rejected fix) goes back as an 
     ([above](#target-pattern-grammar)).
 12. **Rule parameters.** Capabilities can declare a parameter schema; operators set defaults
     and locks per action; rules set the rest ([action parameters](action-parameters.md)).
+13. **`on_stale` is `keep` only in phase 1.** An agent that cannot call the API may still
+    receive webhooks, so staleness alone is no reason to change an effect. Other behaviours
+    wait for effect definitions that need them ([stale agents](#stale-agents)).
 
 ## Open questions
 

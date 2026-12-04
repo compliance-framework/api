@@ -66,7 +66,7 @@ const effectorExampleJSON = `{
           "effect": "block",
           "targets": {"include": ["github-repo:github.com/acme/*"]},
           "on_clear": "revert",
-          "on_stale": "fail-open",
+          "on_stale": "keep",
           "config": {"check_name": "CCF compliance"}
         }
       }
@@ -88,7 +88,7 @@ func TestEffectorDecode(t *testing.T) {
 	assert.Equal(t, "https://agent-platform.acme.internal", c.Effector.PublicURL)
 	assert.Equal(t, "/tls/tls.key", c.Effector.TLS.Key)
 	assert.Equal(t, "10m", c.Effector.Defaults.ReconcileInterval)
-	assert.Equal(t, "fail-open", c.Plugins["github-checks"].Actions["block-prs"].OnStale)
+	assert.Equal(t, "keep", c.Plugins["github-checks"].Actions["block-prs"].OnStale)
 	slack := c.Plugins["slack"]
 	assert.True(t, slack.IsEffector())
 	assert.False(t, c.Plugins["github-settings"].IsEffector())
@@ -241,6 +241,43 @@ func TestEffectorValidate(t *testing.T) {
 	}
 }
 
+// TestEffectorValidateOnStaleKeepOnly: phase 1 implements only on_stale=keep. The designed
+// fail-open and fail-closed values are rejected everywhere on_stale is accepted, with a
+// message that says they are not supported yet.
+func TestEffectorValidateOnStaleKeepOnly(t *testing.T) {
+	for _, v := range []string{"fail-open", "fail-closed"} {
+		mutations := []struct {
+			path   string
+			mutate func(c *Config)
+		}{
+			{"/effector/defaults/on_stale", func(c *Config) { c.Effector.Defaults.OnStale = v }},
+			{"/plugins/slack/on_stale", func(c *Config) { c.Plugins["slack"].OnStale = v }},
+			{"/plugins/slack/actions/notify-person/on_stale", func(c *Config) {
+				setAction(c, "slack", "notify-person", func(a *Action) { a.OnStale = v })
+			}},
+		}
+		for _, m := range mutations {
+			t.Run(v+m.path, func(t *testing.T) {
+				c := effectorExample(t)
+				m.mutate(&c)
+				fe := requireFieldError(t, c.Validate(), m.path, FieldCodeInvalidValue)
+				assert.Contains(t, fe.Message, "not supported yet")
+				assert.Contains(t, fe.Message, "only keep")
+			})
+		}
+		for _, o := range []struct{ overlay, path string }{
+			{`{"plugins": {"slack": {"on_stale": "` + v + `"}}}`, "/plugins/slack/on_stale"},
+			{`{"plugins": {"slack": {"actions": {"a": {"on_stale": "` + v + `"}}}}}`, "/plugins/slack/actions/a/on_stale"},
+		} {
+			t.Run(v+" overlay "+o.path, func(t *testing.T) {
+				fe := requireFieldError(t, ValidateOverlay(json.RawMessage(o.overlay)), o.path, FieldCodeInvalidValue)
+				assert.Contains(t, fe.Message, "not supported yet")
+			})
+		}
+	}
+	assert.Equal(t, []string{OnStaleKeep}, OnStaleValues)
+}
+
 func setAction(c *Config, plugin, action string, fn func(*Action)) {
 	a := c.Plugins[plugin].Actions[action]
 	fn(&a)
@@ -265,7 +302,7 @@ func TestEffectorValidateEditableIgnoresLockedBlock(t *testing.T) {
 
 func TestEffectorValidateOverlay(t *testing.T) {
 	ok := []string{
-		`{"plugins": {"slack": {"type": "effector", "reconcile_interval": "5m", "targets_refresh": "1h", "on_stale": "fail-closed", "apply_timeout": "30s", "reconcile_timeout": "5m", "max_concurrency": 2}}}`,
+		`{"plugins": {"slack": {"type": "effector", "reconcile_interval": "5m", "targets_refresh": "1h", "on_stale": "keep", "apply_timeout": "30s", "reconcile_timeout": "5m", "max_concurrency": 2}}}`,
 		`{"plugins": {"slack": {"actions": {"notify-person": {"description": "d", "effect": "notify", "targets": {"include": ["slack-user:*"], "exclude": null}, "rule_kinds": ["state"], "on_clear": "none", "on_stale": "keep", "targets_refresh": "5m", "publish_targets": false, "config": {"template": "${env:TPL}", "nested": {"list": ["${env:A}"]}}}}}}}`,
 		`{"plugins": {"slack": {"actions": {"notify-person": null}}}}`,
 		`{"plugins": {"slack": {"actions": {"notify-person": {"params": {"defaults": {"layout": "short", "on": {"repeated": {"text": "t"}}}, "locked": ["*", "on.repeated.text"]}}}}}}`,
@@ -419,9 +456,9 @@ func TestClassifyEffector(t *testing.T) {
 			[]Change{{Path: np + "/rule_kinds", Safety: Safe, Reason: ChangeReasonReducesScope}}},
 		{"on_clear", `{"plugins": {"slack": {"actions": {"notify-platform": {"on_clear": "none"}}}}}`, nil,
 			[]Change{{Path: np + "/on_clear", Safety: Unsafe, Reason: ChangeReasonEffectorBehavior}}},
-		{"action on_stale", `{"plugins": {"slack": {"actions": {"notify-platform": {"on_stale": "fail-closed"}}}}}`, nil,
+		{"action on_stale", `{"plugins": {"slack": {"actions": {"notify-platform": {"on_stale": "keep"}}}}}`, nil,
 			[]Change{{Path: np + "/on_stale", Safety: Unsafe, Reason: ChangeReasonEffectorBehavior}}},
-		{"plugin on_stale", `{"plugins": {"slack": {"on_stale": "fail-open"}}}`, nil,
+		{"plugin on_stale", `{"plugins": {"slack": {"on_stale": "keep"}}}`, nil,
 			[]Change{{Path: slack + "/on_stale", Safety: Unsafe, Reason: ChangeReasonEffectorBehavior}}},
 		{"safe data", `{"plugins": {"slack": {"reconcile_interval": "1m", "targets_refresh": "1h", "apply_timeout": "10s", "reconcile_timeout": "1m", "max_concurrency": 8, "actions": {"notify-platform": {"description": "new", "targets_refresh": "2h"}}}}}`, nil,
 			[]Change{

@@ -96,7 +96,9 @@ What a plugin does inside a provider, which provider permissions it needs, what 
 where, and how it protects itself against hostile input (for example evidence text passed
 to a model) are the plugin's responsibility. Each plugin that ships covers them in its own
 design. This design only guarantees what reaches a plugin: a verified delivery, for a
-declared effector action, on an allowed target, with the operator's config.
+declared effector action, on an allowed target, with the operator's config. "Allowed" covers
+what the plugin acts on: the agent refuses a target whose `scheme` or `value` disagrees with
+its `identity` (`403 target-mismatch`), since the allowlist checks the identity.
 
 ## Data sent to effectors
 
