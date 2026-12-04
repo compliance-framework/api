@@ -169,6 +169,11 @@ const (
 	DefaultMaxConcurrency    = 4
 )
 
+// MinReconcileInterval is the shortest reconcile_interval accepted, as the agent does: every
+// Reconcile sends the plugin every effect it holds. The classifier treats reconcile_interval
+// as data-only, so without this an overlay under it would be applied, then refused by the agent.
+const MinReconcileInterval = time.Minute
+
 // OnStaleValues is the on_stale vocabulary.
 //
 // TODO: add more on_stale behaviours in the future (fail-open, fail-closed)

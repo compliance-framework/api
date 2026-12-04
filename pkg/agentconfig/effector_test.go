@@ -224,6 +224,8 @@ func TestEffectorValidate(t *testing.T) {
 		{"bad stale_after", func(c *Config) { c.Effector.StaleAfter = "never" }, "/effector/stale_after", FieldCodeDuration},
 		{"bad defaults on_stale", func(c *Config) { c.Effector.Defaults.OnStale = "x" }, "/effector/defaults/on_stale", FieldCodeInvalidValue},
 		{"bad defaults reconcile_interval", func(c *Config) { c.Effector.Defaults.ReconcileInterval = "x" }, "/effector/defaults/reconcile_interval", FieldCodeDuration},
+		{"defaults reconcile_interval under the minimum", func(c *Config) { c.Effector.Defaults.ReconcileInterval = "59s" }, "/effector/defaults/reconcile_interval", FieldCodeInvalidValue},
+		{"plugin reconcile_interval under the minimum", func(c *Config) { c.Plugins["slack"].ReconcileInterval = "30s" }, "/plugins/slack/reconcile_interval", FieldCodeInvalidValue},
 		{"bad defaults targets_refresh", func(c *Config) { c.Effector.Defaults.TargetsRefresh = "x" }, "/effector/defaults/targets_refresh", FieldCodeDuration},
 		{"action config flag with two segments", func(c *Config) {
 			c.RemoteConfig.OverridableActionConfigFlags = []string{"slack:template"}
@@ -309,10 +311,14 @@ func TestEffectorValidateOverlay(t *testing.T) {
 		`{"plugins": {"slack": {"actions": {"notify-person": {"params": {"defaults": null, "locked": null}}}}}}`,
 		`{"plugins": {"slack": {"actions": {"notify-person": {"params": null}}}}}`,
 		`{"plugins": {"slack": {"type": null, "actions": null, "max_concurrency": null}}}`,
+		`{"plugins": {"slack": {"reconcile_interval": "1m"}}}`,
 	}
 	for _, o := range ok {
 		assert.NoError(t, ValidateOverlay(json.RawMessage(o)), o)
 	}
+	fe := requireFieldError(t, ValidateOverlay(json.RawMessage(`{"plugins": {"slack": {"reconcile_interval": "30s"}}}`)),
+		"/plugins/slack/reconcile_interval", FieldCodeInvalidValue)
+	assert.Equal(t, "30s is under the minimum of 1m0s: every Reconcile sends the plugin every effect it holds", fe.Message)
 
 	bad := []struct {
 		overlay string
@@ -326,6 +332,7 @@ func TestEffectorValidateOverlay(t *testing.T) {
 		{`{"plugins": {"slack": {"max_concurrency": -1}}}`, "/plugins/slack/max_concurrency", FieldCodeInvalidValue},
 		{`{"plugins": {"slack": {"max_concurrency": "2"}}}`, "/plugins/slack/max_concurrency", FieldCodeInvalidType},
 		{`{"plugins": {"slack": {"reconcile_interval": "0s"}}}`, "/plugins/slack/reconcile_interval", FieldCodeDuration},
+		{`{"plugins": {"slack": {"reconcile_interval": "59s"}}}`, "/plugins/slack/reconcile_interval", FieldCodeInvalidValue},
 		{`{"plugins": {"slack": {"on_stale": "x"}}}`, "/plugins/slack/on_stale", FieldCodeInvalidValue},
 		{`{"plugins": {"slack": {"actions": []}}}`, "/plugins/slack/actions", FieldCodeInvalidType},
 		{`{"plugins": {"slack": {"actions": {"Bad": {}}}}}`, "/plugins/slack/actions/Bad", FieldCodePattern},
