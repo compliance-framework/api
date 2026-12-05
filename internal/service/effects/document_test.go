@@ -18,7 +18,7 @@ func TestDocument(t *testing.T) {
 	status := "applied"
 	rule := effectors.Rule{ID: uuid.New(), Name: "Repos keep branch protection", Source: "evidence", Kind: "state"}
 	effect := effectors.Effect{
-		ID: uuid.New(), RuleID: rule.ID, RuleActionID: uuid.New(), EffectorAction: "apply-branch-baseline",
+		ID: uuid.New(), RuleID: rule.ID, RuleActionID: uuid.New(), AgentID: uuid.New(), EffectorAction: "apply-branch-baseline",
 		TargetIdentity: "github-repo:github.com/acme/repo-1", State: effectors.EffectStateActive,
 		Generation: 42, Transition: TransitionActivated, ActiveSince: &now, RepeatCount: 0,
 		AppliedGeneration: &gen, AppliedStatus: &status,
@@ -32,6 +32,7 @@ func TestDocument(t *testing.T) {
 	}
 	hook := Webhook(in)
 	assert.Equal(t, types.EffectEventApply, hook.Type)
+	assert.Equal(t, effect.AgentID.String(), hook.AgentID, "the recipient is inside the signed body")
 	doc := hook.Effect
 	require.NotNil(t, doc)
 	assert.Equal(t, int64(42), doc.Generation)
@@ -53,6 +54,7 @@ func TestDocument(t *testing.T) {
 	assert.Contains(t, string(raw), `"active-since":"2026-11-30T09:12:00Z"`)
 	assert.Contains(t, string(raw), `"event":null`)
 	assert.Contains(t, string(raw), `"params":{}`, "action.params is {} when the rule set none")
+	assert.Contains(t, string(raw), `"agent-id":"`+effect.AgentID.String()+`"`)
 
 	in.Params = map[string]any{"layout": "short", "on": map[string]any{"repeated": map[string]any{"text": "again"}}}
 	withParams := Document(in)
@@ -63,6 +65,7 @@ func TestDocument(t *testing.T) {
 	in.Subjects, in.Entered, in.Left = nil, nil, []string{"4d1a"}
 	cleared := Webhook(in)
 	assert.Equal(t, types.EffectEventClear, cleared.Type)
+	assert.Equal(t, effect.AgentID.String(), cleared.AgentID)
 	assert.Nil(t, cleared.Effect.ActiveSince)
 	assert.Empty(t, cleared.Effect.Trigger.Subjects)
 	assert.Equal(t, []string{"4d1a"}, cleared.Effect.Trigger.Changes.Left)

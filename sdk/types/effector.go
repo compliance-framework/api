@@ -138,10 +138,12 @@ type DeliveryKey struct {
 	Status    string `json:"status"`     // current | next
 }
 
-// EffectorWebhook is the body of a delivery to {base-url}/v1/webhook.
+// EffectorWebhook is the body of a delivery to {base-url}/v1/webhook. AgentID names the
+// recipient inside the signed bytes: every agent trusts the same signing key, so an agent
+// refuses a body whose AgentID isn't its own.
 type EffectorWebhook struct {
 	Type      string  `json:"type"`                // effector.verify, effect.apply, effect.clear
-	AgentID   string  `json:"agent-id,omitempty"`  // effector.verify
+	AgentID   string  `json:"agent-id,omitempty"`  // the recipient agent's ID, on every event
 	Challenge string  `json:"challenge,omitempty"` // effector.verify
 	Effect    *Effect `json:"effect,omitempty"`    // effect.apply, effect.clear
 }

@@ -31,8 +31,10 @@ func TestRefusalReason(t *testing.T) {
 	assert.Equal(t, "the agent refused the delivery (413, not retried): too-large", refusalReason(413, []byte(`{"error":"too-large"}`)))
 	assert.Equal(t, "the agent refused the delivery (400, not retried): bad body", refusalReason(400, []byte(" bad body\n")))
 	assert.Equal(t, "the agent refused the delivery (431, not retried): Request Header Fields Too Large", refusalReason(431, nil))
+	assert.Equal(t, "the agent refused the delivery (421, not retried): wrong-recipient: addressed to another agent",
+		refusalReason(421, []byte(`{"error":"wrong-recipient","message":"addressed to another agent"}`)))
 
-	for _, code := range []int{400, 413, 422, 431} {
+	for _, code := range []int{400, 413, 421, 422, 431} {
 		assert.True(t, permanentRefusal(code), "%d", code)
 	}
 	for _, code := range []int{200, 401, 403, 404, 409, 410, 429, 500, 503} {

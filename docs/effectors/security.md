@@ -34,7 +34,7 @@ flowchart LR
 | Boundary | Control |
 | --- | --- |
 | User → API | Rule permissions (`rule:*`), plus type-level read permission on the rule's whole source for whoever creates or edits it ([user interface](user-interface.md#permissions)) |
-| API → effector | Ed25519-signed webhooks, timestamp window, replay protection |
+| API → effector | Ed25519-signed webhooks naming their recipient agent, timestamp window, replay protection (`webhook-id`, generation, recipient) |
 | Agent → API | Agent JWT (existing token exchange); effector routes limited to the agent's own effects |
 | Agent → plugin | Effector actions: the agent checks the action and target on every delivery, and supplies the config itself |
 | Plugin → provider | Credentials that never leave the effector, scoped by the operator |
@@ -47,7 +47,8 @@ flowchart LR
 | The API (code or admin) | Send effects for registered effector actions | Make an effector run anything but its declared actions, on other targets, with other config; or read provider credentials |
 | The API database only | Read rules and effects | Forge deliveries: the signing key isn't in the database |
 | An agent key | Register a fake instance, read that agent's effects and their context, report false status | Redirect deliveries: the webhook URL is set by an admin, not by registrations |
-| An agent host | Use its provider credentials, within what the operator granted them | Affect other agents |
+| An agent host | Use its provider credentials, within what the operator granted them | Affect other agents: the deliveries it holds name it as their recipient, so other agents refuse them |
+| The network between the API and an agent | Read deliveries in transit | Forge or change them (signed), replay them later (timestamp window, `webhook-id`) or to another agent (signed recipient) |
 | An effector plugin | What the agent exposes to effector plugins (`EffectorHelper`) | Receive deliveries for actions that don't use it, or create evidence |
 
 ## Identity
@@ -73,7 +74,12 @@ flowchart LR
   key file named by a new `CCF_EFFECTOR_SIGNING_KEY` variable (like `CCF_JWT_PRIVATE_KEY`),
   never from the database.
 - Effectors reject: bad signatures, timestamps more than 5 minutes off, repeated
-  `webhook-id`s, and generations lower than or equal to one they've already received.
+  `webhook-id`s, deliveries addressed to another agent, and generations lower than or equal
+  to one they've already received.
+- Every delivery names its recipient (`agent-id`) inside the signed body. The key pair is
+  shared by all agents, so the signature alone would let a delivery captured at one agent be
+  replayed to another; the recipient check stops it
+  ([wire interface](wire-interface.md#headers-and-signing)).
 - One key pair for the whole API, not one per agent. Agents only receive public keys, by
   `kid`. Rotation: configure the next key as `CCF_EFFECTOR_SIGNING_KEY_NEXT`, which agents
   learn through heartbeat responses; then promote it

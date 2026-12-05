@@ -143,10 +143,12 @@ func Document(in DocumentInput) types.Effect {
 	return doc
 }
 
-// Webhook wraps the document in its webhook envelope (effect.apply or effect.clear).
+// Webhook wraps the document in its webhook envelope (effect.apply or effect.clear). The
+// envelope names the recipient agent, inside the signed bytes: every agent trusts the same
+// signing key, so an agent refuses a delivery addressed to another one.
 func Webhook(in DocumentInput) types.EffectorWebhook {
 	doc := Document(in)
-	return types.EffectorWebhook{Type: EventType(doc.Transition), Effect: &doc}
+	return types.EffectorWebhook{Type: EventType(doc.Transition), AgentID: in.Effect.AgentID.String(), Effect: &doc}
 }
 
 func splitTarget(identity string) types.EffectTarget {

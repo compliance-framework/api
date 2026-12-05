@@ -281,13 +281,18 @@ content-type: application/json
   learns it within a heartbeat. When the operator promotes it (it becomes
   `CCF_EFFECTOR_SIGNING_KEY`), the API signs with it, re-verifies each agent's URL, and keeps
   publishing the old public key as accepted for an overlap period.
-- The agent rejects timestamps more than 5 minutes off, and `webhook-id`s it has seen.
+- **Every body names its recipient** in `agent-id`, the agent's ID, inside the signed bytes.
+  All agents trust the same key, so a signature alone doesn't say which agent a delivery is
+  for: without `agent-id`, a delivery captured at one agent would verify at another.
+- The agent rejects timestamps more than 5 minutes off, `webhook-id`s it has seen, and a body
+  whose `agent-id` isn't its own (`421 wrong-recipient`).
 
 ### The effect document
 
 ```json
 {
   "type": "effect.apply",
+  "agent-id": "5d0c…",
   "effect": {
     "id": "eff_7f3c",
     "generation": 42,
@@ -362,6 +367,7 @@ generation created before that report arrived.
 | `410` | The agent doesn't have the effector action: the rule action turns `degraded` |
 | `401` | Signature rejected: the agent's effector turns `failing`, no retries |
 | `403` | The agent refused the target (`target-not-allowed`, `target-value-invalid`, `target-mismatch`): recorded as an error of the rule action for the effect's subjects, no retries. The agent's status doesn't change. `target-mismatch` means `target.scheme` or `target.value` disagrees with `target.identity`: the agent's allowlist checks the identity while plugins act on scheme and value, so it refuses the pair. The API always builds them from one identity, so only a document built by something else (or a faulty API) gets it |
+| `421` | The delivery names another agent (`wrong-recipient`): the agent's URL reaches the wrong agent. Recorded as undelivered (the effect's `delivery-failed`, with the agent's answer), no retries. The agent's status doesn't change |
 | `429`, `5xx`, timeout (10s) | Retry with exponential backoff and jitter for up to 24h |
 
 - The agent applies at most one generation per effect at a time, and drops a generation

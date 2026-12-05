@@ -104,7 +104,7 @@ func (s *DelivererSuite) deliveries(effectID uuid.UUID) []effectors.EffectDelive
 }
 
 func (s *DelivererSuite) TestDeliversSignedDocument() {
-	effect, _ := s.seed(effectors.AgentEffectorReady)
+	effect, agentID := s.seed(effectors.AgentEffectorReady)
 	out := s.deliverer().Deliver(context.Background(), effect.ID, 1, 1, time.Now(), false)
 	s.Equal(Done, out.Next)
 	s.Require().Len(s.received, 1)
@@ -112,6 +112,7 @@ func (s *DelivererSuite) TestDeliversSignedDocument() {
 	s.Equal(WebhookID(effect.ID, 1), got.header.Get(HeaderWebhookID))
 	s.Equal("1", got.header.Get(types.EffectorProtocolHeader))
 	s.Equal(types.EffectEventApply, got.hook.Type)
+	s.Equal(agentID.String(), got.hook.AgentID, "the recipient is inside the signed body")
 	s.Require().NotNil(got.hook.Effect)
 	s.Equal(effect.ID.String(), got.hook.Effect.ID)
 	s.Equal(int64(1), got.hook.Effect.Generation)
@@ -223,6 +224,7 @@ func (s *DelivererSuite) TestPermanentRefusalsAreRecorded() {
 		{http.StatusRequestEntityTooLarge, `{"error":"too-large","message":"body exceeds 10 MiB"}`, "(413, not retried): too-large: body exceeds 10 MiB"},
 		{http.StatusUnprocessableEntity, `{"error":"unknown-event","message":"unknown event type effect.apply"}`, "(422, not retried): unknown-event"},
 		{http.StatusRequestHeaderFieldsTooLarge, "", "(431, not retried): Request Header Fields Too Large"},
+		{http.StatusMisdirectedRequest, `{"error":"wrong-recipient","message":"addressed to another agent"}`, "(421, not retried): wrong-recipient"},
 	} {
 		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
 			Updates(map[string]any{"undelivered_generation": nil, "undelivered_at": nil, "undelivered_reason": nil}).Error)
