@@ -127,6 +127,12 @@ lines are the PRs'.
 Swagger is regenerated in each route PR (generated, not counted), so the planned swagger-only
 PR isn't needed. Numbers follow the branch names (`effectors/21-…` to `effectors/29-…`).
 
+The tables record what each PR built. Follow-ups decided on 2026-12-04, stacked on #632,
+removed the heartbeat's held-set comparison and `resync`, and the admin resync route: agents
+fetch their effects at startup only, and the API recovers missed deliveries
+([recovery](../wire-interface.md#recovery)). Agent PR 4 below no longer needs the held set or
+resync.
+
 ## agent (one gh stack, ~9 PRs, after the api rc)
 
 | # | PR | Contents | ~Lines |

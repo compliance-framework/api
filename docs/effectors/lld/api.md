@@ -31,7 +31,7 @@ notification whose destination comes from label values (for example a DM to the 
 | `internal/service/relational/effectors` (new) | GORM models below |
 | `internal/service/rules` (new) | CEL environment, evidence subject document builder, compiler, evaluator, error recording |
 | `internal/service/effects` (new) | Effect state machine, per-subject timing, generations, history |
-| `internal/service/effector` (new) | Registration, verification, signing keys, delivery client, held digest |
+| `internal/service/effector` (new) | Registration, verification, signing keys, delivery client, heartbeat |
 | `internal/service/outbox` (new) | `domain_events` writer and dispatcher |
 | `internal/service/worker` | New River jobs (below) |
 | `internal/api/handler` | `rules.go`, `effects.go`, `effector_admin.go`, `effector_agent.go` |
@@ -142,8 +142,8 @@ it, so they may start matching without a write. `rules.sweep` re-evaluates them.
 
 | Model | Columns |
 | --- | --- |
-| `AgentEffector` (`ccf_agent_effectors`) | `agent_id` (PK), `base_url`, `status` (`not-set`, `pending-verify`, `ready`, `failing`), `verified_at`, `verified_kid`, `resync_requested` |
-| `AgentEffectorInstance` (`ccf_agent_effector_instances`) | `agent_id`, `instance_id` (PK pair), `revision`, `body_digest`, `version`, `registered_at`, `held_digest`, `heartbeat_at` |
+| `AgentEffector` (`ccf_agent_effectors`) | `agent_id` (PK), `base_url`, `status` (`not-set`, `pending-verify`, `ready`, `failing`), `verified_at`, `verified_kid` |
+| `AgentEffectorInstance` (`ccf_agent_effector_instances`) | `agent_id`, `instance_id` (PK pair), `revision`, `body_digest`, `version`, `registered_at`, `heartbeat_at` |
 | `EffectorAction` (`ccf_effector_actions`) | `agent_id`, `instance_id`, `name`, `plugin`, `effect`, `rule_kinds`, `targets` (jsonb include/exclude), `target_schemes` (jsonb), `on_clear`, `description` |
 
 ## Evidence source
@@ -294,17 +294,17 @@ All on the existing strict agent JWT middleware (as config sync), guarded by `ag
 
 | Route | Handler |
 | --- | --- |
-| `PUT /api/agent/instances/{instanceId}/effector` | Validate body (grammar, schemes, value patterns compile as RE2, rule kinds, `on-clear`, unique names); compare normalized `base-url`; upsert `AgentInstance` (failing with `409` at the instance cap) and `AgentEffectorInstance`; replace its `EffectorAction` rows; re-check rule actions → `ok`/`degraded`; enqueue `effector.verify` if needed. Returns `{revision, delivery_keys}` |
+| `PUT /api/agent/instances/{instanceId}/effector` | Validate body (grammar, schemes, value patterns compile as RE2, rule kinds, `on-clear`, unique names); compare normalized `base-url`; upsert `AgentInstance` (failing with `409` at the instance cap) and `AgentEffectorInstance`; replace its `EffectorAction` rows; re-check rule actions → `ok`/`degraded`; enqueue `effector.verify` if needed. Returns `{revision, delivery-keys}` |
 | `GET /api/agent/effects` | Held effects of the calling agent, paged (`cursor`), documents built now |
 | `GET /api/agent/effects/{id}` | One effect |
 | `PUT /api/agent/effects/{id}/status` | `409` on lower generation; merge `refs`; replace `links` if present; update `held` (drop finished/cleared/occurred once applied) |
-| `POST /api/agent/heartbeat` | Existing handler: if the request is agent-authenticated and has `effector`, store `held_digest`, compare with the desired held set, answer `201` with `{"effector": {"resync": bool, "delivery_keys": […]}}` |
+| `POST /api/agent/heartbeat` | Existing handler: if the request is agent-authenticated and has `effector`, record the instance's heartbeat, re-check rule actions, enqueue `effector.verify` if needed, answer `201` with `{"effector": {"delivery_keys": […]}}`. An older agent's `held_digest` is ignored; there's no `resync` (agents fetch at startup only) |
 
 ## User and admin routes
 
 | Route | Guard |
 | --- | --- |
-| `PUT`, `GET /api/admin/agents/{id}/effector`; `POST …/effector/resync` | `admin:manage` / `agent:read` |
+| `PUT`, `GET /api/admin/agents/{id}/effector` | `admin:manage` / `agent:read` |
 | `GET /api/effector-actions` | `rule:read` |
 | `GET /api/rules/sources` | `rule:read` |
 | `POST /api/rules/preview` | `rule:read` |
@@ -355,7 +355,8 @@ All listed in `.env.example`.
   verifier.
 - Integration (`//go:build integration`): ingest evidence → outbox → evaluation → effect →
   delivery to an `httptest` server that verifies the signature, status report → held set,
-  evidence passes → clear. Registration and verify. Heartbeat resync. Retention prune.
+  evidence passes → clear. Registration and verify. Heartbeat delivery keys. Permanent refusals and re-sends recorded as
+  undelivered. Retention prune.
 - `go vet -tags integration ./...` after shared helper changes.
 
 ## PRs

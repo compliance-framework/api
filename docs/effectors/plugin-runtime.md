@@ -37,7 +37,7 @@ The `effector` block's `listen` address serves, under the agent's base URL:
 | `POST /v1/webhook` | Deliveries from the API. Checked (signature, timestamp, `webhook-id`, action, target, generation), then queued; answered `202` |
 | `POST /ext/{plugin}/{route}` | Provider webhooks, passed to the plugin's `HandleExternal` for routes it declared |
 | `GET /healthz` | `200` while the agent process is up |
-| `GET /readyz` | `200` once the agent has registered, its URL is verified, every plugin is configured, and the first fetch of effects has completed. `503` before that and during shutdown |
+| `GET /readyz` | `200` once the agent has registered, its URL is verified, every plugin is configured, and the startup fetch of effects has completed. `503` before that and during shutdown |
 | `GET /metrics` | Prometheus metrics (below). New for the agent, which exports none today |
 
 Metrics: deliveries received and rejected (by reason), plugin calls by plugin, method and
@@ -223,6 +223,12 @@ A call that times out counts as a `failed` result with the message `timeout`.
 6. Report ready (`/readyz`).
 
 Deliveries that arrive before step 6 are accepted and queued; they're processed after step 4.
+
+Step 3 is the only fetch. After startup, deliveries keep the agent current: nothing
+re-fetches on a timer or on a heartbeat, so a delivery backlog in the API can't make every
+agent fetch every effect at once. A delivery that doesn't arrive is the API's to recover: it
+retries, records the failure, and a person re-sends it
+([recovery](wire-interface.md#recovery)).
 
 ## Configuration changes
 

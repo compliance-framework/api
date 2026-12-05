@@ -44,12 +44,22 @@ flowchart LR
 | If this is compromised… | …the attacker can | …but not |
 | --- | --- | --- |
 | A user account with `rule:create` | Create or edit rules using registered effector actions, over sources that user can read in full | Act on or leak subjects the user can't read, change how an action behaves, or act on targets outside an action's patterns |
-| The API (code or admin) | Send effects for registered effector actions | Make an effector run anything but its declared actions, on other targets, with other config; or read provider credentials |
+| The API (code or admin); out of [scope](#scope) | Send effects for registered effector actions, on targets their patterns allow; change the `refs` a plugin stored, which the plugin may act on (a message to update, a check run to close) | Make an effector run anything but its declared actions, or with other config; or read provider credentials |
 | The API database only | Read rules and effects | Forge deliveries: the signing key isn't in the database |
-| An agent key | Register a fake instance, read that agent's effects and their context, report false status | Redirect deliveries: the webhook URL is set by an admin, not by registrations |
+| An agent key; out of [scope](#scope) | Register a fake instance, read that agent's effects and their context, report false status | Redirect deliveries: the webhook URL is set by an admin, not by registrations |
 | An agent host | Use its provider credentials, within what the operator granted them | Affect other agents: the deliveries it holds name it as their recipient, so other agents refuse them |
+| Nothing: an unauthenticated client that reaches the agent's listener or the API | Send requests | Get a delivery accepted (signature, timestamp window), or call the effector routes (agent JWT only) |
 | The network between the API and an agent | Read deliveries in transit | Forge or change them (signed), replay them later (timestamp window, `webhook-id`) or to another agent (signed recipient) |
 | An effector plugin | What the agent exposes to effector plugins (`EffectorHelper`) | Receive deliveries for actions that don't use it, or create evidence |
+
+### Scope
+
+The design defends against unauthenticated network clients, and against a delivery meant for
+one agent being replayed to another. A compromised API and a stolen agent key are **out of
+scope**: their rows say what still limits them, not what the design guarantees. In
+particular, a plugin may act on the `refs` it stored in the API, and the API sends them back
+in every document, so a compromised API can point a plugin at objects other than the ones it
+created.
 
 ## Identity
 

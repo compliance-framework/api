@@ -38,6 +38,20 @@ func (ov *overlayValidator) duration(ptr, s string) {
 	}
 }
 
+// reconcileInterval is duration, refusing a value under MinReconcileInterval.
+func (ov *overlayValidator) reconcileInterval(ptr, s string) {
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	if msg := checkPositiveDuration(s); msg != "" {
+		ov.add(ptr, FieldCodeDuration, "%s", msg)
+		return
+	}
+	if d, _ := time.ParseDuration(strings.TrimSpace(s)); d < MinReconcileInterval {
+		ov.add(ptr, FieldCodeInvalidValue, "%s is under the minimum of %s: every Reconcile sends the plugin every effect it holds", d, MinReconcileInterval)
+	}
+}
+
 func (ov *overlayValidator) enum(ptr, s string, values []string) {
 	if s != "" && !slices.Contains(values, s) {
 		ov.add(ptr, FieldCodeInvalidValue, "must be one of %s", strings.Join(values, ", "))
@@ -100,7 +114,11 @@ func (ov *overlayValidator) effectorPluginField(ptr, key string, fv any) {
 		}
 	case "actions":
 		ov.overlayActions(ptr, fv)
-	case "reconcile_interval", "targets_refresh", "apply_timeout", "reconcile_timeout":
+	case "reconcile_interval":
+		if s, ok := ov.str(ptr, fv); ok {
+			ov.reconcileInterval(ptr, s)
+		}
+	case "targets_refresh", "apply_timeout", "reconcile_timeout":
 		if s, ok := ov.str(ptr, fv); ok {
 			ov.duration(ptr, s)
 		}
@@ -267,7 +285,7 @@ func (ov *overlayValidator) effectorPlugin(pptr string, p *Plugin) {
 	if len(p.Actions) == 0 {
 		ov.add(pptr+"/actions", FieldCodeRequired, "an effector plugin needs at least one action")
 	}
-	ov.duration(pptr+"/reconcile_interval", p.ReconcileInterval)
+	ov.reconcileInterval(pptr+"/reconcile_interval", p.ReconcileInterval)
 	ov.duration(pptr+"/targets_refresh", p.TargetsRefresh)
 	ov.duration(pptr+"/apply_timeout", p.ApplyTimeout)
 	ov.duration(pptr+"/reconcile_timeout", p.ReconcileTimeout)
@@ -388,7 +406,7 @@ func (c Config) validateEffector() []FieldError {
 	}
 	ov.duration("/effector/stale_after", ef.StaleAfter)
 	ov.onStale("/effector/defaults/on_stale", ef.Defaults.OnStale)
-	ov.duration("/effector/defaults/reconcile_interval", ef.Defaults.ReconcileInterval)
+	ov.reconcileInterval("/effector/defaults/reconcile_interval", ef.Defaults.ReconcileInterval)
 	ov.duration("/effector/defaults/targets_refresh", ef.Defaults.TargetsRefresh)
 	return ov.errs
 }

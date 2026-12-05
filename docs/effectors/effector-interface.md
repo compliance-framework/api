@@ -151,7 +151,8 @@ one wins:
 | `on_clear` | — | — | yes | the default the plugin declares for that effect |
 
 `reconcile_interval` is per plugin because `Reconcile` works on all of a plugin's effects at
-once.
+once. It is at least `1m`: the API refuses a shorter one in a config or an overlay, and so does
+the agent.
 
 ### Stale agents
 
@@ -290,7 +291,7 @@ every mode, like changes to `api`. Proposed classification:
 | `publish_targets: true` | **forbidden** (sends more data to the API) |
 | `on_clear`, `on_stale` | **unsafe** |
 | Removing an action; removing an `include` pattern; adding an `exclude` pattern; `publish_targets: false`; disabling an effector plugin | safe (narrows what the agent can do) |
-| `description`, `targets_refresh`, `reconcile_interval` | safe |
+| `description`, `targets_refresh`, `reconcile_interval` (at least `1m`) | safe |
 | An action's `config` key | Safe only if it matches the new `overridable_action_config_flags` list; unsafe otherwise |
 
 **Action config overrides get their own list.** Existing `overridable_config_flags` patterns
@@ -314,8 +315,10 @@ The agent keeps **no effector state of its own**. The API is the only store:
 - The effects an agent owns, and what each plugin last reported for them (status and
   `refs`, such as a Slack message ID or check run IDs), live in the API. Every effect
   document the agent receives carries the last applied status and refs back.
-- The agent holds the current effects **in memory**. On startup, and on every resync, it
-  fetches them from the API (`GET /api/agent/effects`).
+- The agent holds the current effects **in memory**. It fetches them from the API
+  (`GET /api/agent/effects`) at startup only; after that, deliveries keep it current, and the
+  API retries and records the ones that don't arrive
+  ([recovery](wire-interface.md#recovery)).
 - Webhook deduplication (`webhook-id`) is in memory, for the 5-minute signature window.
 - The agent's existing state directory (instance ID, remote config cache) is unchanged and
   isn't used for effects.
@@ -524,7 +527,6 @@ sees that a person should know about (a bypass, a rejected fix) goes back as an 
 | Startup | Load config, start plugins, `Describe`, `Configure`, `ValidateAction`, register effector actions, fetch effects, `Reconcile` |
 | Delivery | Check, update the effect in memory, queue `Apply` or `Clear` |
 | Plugin crash | Restart it with backoff, replay the current effect for each of its effects |
-| Resync | Fetch all effects again from the API, replace memory, `Reconcile` per plugin |
 | No API contact past `stale_after` | The agent counts as stale (log and metric). `on_stale: keep`, the only value in phase 1, changes nothing: effects stay as they are and webhooks are still handled ([stale agents](#stale-agents)) |
 | Overlay applied | Re-register. A rule action turns `degraded` once no fresh instance of the agent registers its action |
 | Shutdown | Stop accepting webhooks (`503`), let in-flight calls finish |

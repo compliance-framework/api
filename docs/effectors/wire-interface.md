@@ -15,8 +15,9 @@ flowchart LR
 - **Agent → API:** REST calls with the agent's JWT, to register, report and pull. They sit
   under `/api/agent/`, next to the agent's existing routes (heartbeat, config sync).
 
-All bodies are JSON with kebab-case keys. Every request in both directions carries
-`ccf-effector-protocol: 1`.
+All bodies are JSON with kebab-case keys, except the heartbeat's effector block, which follows
+the heartbeat's snake_case. Which messages carry the `ccf-effector-protocol: 1` header, and who
+reads it, is under [versioning](#versioning).
 
 ## Authentication
 
@@ -48,14 +49,14 @@ sequenceDiagram
   Note over EF: Agent starts, already authenticated<br/>(existing agent token)
   EF->>API: PUT /api/agent/instances/{instanceId}/effector
   API->>API: base URL matches? upsert the instance, store its actions
-  API-->>EF: 200 {revision, delivery_keys}
+  API-->>EF: 200 {revision, delivery-keys}
   API->>EF: effector.verify {challenge} (to base-url + /v1/webhook)
   EF-->>API: 200 {challenge}
   API->>API: agent effector status = ready
-  EF->>API: GET /api/agent/effects (all pages)
+  EF->>API: GET /api/agent/effects (all pages, at startup only)
   loop every heartbeat interval
     EF->>API: POST /api/agent/heartbeat (effector block)
-    API-->>EF: 201 {effector: {resync?, delivery_keys}}
+    API-->>EF: 201 {effector: {delivery_keys}}
   end
 ```
 
@@ -175,7 +176,7 @@ Target patterns follow the [target pattern grammar](effector-interface.md#target
 
 | Response | Meaning |
 | --- | --- |
-| `200` | `{revision, delivery_keys: [{kid, alg: "Ed25519", public_key, status: current \| next}]}` |
+| `200` | `{revision, delivery-keys: [{kid, alg: "Ed25519", public-key, status: current \| next}]}` |
 | `400` | Malformed body, or a NUL character in an action other than in a `description` (its identifiers, patterns, `params.schema`, `params.defaults` or `params.locked`): Postgres can't store one. The field errors name the path, e.g. `actions[0].params.defaults.layout`. A NUL in `version` or a `description` is dropped, and invalid UTF-8 or an unpaired surrogate escape (`\ud800`) in `params.schema` is stored as U+FFFD |
 | `409` | `base-url` differs from the agent's, the admin hasn't set one yet, or the agent is at its instance cap |
 | `422` | A malformed effect label, an empty or unknown rule kind (only `state`, `event`), an `on-clear` other than `revert`, `resolve`, `none`, a duplicate action name, a malformed target pattern, a target pattern using a scheme not in `target-schemes`, an invalid `value-pattern`, a `params.schema` outside the [supported subset](action-parameters.md#the-parameter-schema), `params.defaults` that don't match it |
@@ -198,27 +199,24 @@ JWT; an anonymous heartbeat (public agent endpoints on) never carries effector s
 ```json
 {
   "effector": {
-    "registration_revision": 3,
-    "held_digest": "sha256:…"
+    "registration_revision": 3
   }
 }
 ```
 
-- `held_digest` is a hash over the sorted (effect ID, generation) pairs the agent holds in
-  memory, that is, what it **received**, not what it applied. Failed, in-progress or dismissed
-  effects still match, so the digest settles. The API compares it with its current desired
-  set for the agent. A NUL character in it is a `400`.
-- The response, `201` with a body for agents that send an `effector` block, says whether to
-  resync and carries the signing keys:
-  `{"effector": {"resync": true, "delivery_keys": [...]}}`. On `resync: true` the agent
-  fetches every effect again.
+- The block records the instance's heartbeat (a fresh instance keeps its rule actions `ok`),
+  and sends `effector.verify` again while the agent is `pending-verify` or was verified with
+  a signing key that is no longer current.
+- The response, `201` with a body for agents that send an `effector` block, carries the
+  signing keys: `{"effector": {"delivery_keys": [{kid, alg, public_key, status}]}}`.
+- The heartbeat doesn't compare what the agent holds. The agent fetches its effects at
+  startup only, and missed deliveries are the API's to recover
+  ([recovery](#recovery)). A `held_digest` that older agents send is ignored, and the
+  response has no `resync`: an agent that reads one gets `false`.
 
-Today the heartbeat handler answers `201` with no body (`internal/api/handler/heartbeat.go`),
-and the SDK's `Create` discards the response (`sdk/heartbeat.go`). The response body is
-additive. The SDK gets a new method that returns it, leaving `Create` unchanged for older
-agents.
-
-An admin's "resync" sets the flag for the agent's next heartbeat.
+Agents that don't send an `effector` block still get `201` with no body. The SDK's `Create`
+discards the response (`sdk/heartbeat.go`); a separate method returns it, so older agents
+build unchanged.
 
 ### What the agent holds
 
@@ -257,7 +255,8 @@ grow with every target that was ever matched. History stays in the API.
 | `effect.apply` | A state effect turned active, changed while active, reached its `repeat` interval, ran out of repeats (`finished`), or was redelivered; an event effect occurred | effect document |
 | `effect.clear` | A state effect turned inactive, its rule was disabled, or its action or rule was deleted | effect document |
 
-There's no resync webhook: resyncs are asked for in the heartbeat response.
+There's no resync: the agent fetches its effects at startup only, and the API recovers
+deliveries that didn't arrive ([recovery](#recovery)).
 
 ### Headers and signing
 
@@ -274,8 +273,9 @@ content-type: application/json
 
 - `v1a` is Ed25519 over `{webhook-id}.{webhook-timestamp}.{body}`.
 - **One key pair for the whole API**, not one per agent. The private key is a file named by
-  `CCF_EFFECTOR_SIGNING_KEY`. Agents only ever receive public keys, in registration and
-  heartbeat responses (`delivery_keys`), each identified by `kid` (a hash of the public key).
+  `CCF_EFFECTOR_SIGNING_KEY`. Agents only ever receive public keys, in registration
+  (`delivery-keys`) and heartbeat (`delivery_keys`) responses, each identified by `kid` (a
+  hash of the public key).
 - **Rotation:** the operator configures the next key as `CCF_EFFECTOR_SIGNING_KEY_NEXT`. The
   API then publishes it as `next` while still signing with the current one, so every agent
   learns it within a heartbeat. When the operator promotes it (it becomes
@@ -368,22 +368,40 @@ generation created before that report arrived.
 | `401` | Signature rejected: the agent's effector turns `failing`, no retries |
 | `403` | The agent refused the target (`target-not-allowed`, `target-value-invalid`, `target-mismatch`): recorded as an error of the rule action for the effect's subjects, no retries. The agent's status doesn't change. `target-mismatch` means `target.scheme` or `target.value` disagrees with `target.identity`: the agent's allowlist checks the identity while plugins act on scheme and value, so it refuses the pair. The API always builds them from one identity, so only a document built by something else (or a faulty API) gets it |
 | `421` | The delivery names another agent (`wrong-recipient`): the agent's URL reaches the wrong agent. Recorded as undelivered (the effect's `delivery-failed`, with the agent's answer), no retries. The agent's status doesn't change |
-| `429`, `5xx`, timeout (10s) | Retry with exponential backoff and jitter for up to 24h |
+| `400`, `413`, `422`, `431` | The agent can't take this delivery: a malformed body or another `ccf-effector-protocol` (`400`), a body over its 10 MiB cap (`413`), an unknown event type (`422`), headers too large (`431`). Recorded as undelivered, with the agent's answer, no retries. The agent's status doesn't change |
+| `429`, `5xx`, timeout (10s), transport error | Retry with exponential backoff and jitter for up to 24h; then recorded as undelivered, and the agent's effector turns `failing` |
+| Anything else | Logged, not retried |
 
 - The agent applies at most one generation per effect at a time, and drops a generation
   older than one it already holds, so the newest always wins
   ([plugin runtime](plugin-runtime.md#concurrency-and-ordering)).
 - At least once: the same generation may arrive twice. The effector deduplicates by
   `webhook-id` and generation.
-- When retries run out, the API records the generation as undelivered (the effect's
-  `delivery-failed`), not as a report: the effect's `applied` block stays what the agent
-  last reported. The heartbeat digest triggers a resync once the agent is back, and the
-  fetched effect is behind (its applied generation is older), so the agent applies it. The
-  agent's report of that generation, or a later generation's successful delivery, clears
-  `delivery-failed`.
-- **Redeliver** (an admin action) doesn't resend the same generation, which the agent would
-  drop as already applied. It creates a new generation with transition `redelivered` and the
-  same content, so the plugin applies it again.
+
+### Recovery
+
+The agent fetches its effects at startup only. After that it learns of changes only through
+deliveries, so recovering one that didn't arrive is the API's job:
+
+1. **Retries.** A transport error, timeout, `429` or `5xx` is retried for up to 24h. A
+   delivery to an agent whose effector isn't verified (`not-set`, `pending-verify`) waits for
+   the same 24h; a `failing` agent still gets deliveries.
+2. **Recorded failures.** When the 24h run out, or the agent refuses a delivery for good
+   (`400`, `413`, `421`, `422`, `431`), the API records the generation as undelivered: the
+   effect shows `delivery-failed`, with why (the agent's answer, or that the API gave up).
+   It's not a report: the effect's `applied` block stays what the agent last reported. The
+   agent's report of that generation, or a later successful delivery, clears it.
+3. **Re-send** (`POST /api/effects/{id}/redeliver`), by a person who sees the failure:
+   - When the effect's latest generation is undelivered, it sends **that generation** again,
+     whatever the effect's state, so a lost `cleared` can be re-sent too. No new generation:
+     the agent never accepted it, so it isn't a duplicate. If the agent fetched it at a
+     restart meanwhile, it already holds that generation and doesn't apply it twice, which
+     is harmless.
+   - Otherwise, for an active or finished effect, it creates a new generation with transition
+     `redelivered` and the same content, so the plugin applies it again: the same generation
+     would be dropped as already applied. Any other effect answers `409`.
+4. **Restart.** An agent that starts fetches every effect it holds and applies those whose
+   `applied.generation` is behind their `generation`.
 
 ## Effector → API
 
@@ -513,17 +531,24 @@ its own effects.
 
 ## Versioning
 
-- `ccf-effector-protocol: 1` on every request in both directions. Additive changes (new
-  fields, new event types) keep version 1. Effectors must ignore unknown fields and answer
-  `422` to unknown event types.
-- A breaking change gets version 2. The API keeps sending version 1 to effectors that
-  registered with it.
+- `ccf-effector-protocol: 1` is sent:
+  - by the API on every delivery, and on the responses of the agent's effector routes
+    (registration, effects, status);
+  - by the agent on its requests to those routes (the SDK's effector client), but not on its
+    heartbeat, and on its answers to deliveries.
+- The API never reads it. The agent refuses a delivery whose header has another value with
+  `400 unsupported-protocol`; a delivery without it is accepted.
+- Additive changes (new fields, new event types) keep version 1. Effectors must ignore
+  unknown fields and answer `422` to unknown event types.
+- A breaking change gets version 2, and how the two sides agree on it is designed then:
+  nothing negotiates a version today.
 
 ## Decisions
 
 1. **Webhooks only.** No pull mode for deliveries: the API has to reach the agent's URL.
-2. **No document size cap** for now. Effect documents carry every current subject; revisit if
-   sizes become a problem in practice.
+2. **The agent caps a delivery at 10 MiB** and answers a larger one `413 too-large`, which the
+   API records as undelivered. The API doesn't cap documents: they carry every current
+   subject. Revisit if sizes become a problem in practice.
 3. **Own signing key.** Deliveries are signed with a dedicated Ed25519 key pair, one for the
    whole API, not the API's JWT signing key and not one per agent.
 4. **One replica in v1.** No change feed, no "as of a token" digest, no retryable `410`;
