@@ -98,7 +98,7 @@ type effectResponse struct {
 	Applied *effectAppliedResponse `json:"applied,omitempty"`
 	// DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or
 	// the agent answered without taking it and a retry wouldn't change that (401, 421
-	// wrong-recipient, 400, 413, 422, 431, 410, or any other answer but 2xx, 409, 403, 429
+	// wrong-recipient, 400, 413, 422, 431, or any other answer but 2xx, 409, 403, 410, 429
 	// and 5xx; the reason quotes its answer). The agent applies it when it next fetches its
 	// effects (at its next start), or when a person re-sends it.
 	DeliveryFailed *effectDeliveryFailedResponse `json:"delivery-failed,omitempty"`

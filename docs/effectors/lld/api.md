@@ -120,7 +120,7 @@ it, so they may start matching without a write. `rules.sweep` re-evaluates them.
 | `applied_message` | text null | |
 | `applied_links`, `applied_refs` | jsonb | `refs` merged key by key ([status](../wire-interface.md#status)) |
 | `applied_at` | timestamptz null | |
-| `undelivered_generation`, `undelivered_at`, `undelivered_reason` | bigint, timestamptz, text null | A generation whose delivery gave up after 24h, or that the agent answered without taking it (every answer but `2xx`, `409`, `403`, `429` and `5xx`), when and why. Not a report: cleared by the agent's report of it (or a later one), or a successful delivery of it or a later generation |
+| `undelivered_generation`, `undelivered_at`, `undelivered_reason` | bigint, timestamptz, text null | A generation whose delivery gave up after 24h, or that the agent answered without taking it (every answer but `2xx`, `409`, `403`, `410`, `429` and `5xx`), when and why. Not a report: cleared by the agent's report of it (or a later one), or a successful delivery of it or a later generation |
 | `held` | bool | Whether it's in the agent's held set ([what the agent holds](../wire-interface.md#what-the-agent-holds)) |
 
 ### `EffectSubject` (`ccf_effect_subjects`)
@@ -281,7 +281,9 @@ Per (rule action, target), in one transaction with `SELECT … FOR UPDATE` on th
   policy: exponential with jitter, capped at 1h between attempts, giving up after 24h → the
   generation is recorded as undelivered (`undelivered_*`); the applied report is left alone.
   An answer that ends the delivery without delivering it (`401`, `421`, `400`, `413`, `422`,
-  `431`, `410`, anything else but `2xx`, `409`, `403`) is recorded the same way, not retried.
+  `431`, anything else but `2xx`, `409`, `403`, `410`) is recorded the same way, not retried.
+  A `410` degrades the rule action only: the agent holds that delivery and applies it when
+  the action is registered again.
 - `EffectDelivery` row per attempt.
 
 ### `effector.verify(agent_id)`

@@ -170,9 +170,7 @@ func (s *DelivererSuite) TestResponses() {
 	var action effectors.RuleAction
 	s.Require().NoError(s.DB.First(&action, "id = ?", effect.RuleActionID).Error)
 	s.Equal(effectors.RuleActionStatusDegraded, action.Status)
-	s.Require().NotNil(s.reload(effect.ID).UndeliveredGeneration, "a 410 is recorded, for a re-send once the action is back")
-	s.Equal(Done, deliver(http.StatusOK, false).Next)
-	s.Nil(s.reload(effect.ID).UndeliveredGeneration)
+	s.Nil(s.reload(effect.ID).UndeliveredGeneration, "a 410 isn't recorded: the agent holds the delivery and applies it when the action is registered again")
 
 	// A refused target is the rule action's problem: recorded against it, the agent stays
 	// ready.
@@ -205,7 +203,7 @@ func (s *DelivererSuite) TestResponses() {
 	s.Equal(int64(1), *reloaded.UndeliveredGeneration)
 
 	rows := s.deliveries(effect.ID)
-	s.Len(rows, 9)
+	s.Len(rows, 8)
 	for i, r := range rows {
 		s.Equal(i+1, r.Attempt)
 		s.Equal(WebhookID(effect.ID, 1), r.WebhookID, "the same webhook-id on every attempt")
@@ -269,7 +267,6 @@ func (s *DelivererSuite) TestUndeliveredAnswersAreRecordedAndResent() {
 	}{
 		{http.StatusUnauthorized, `{"error":"bad-signature","message":"no key verifies it"}`, "(401, not retried): bad-signature: no key verifies it", true},
 		{http.StatusMisdirectedRequest, `{"error":"wrong-recipient","message":"addressed to another agent"}`, "(421, not retried): wrong-recipient: addressed to another agent", true},
-		{http.StatusGone, `{"error":"unknown-action","message":"notify-owner"}`, "(410, not retried): unknown-action", false},
 		{http.StatusNotFound, "404 page not found\n", "(404, not retried): 404 page not found", false},
 		{http.StatusMethodNotAllowed, "", "(405, not retried): Method Not Allowed", false},
 		{http.StatusFound, "", "(302, not retried): Found", false},

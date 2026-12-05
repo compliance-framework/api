@@ -149,16 +149,14 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 		}
 		return Outcome{Next: Done}
 	case code == http.StatusGone:
-		// The agent doesn't have the effector action: the rule action is degraded. Nothing
-		// re-sends the generation when the action is registered again, so it's recorded too,
-		// for a person to re-send.
-		reason := refusalReason(code, resp.Body)
-		log.Warnw("The agent doesn't have the effector action; the rule action is degraded", "effector_action", effect.EffectorAction, "reason", reason)
+		// The agent doesn't have the effector action: the rule action is degraded. It isn't
+		// recorded as undelivered: the agent holds a delivery it answered 410, and applies it
+		// (and reports it) when a config change registers the action again.
+		log.Warnw("The agent doesn't have the effector action; the rule action is degraded", "effector_action", effect.EffectorAction, "reason", refusalReason(code, resp.Body))
 		if err := db.Model(&effectors.RuleAction{}).Where("id = ?", effect.RuleActionID).
 			Update("status", effectors.RuleActionStatusDegraded).Error; err != nil {
 			log.Warnw("Failed to mark the rule action degraded", "error", err)
 		}
-		d.recordUndelivered(ctx, &effect, reason)
 		return Outcome{Next: Done}
 	case code == http.StatusUnauthorized, code == http.StatusMisdirectedRequest:
 		// The agent can't take any delivery: no key it holds verifies the signature (401), or

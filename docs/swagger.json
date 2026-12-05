@@ -44052,7 +44052,7 @@
                     "type": "string"
                 },
                 "delivery-failed": {
-                    "description": "DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or\nthe agent answered without taking it and a retry wouldn't change that (401, 421\nwrong-recipient, 400, 413, 422, 431, 410, or any other answer but 2xx, 409, 403, 429\nand 5xx; the reason quotes its answer). The agent applies it when it next fetches its\neffects (at its next start), or when a person re-sends it.",
+                    "description": "DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or\nthe agent answered without taking it and a retry wouldn't change that (401, 421\nwrong-recipient, 400, 413, 422, 431, or any other answer but 2xx, 409, 403, 410, 429\nand 5xx; the reason quotes its answer). The agent applies it when it next fetches its\neffects (at its next start), or when a person re-sends it.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handler.effectDeliveryFailedResponse"

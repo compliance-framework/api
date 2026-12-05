@@ -187,8 +187,9 @@ Target patterns follow the [target pattern grammar](effector-interface.md#target
 
 The agent's actions are the ones its fresh instance last registered. A rule action is
 `degraded` when no fresh instance of the agent registers its action. A delivery that reaches
-an agent without the action gets `410`: the rule action turns `degraded`, and the generation
-is recorded as undelivered, for a person to re-send once the action is back.
+an agent without the action gets `410`, and the rule action turns `degraded`. The agent holds
+that delivery and applies it when a config change registers the action again, so it isn't
+recorded as undelivered.
 
 ### Heartbeat
 
@@ -370,7 +371,7 @@ generation created before that report arrived.
 | `401` | Signature rejected: the agent can't take any delivery. Recorded as undelivered, with the agent's answer, no retries; the agent's effector turns `failing` |
 | `421` | The delivery names another agent (`wrong-recipient`): the agent's URL reaches the wrong agent, so no delivery to it can succeed. Recorded as undelivered, with the agent's answer, no retries; the agent's effector turns `failing`, like a `401` |
 | `400`, `413`, `422`, `431` | The agent can't take this delivery: a malformed body or another `ccf-effector-protocol` (`400`), a body over its 10 MiB cap (`413`), an unknown event type (`422`), headers too large (`431`). Recorded as undelivered, with the agent's answer, no retries. The agent's status doesn't change |
-| `410` | The agent doesn't have the effector action: the rule action turns `degraded`, and the generation is recorded as undelivered, no retries. Registering the action again turns the rule action `ok` but doesn't re-send anything: a person re-sends the effect |
+| `410` | The agent doesn't have the effector action: the rule action turns `degraded`, no retries. Not recorded as undelivered: the agent holds the delivery and applies it (and reports it) when a config change registers the action again, which also turns the rule action `ok` |
 | `403` | The agent refused the target (`target-not-allowed`, `target-value-invalid`, `target-mismatch`): recorded as an error of the rule action for the effect's subjects, no retries. The agent's status doesn't change. `target-mismatch` means `target.scheme` or `target.value` disagrees with `target.identity`: the agent's allowlist checks the identity while plugins act on scheme and value, so it refuses the pair. The API always builds them from one identity, so only a document built by something else (or a faulty API) gets it |
 | Anything else (`3xx`, since redirects aren't followed; `404`, `405`, any other `4xx`) | Recorded as undelivered, with the agent's answer, no retries. The agent's status doesn't change |
 
@@ -391,12 +392,14 @@ deliveries, so recovering one that didn't arrive is the API's job:
 2. **Recorded failures.** Every answer that ends a delivery without delivering it records the
    generation as undelivered: the effect shows `delivery-failed`, with why (the agent's
    answer, bounded, or that the API gave up). That is the 24h give-up, and every answer
-   except `2xx`, `409`, `403`, `429` and `5xx`: `401`, `421`, `400`, `413`, `422`, `431`,
-   `410`, and anything else. It's not a report: the effect's `applied` block stays what the
+   except `2xx`, `409`, `403`, `410`, `429` and `5xx`: `401`, `421`, `400`, `413`, `422`,
+   `431`, and anything else. It's not a report: the effect's `applied` block stays what the
    agent last reported. The agent's report of that generation, or a later successful
    delivery, clears it.
    - Handled otherwise: `409` counts as delivered; `403` is recorded against the rule action
-     (its target), not the effect, since re-sending it to the same target can't succeed.
+     (its target), not the effect, since re-sending it to the same target can't succeed;
+     `410` degrades the rule action, and the agent holds the delivery and applies it when
+     the action is registered again.
    - The agent turns `failing` on the give-up, `401` and `421`, which affect every delivery
      to it, and turns `ready` again on its next successful delivery.
 3. **Re-send** (`POST /api/effects/{id}/redeliver`), by a person who sees the failure:
