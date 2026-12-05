@@ -740,64 +740,6 @@
                 ]
             }
         },
-        "/admin/agents/{id}/effector/resync": {
-            "post": {
-                "description": "Asks the agent to fetch every effect again: its next heartbeat is answered with resync.",
-                "tags": [
-                    "Agents"
-                ],
-                "summary": "Resync an agent's effects",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Agent ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "202": {
-                        "description": "Accepted"
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/api.Error"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "OAuth2Password": []
-                    }
-                ]
-            }
-        },
         "/admin/agents/{id}/instances": {
             "get": {
                 "description": "One page of summaries of the instances that reported or heartbeated with a config digest, most recently seen first, with the derived status (pending and unknown are server-derived), sync status and staleness. meta.counts and meta.desired-revision cover all of the agent's instances, not just the page; meta.page, meta.limit, meta.total and meta.total-pages describe the page. A limit above 25 is capped at 25, since one instance's summary can reach about 3 MiB once encoded. Base/effective configs are on the instance detail route.",
@@ -4267,7 +4209,7 @@
         },
         "/agent/heartbeat": {
             "post": {
-                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"resync\", \"delivery_keys\"}} (snake_case); others get none. A NUL character in effector.held_digest is a 400.",
+                "description": "Creates a new heartbeat record for monitoring. An authenticated agent heartbeat also refreshes the instance's last-seen time; with config_digest (new agents, mode != off) it records config_revision/config_digest and registers the instance if needed. That registration is authorized by heartbeat:ingest, not agent:sync: removing sync from an agent's role stops overlay fetches and config reports, not instance registration by heartbeats. An agent-authenticated heartbeat with an effector block gets a body: {\"effector\": {\"delivery_keys\"}} (snake_case); others get none. The effector block's held_digest, which older agents send, is ignored, and the response has no resync: agents fetch their effects at startup only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5605,7 +5547,7 @@
         },
         "/effects/{id}/redeliver": {
             "post": {
-                "description": "Applies an active or finished effect again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied. 409 for a pending or inactive effect.",
+                "description": "Re-sends an effect. When its latest generation is undelivered (delivery-failed shows that generation: retries ran out or the agent refused it), that same generation is delivered again, in any state, with no new generation: this is how a lost cleared reaches the agent. Otherwise an active or finished effect is applied again: a new generation with transition redelivered and the same content, so the agent doesn't drop it as already applied; any other effect is a 409.",
                 "produces": [
                     "application/json"
                 ],
@@ -38736,9 +38678,6 @@
                         "$ref": "#/definitions/effector.EffectorInstanceView"
                     }
                 },
-                "resync-requested": {
-                    "type": "boolean"
-                },
                 "status": {
                     "description": "Status is not-set, pending-verify, ready or failing.",
                     "type": "string"
@@ -38820,9 +38759,6 @@
                     "type": "boolean"
                 },
                 "heartbeat-at": {
-                    "type": "string"
-                },
-                "held-digest": {
                     "type": "string"
                 },
                 "instance-id": {
@@ -42633,7 +42569,7 @@
                     "type": "string"
                 },
                 "effector": {
-                    "description": "Effector is sent by agents running effector plugins: the registration revision and\nthe digest of the effects the agent holds. Honored only on agent-authenticated\nheartbeats.",
+                    "description": "Effector is sent by agents running effector plugins: the registration revision.\nHonored only on agent-authenticated heartbeats. A held_digest older agents send is\nignored.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.EffectorHeartbeat"
@@ -44116,7 +44052,7 @@
                     "type": "string"
                 },
                 "delivery-failed": {
-                    "description": "DeliveryFailed: the delivery of a generation gave up after 24h. The agent applies it\nwhen it next fetches its effects (a resync once it's back).",
+                    "description": "DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or\nthe agent refused it (400, 413, 422, 431; the reason quotes its answer). The agent\napplies it when it next fetches its effects (at its next start), or when a person\nre-sends it.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/handler.effectDeliveryFailedResponse"
@@ -58457,10 +58393,6 @@
         "types.EffectorHeartbeat": {
             "type": "object",
             "properties": {
-                "held_digest": {
-                    "description": "sha256 over the sorted (effect ID, generation) pairs held",
-                    "type": "string"
-                },
                 "registration_revision": {
                     "type": "integer"
                 }
@@ -58474,9 +58406,6 @@
                     "items": {
                         "$ref": "#/definitions/types.DeliveryKey"
                     }
-                },
-                "resync": {
-                    "type": "boolean"
                 }
             }
         },

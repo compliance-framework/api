@@ -39,10 +39,10 @@ func (f *fakeScheduler) EnqueueTick(_ context.Context, id uuid.UUID, at time.Tim
 	return nil
 }
 
-func (f *fakeScheduler) EnqueueDeliver(_ context.Context, id uuid.UUID, gen int64) error {
+func (f *fakeScheduler) EnqueueDeliver(_ context.Context, d effects.DeliverArgs) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.deliveries = append(f.deliveries, effects.DeliverArgs{EffectID: id, Generation: gen})
+	f.deliveries = append(f.deliveries, d)
 	return nil
 }
 
@@ -71,7 +71,7 @@ func (failingScheduler) EnqueueTick(context.Context, uuid.UUID, time.Time) error
 	return errors.New("queue down")
 }
 
-func (failingScheduler) EnqueueDeliver(context.Context, uuid.UUID, int64) error {
+func (failingScheduler) EnqueueDeliver(context.Context, effects.DeliverArgs) error {
 	return errors.New("queue down")
 }
 

@@ -142,7 +142,7 @@ func (s *EffectsApiSuite) TestRedeliver() {
 	s.Equal(int64(2), resp.Data.Generation)
 	s.Equal(effects.TransitionRedelivered, resp.Data.Transition)
 	s.Equal(effectors.EffectStateActive, resp.Data.State)
-	s.Equal([]effectsDeliverCall{{e.ID, 2}}, s.jobs.deliveries)
+	s.Equal([]effects.DeliverArgs{{EffectID: e.ID, Generation: 2}}, s.jobs.deliveries)
 
 	var history []effectors.EffectHistory
 	s.Require().NoError(s.DB.Where("effect_id = ?", e.ID).Find(&history).Error)
@@ -152,6 +152,93 @@ func (s *EffectsApiSuite) TestRedeliver() {
 	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Update("state", effectors.EffectStateInactive).Error)
 	s.Equal(http.StatusConflict, s.do(http.MethodPost, "/api/effects/"+e.ID.String()+"/redeliver", nil).Code)
 	s.Equal(http.StatusNotFound, s.do(http.MethodPost, "/api/effects/"+uuid.NewString()+"/redeliver", nil).Code)
+}
+
+// An effect whose latest generation is undelivered is re-sent as that same generation, in any
+// state: a lost cleared reaches the agent. One whose latest generation was delivered keeps
+// the usual redeliver: a new generation for an active or finished effect, a 409 otherwise.
+func (s *EffectsApiSuite) TestRedeliverUndelivered() {
+	agent, err := s.CreateAgent("notify")
+	s.Require().NoError(err)
+	rule := seedRule(&s.IntegrationTestSuite, "r", *agent.ID)
+	e := activeEffect(&s.IntegrationTestSuite, rule, rule.Actions[0])
+	set := func(generation int64, state, transition string, undelivered *int64) {
+		at, reason := time.Now(), "the agent refused the delivery (422, not retried): unknown-event"
+		updates := map[string]any{"generation": generation, "state": state, "transition": transition,
+			"undelivered_generation": undelivered, "undelivered_at": nil, "undelivered_reason": nil}
+		if undelivered != nil {
+			updates["undelivered_at"], updates["undelivered_reason"] = at, reason
+		}
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(updates).Error)
+		s.jobs.reset()
+	}
+	redeliver := func() (int, effectResponse) {
+		rec := s.do(http.MethodPost, "/api/effects/"+e.ID.String()+"/redeliver", nil)
+		var resp GenericDataResponse[effectResponse]
+		if rec.Code == http.StatusOK {
+			s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &resp))
+		}
+		return rec.Code, resp.Data
+	}
+	generations := func() int64 {
+		var n int64
+		s.Require().NoError(s.DB.Model(&effectors.EffectHistory{}).Where("effect_id = ?", e.ID).Count(&n).Error)
+		return n
+	}
+
+	// The cleared generation 2 wasn't delivered: it's sent again, still generation 2.
+	set(2, effectors.EffectStateInactive, types.EffectTransitionCleared, new(int64(2)))
+	code, got := redeliver()
+	s.Require().Equal(http.StatusOK, code)
+	s.Equal(int64(2), got.Generation)
+	s.Equal(types.EffectTransitionCleared, got.Transition)
+	s.Equal(effectors.EffectStateInactive, got.State)
+	s.Require().NotNil(got.DeliveryFailed, "still failed until a delivery succeeds")
+	s.Require().Len(s.jobs.deliveries, 1)
+	resend := s.jobs.deliveries[0]
+	s.Equal(e.ID, resend.EffectID)
+	s.Equal(int64(2), resend.Generation)
+	s.NotZero(resend.Resend, "a re-send isn't the generation's first delivery job")
+	s.Zero(generations(), "no new generation")
+
+	// Again: another delivery job, not deduplicated against the first.
+	code, _ = redeliver()
+	s.Require().Equal(http.StatusOK, code)
+	s.Require().Len(s.jobs.deliveries, 2)
+	s.NotEqual(resend.Resend, s.jobs.deliveries[1].Resend)
+
+	// Pending (matched again inside for), still undelivered: sent again too.
+	set(2, effectors.EffectStatePending, types.EffectTransitionCleared, new(int64(2)))
+	code, got = redeliver()
+	s.Require().Equal(http.StatusOK, code)
+	s.Equal(int64(2), got.Generation)
+	s.Require().Len(s.jobs.deliveries, 1)
+	s.Equal(int64(2), s.jobs.deliveries[0].Generation)
+
+	// A delivered cleared generation: nothing to re-send, and an inactive effect isn't applied
+	// again.
+	set(2, effectors.EffectStateInactive, types.EffectTransitionCleared, nil)
+	code, _ = redeliver()
+	s.Equal(http.StatusConflict, code)
+	s.Empty(s.jobs.deliveries)
+
+	// An active effect whose latest generation is undelivered: the same generation again.
+	set(3, effectors.EffectStateActive, types.EffectTransitionActivated, new(int64(3)))
+	code, got = redeliver()
+	s.Require().Equal(http.StatusOK, code)
+	s.Equal(int64(3), got.Generation)
+	s.Equal(types.EffectTransitionActivated, got.Transition)
+	s.Zero(generations())
+
+	// An older generation is undelivered and the latest isn't: the usual redeliver, a new
+	// generation.
+	set(4, effectors.EffectStateActive, types.EffectTransitionUpdated, new(int64(3)))
+	code, got = redeliver()
+	s.Require().Equal(http.StatusOK, code)
+	s.Equal(int64(5), got.Generation)
+	s.Equal(effects.TransitionRedelivered, got.Transition)
+	s.Equal([]effects.DeliverArgs{{EffectID: e.ID, Generation: 5}}, s.jobs.deliveries)
+	s.Equal(int64(1), generations())
 }
 
 func (s *EffectsApiSuite) deliverRows(processed bool) []effectors.DomainEvent {
@@ -189,6 +276,19 @@ func (s *EffectsApiSuite) TestRedeliverIsDurable() {
 	var payload effects.DeliverPayload
 	s.Require().NoError(json.Unmarshal(pending[0].Payload, &payload))
 	s.Equal(int64(3), payload.Generation)
+	s.Zero(payload.Resend)
+
+	// A re-send of an undelivered generation is written to the outbox the same way, with its
+	// resend, so the dispatcher enqueues the same job.
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Update("undelivered_generation", 3).Error)
+	s.Require().NoError(s.DB.Model(&effectors.DomainEvent{}).Where("id = ?", pending[0].ID).Update("processed_at", time.Now()).Error)
+	rec = s.do(http.MethodPost, "/api/effects/"+e.ID.String()+"/redeliver", nil)
+	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
+	pending = s.deliverRows(false)
+	s.Require().Len(pending, 1)
+	s.Require().NoError(json.Unmarshal(pending[0].Payload, &payload))
+	s.Equal(int64(3), payload.Generation)
+	s.NotZero(payload.Resend)
 }
 
 // Without effector jobs (effectors or the worker service off) redelivering answers 503.

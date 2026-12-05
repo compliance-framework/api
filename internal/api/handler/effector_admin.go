@@ -28,7 +28,6 @@ func NewEffectorAdminHandler(sugar *zap.SugaredLogger, svc *effector.Service) *E
 func (h *EffectorAdminHandler) Register(g *echo.Group, readGuard, adminGuard echo.MiddlewareFunc) {
 	g.GET("/:id/effector", h.Get, readGuard)
 	g.PUT("/:id/effector", h.Put, adminGuard)
-	g.POST("/:id/effector/resync", h.Resync, adminGuard)
 }
 
 type agentEffectorRequest struct {
@@ -108,29 +107,4 @@ func (h *EffectorAdminHandler) Put(ctx *echo.Context) error {
 		return h.fail(ctx, "set base URL", err)
 	}
 	return ctx.JSON(http.StatusOK, GenericDataResponse[effector.AgentEffectorView]{Data: *view})
-}
-
-// Resync godoc
-//
-//	@Summary		Resync an agent's effects
-//	@Description	Asks the agent to fetch every effect again: its next heartbeat is answered with resync.
-//	@Tags			Agents
-//	@Param			id	path	string	true	"Agent ID"
-//	@Success		202	"Accepted"
-//	@Failure		400	{object}	api.Error
-//	@Failure		401	{object}	api.Error
-//	@Failure		403	{object}	api.Error
-//	@Failure		404	{object}	api.Error
-//	@Failure		500	{object}	api.Error
-//	@Security		OAuth2Password
-//	@Router			/admin/agents/{id}/effector/resync [post]
-func (h *EffectorAdminHandler) Resync(ctx *echo.Context) error {
-	id, err := uuid.Parse(ctx.Param("id"))
-	if err != nil {
-		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
-	}
-	if err := h.svc.RequestResync(ctx.Request().Context(), id); err != nil {
-		return h.fail(ctx, "resync", err)
-	}
-	return ctx.NoContent(http.StatusAccepted)
 }

@@ -45,10 +45,10 @@ func (r *recordingScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.U
 func (r *recordingScheduler) EnqueueExpiry(context.Context, string, uuid.UUID, time.Time) error {
 	return nil
 }
-func (r *recordingScheduler) EnqueueDeliver(_ context.Context, id uuid.UUID, gen int64) error {
+func (r *recordingScheduler) EnqueueDeliver(_ context.Context, d effects.DeliverArgs) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.deliveries = append(r.deliveries, effects.DeliverArgs{EffectID: id, Generation: gen})
+	r.deliveries = append(r.deliveries, d)
 	return nil
 }
 
@@ -105,7 +105,7 @@ func (s *EffectorAdminApiSuite) view(agentID uuid.UUID) effector.AgentEffectorVi
 	return resp.Data
 }
 
-func (s *EffectorAdminApiSuite) TestBaseURLAndResync() {
+func (s *EffectorAdminApiSuite) TestBaseURL() {
 	agent, err := s.CreateAgent("platform-notify")
 	s.Require().NoError(err)
 	path := "/api/admin/agents/" + agent.ID.String() + "/effector"
@@ -143,8 +143,8 @@ func (s *EffectorAdminApiSuite) TestBaseURLAndResync() {
 	s.Empty(v.VerifiedKid)
 	s.Nil(v.VerifiedAt)
 
-	s.Equal(http.StatusAccepted, s.do(http.MethodPost, path+"/resync", nil).Code)
-	s.True(s.view(*agent.ID).ResyncRequested)
+	// There's no admin resync (agents fetch their effects at startup only).
+	s.Equal(http.StatusNotFound, s.do(http.MethodPost, path+"/resync", nil).Code)
 
 	// Instances, actions and rule actions show up.
 	instance := uuid.New()
@@ -226,7 +226,6 @@ func (s *EffectorAdminApiSuite) TestRoutesNeedAUser() {
 	for _, r := range []struct{ method, path string }{
 		{http.MethodGet, "/api/admin/agents/" + agent.ID.String() + "/effector"},
 		{http.MethodPut, "/api/admin/agents/" + agent.ID.String() + "/effector"},
-		{http.MethodPost, "/api/admin/agents/" + agent.ID.String() + "/effector/resync"},
 	} {
 		rec := httptest.NewRecorder()
 		s.server.E().ServeHTTP(rec, httptest.NewRequest(r.method, r.path, nil))
@@ -234,5 +233,4 @@ func (s *EffectorAdminApiSuite) TestRoutesNeedAUser() {
 	}
 	s.Equal(http.StatusBadRequest, s.do(http.MethodGet, "/api/admin/agents/nope/effector", nil).Code)
 	s.Equal(http.StatusNotFound, s.do(http.MethodGet, "/api/admin/agents/"+uuid.NewString()+"/effector", nil).Code)
-	s.Equal(http.StatusNotFound, s.do(http.MethodPost, "/api/admin/agents/"+uuid.NewString()+"/effector/resync", nil).Code)
 }

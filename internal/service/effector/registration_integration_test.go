@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -37,7 +38,7 @@ func (j *recordingJobs) EnqueueEffectorVerify(_ context.Context, agentID uuid.UU
 }
 
 // EnqueueEffectDeliver is never called by registration.
-func (j *recordingJobs) EnqueueEffectDeliver(context.Context, uuid.UUID, int64) error {
+func (j *recordingJobs) EnqueueEffectDeliver(context.Context, effects.DeliverArgs) error {
 	return nil
 }
 

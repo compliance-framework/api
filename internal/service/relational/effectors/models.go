@@ -203,10 +203,11 @@ type Effect struct {
 	AppliedLinks      datatypes.JSON `gorm:"type:jsonb"`
 	AppliedRefs       datatypes.JSON `gorm:"type:jsonb"`
 	AppliedAt         *time.Time     `gorm:""`
-	// Undelivered* record a generation whose delivery gave up (24h): when and why. The agent
-	// never received it, so it isn't a report; the agent applies it when it next fetches its
-	// effects. Cleared once a delivery of that generation or a later one succeeds, or the
-	// agent reports one.
+	// Undelivered* record a generation whose delivery failed for good: retries ran out
+	// (24h), or the agent refused it in a way a retry doesn't change (400, 413, 422, 431).
+	// When and why. The agent never accepted it, so it isn't a report; the agent applies it
+	// when it next fetches its effects, or when a person re-sends it. Cleared once a delivery
+	// of that generation or a later one succeeds, or the agent reports one.
 	UndeliveredGeneration *int64     `gorm:""`
 	UndeliveredAt         *time.Time `gorm:""`
 	UndeliveredReason     *string    `gorm:"type:text"`
@@ -297,14 +298,13 @@ func (RuleError) TableName() string { return "ccf_rule_errors" }
 // AgentEffector is an agent's effector side: where the API delivers to and whether that URL
 // is verified.
 type AgentEffector struct {
-	AgentID         uuid.UUID  `gorm:"type:uuid;primaryKey"`
-	BaseURL         string     `gorm:"type:text"`
-	Status          string     `gorm:"type:text;not null;default:'not-set'"`
-	VerifiedAt      *time.Time `gorm:""`
-	VerifiedKid     *string    `gorm:"type:text"`
-	ResyncRequested bool       `gorm:"not null;default:false"`
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	AgentID     uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	BaseURL     string     `gorm:"type:text"`
+	Status      string     `gorm:"type:text;not null;default:'not-set'"`
+	VerifiedAt  *time.Time `gorm:""`
+	VerifiedKid *string    `gorm:"type:text"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 func (AgentEffector) TableName() string { return "ccf_agent_effectors" }
@@ -317,7 +317,6 @@ type AgentEffectorInstance struct {
 	BodyDigest   string     `gorm:"type:text"`
 	Version      string     `gorm:"type:text"`
 	RegisteredAt time.Time  `gorm:"not null"`
-	HeldDigest   *string    `gorm:"type:text"`
 	HeartbeatAt  *time.Time `gorm:""`
 }
 

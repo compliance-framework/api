@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/compliance-framework/api/sdk/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
+	"gorm.io/gorm"
 )
 
 func TestDelivererIntegration(t *testing.T) {
@@ -206,6 +208,43 @@ func (s *DelivererSuite) TestResponses() {
 	}
 }
 
+// An answer the agent will give again on a retry (a body or headers it can't take) is
+// recorded like a give-up, for people to see and re-send: undelivered, with the agent's
+// answer. It isn't retried, and the agent, which answered, stays ready.
+func (s *DelivererSuite) TestPermanentRefusalsAreRecorded() {
+	effect, agentID := s.seed(effectors.AgentEffectorReady)
+	d := s.deliverer()
+	for _, tc := range []struct {
+		status int
+		body   string
+		reason string
+	}{
+		{http.StatusBadRequest, `{"error":"malformed-body","message":"missing effect"}`, "(400, not retried): malformed-body: missing effect"},
+		{http.StatusRequestEntityTooLarge, `{"error":"too-large","message":"body exceeds 10 MiB"}`, "(413, not retried): too-large: body exceeds 10 MiB"},
+		{http.StatusUnprocessableEntity, `{"error":"unknown-event","message":"unknown event type effect.apply"}`, "(422, not retried): unknown-event"},
+		{http.StatusRequestHeaderFieldsTooLarge, "", "(431, not retried): Request Header Fields Too Large"},
+	} {
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
+			Updates(map[string]any{"undelivered_generation": nil, "undelivered_at": nil, "undelivered_reason": nil}).Error)
+		s.mu.Lock()
+		s.status, s.body = tc.status, tc.body
+		s.mu.Unlock()
+		s.Equal(Done, d.Deliver(context.Background(), effect.ID, 1, 1, time.Now(), false).Next, "%d isn't retried", tc.status)
+
+		var e effectors.Effect
+		s.Require().NoError(s.DB.First(&e, "id = ?", effect.ID).Error)
+		s.Require().NotNil(e.UndeliveredGeneration, "%d", tc.status)
+		s.Equal(int64(1), *e.UndeliveredGeneration)
+		s.NotNil(e.UndeliveredAt)
+		s.Require().NotNil(e.UndeliveredReason)
+		s.Contains(*e.UndeliveredReason, tc.reason)
+		s.Nil(e.AppliedGeneration, "a refusal isn't a report")
+		var ae effectors.AgentEffector
+		s.Require().NoError(s.DB.First(&ae, "agent_id = ?", agentID).Error)
+		s.Equal(effectors.AgentEffectorReady, ae.Status, "%d doesn't make the agent failing", tc.status)
+	}
+}
+
 func (s *DelivererSuite) TestTimeoutRetries() {
 	effect, agentID := s.seed(effectors.AgentEffectorReady)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -253,7 +292,7 @@ func (s *DelivererSuite) TestTransportErrorIsStorable() {
 
 // agentEntry is the agent's effect store entry (compliance-framework/agent,
 // internal/effector/entry.go), verbatim but for its name and the fields the test doesn't
-// use. On a resync and at startup the agent applies a fetched effect only when Behind.
+// use. At startup the agent applies a fetched effect only when Behind.
 type agentEntry struct {
 	Effect types.Effect
 }
@@ -270,7 +309,7 @@ func (e *agentEntry) Behind() bool {
 }
 
 // A delivery that gives up isn't a report of its generation: the applied report stays the
-// agent's last one, so the effect the agent fetches on a resync is behind and the agent
+// agent's last one, so the effect the agent fetches at its next start is behind and the agent
 // applies it. The agent's report of that generation releases it (held) and clears the
 // undelivered record, and so does a later generation's successful delivery.
 func (s *DelivererSuite) TestGiveUpIsNotAReport() {
@@ -307,7 +346,7 @@ func (s *DelivererSuite) TestGiveUpIsNotAReport() {
 	s.Contains(*e.UndeliveredReason, "503")
 	s.True(e.Held)
 
-	// The agent is back: the resync fetches its effects, and generation 2 is behind.
+	// The agent restarts: it fetches its effects, and generation 2 is behind.
 	docs, _, err := svc.ListEffects(ctx, agentID, "", "", "", 100)
 	s.Require().NoError(err)
 	s.Require().Len(docs, 1)
@@ -339,6 +378,46 @@ func (s *DelivererSuite) TestGiveUpIsNotAReport() {
 	s.Equal(Done, d.Deliver(ctx, effect.ID, 4, 1, time.Now(), false).Next)
 	s.Nil(reload().UndeliveredGeneration)
 	s.Equal(int64(2), *reload().AppliedGeneration, "a delivery isn't a report either")
+}
+
+// A cleared generation the agent never got is re-sent as that generation (Machine.Redeliver):
+// the agent gets the clear, and the successful delivery clears the undelivered record.
+func (s *DelivererSuite) TestResendOfAnUndeliveredClear() {
+	ctx := context.Background()
+	effect, _ := s.seed(effectors.AgentEffectorReady)
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).
+		Updates(map[string]any{"generation": 2, "state": effectors.EffectStateInactive, "transition": types.EffectTransitionCleared}).Error)
+	d := s.deliverer()
+	s.mu.Lock()
+	s.status = http.StatusUnprocessableEntity
+	s.mu.Unlock()
+	s.Equal(Done, d.Deliver(ctx, effect.ID, 2, 1, time.Now(), false).Next)
+
+	out := &effects.Outcome{}
+	var resent *effectors.Effect
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		resent, err = effects.NewMachine(tx, time.Now(), out).Redeliver(effect.ID)
+		return err
+	}))
+	s.Equal(int64(2), resent.Generation, "no new generation")
+	s.Require().Len(out.Deliveries, 1)
+	s.Equal(int64(2), out.Deliveries[0].Generation)
+	s.NotZero(out.Deliveries[0].Resend)
+
+	s.mu.Lock()
+	s.status = http.StatusAccepted
+	s.received = nil
+	s.mu.Unlock()
+	s.Equal(Done, d.Deliver(ctx, effect.ID, out.Deliveries[0].Generation, 1, time.Now(), false).Next)
+	s.Require().Len(s.received, 1)
+	s.Equal(types.EffectEventClear, s.received[0].hook.Type)
+	s.Equal(int64(2), s.received[0].hook.Effect.Generation)
+	s.Equal(WebhookID(effect.ID, 2), s.received[0].header.Get(HeaderWebhookID), "the generation's webhook-id")
+	var e effectors.Effect
+	s.Require().NoError(s.DB.First(&e, "id = ?", effect.ID).Error)
+	s.Nil(e.UndeliveredGeneration)
+	s.Nil(e.UndeliveredReason)
 }
 
 func (s *DelivererSuite) TestOtherOutcomes() {

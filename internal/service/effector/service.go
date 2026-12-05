@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
@@ -128,8 +129,8 @@ func bodyDigest(reg types.EffectorRegistration) (string, error) {
 // Lock order: the agent's row (shared, lockLiveAgent), then the instance's row, then its
 // actions. Deleting the agent locks its row first (DeleteAgentEffector), so the two never
 // interleave, and PruneInstances takes the instance before its actions, skipping one a
-// registration holds. SetBaseURL and RequestResync take the agent's row the same way before
-// the agent's effector row. Last, RecheckRuleActions updates the agent's rule actions in id
+// registration holds. SetBaseURL takes the agent's row the same way before the agent's
+// effector row. Last, RecheckRuleActions updates the agent's rule actions in id
 // order, the order DeleteAgent locks the actions of the rules it deletes in.
 func (s *Service) Register(ctx context.Context, agentID uuid.UUID, credentialID *uuid.UUID, instanceID uuid.UUID, reg types.EffectorRegistration) (*types.EffectorRegistrationResult, error) {
 	reg, err := StorableRegistration(reg)
@@ -307,5 +308,5 @@ func nonNilSlice[T any](s []T) []T {
 // deliveries (an admin's redeliver). The worker service implements it.
 type Jobs interface {
 	EnqueueEffectorVerify(ctx context.Context, agentID uuid.UUID) error
-	EnqueueEffectDeliver(ctx context.Context, effectID uuid.UUID, generation int64) error
+	EnqueueEffectDeliver(ctx context.Context, d effects.DeliverArgs) error
 }

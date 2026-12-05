@@ -24,3 +24,18 @@ func TestRejectionReason(t *testing.T) {
 	assert.Equal(t, "ab", rejectionReason([]byte(`{"error":"a\u0000b"}`)))
 	assert.Equal(t, "no \uFFFD", rejectionReason([]byte("no \xff")))
 }
+
+func TestRefusalReason(t *testing.T) {
+	assert.Equal(t, "the agent refused the delivery (422, not retried): unknown-event: unknown event type effect.x",
+		refusalReason(422, []byte(`{"error":"unknown-event","message":"unknown event type effect.x"}`)))
+	assert.Equal(t, "the agent refused the delivery (413, not retried): too-large", refusalReason(413, []byte(`{"error":"too-large"}`)))
+	assert.Equal(t, "the agent refused the delivery (400, not retried): bad body", refusalReason(400, []byte(" bad body\n")))
+	assert.Equal(t, "the agent refused the delivery (431, not retried): Request Header Fields Too Large", refusalReason(431, nil))
+
+	for _, code := range []int{400, 413, 422, 431} {
+		assert.True(t, permanentRefusal(code), "%d", code)
+	}
+	for _, code := range []int{200, 401, 403, 404, 409, 410, 429, 500, 503} {
+		assert.False(t, permanentRefusal(code), "%d", code)
+	}
+}

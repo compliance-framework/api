@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/compliance-framework/api/sdk"
 	"github.com/compliance-framework/api/sdk/types"
 	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/zap"
 )
@@ -36,14 +38,9 @@ func TestEffectorAgentApi(t *testing.T) {
 type recordingEffectorJobs struct {
 	mu         sync.Mutex
 	verify     []uuid.UUID
-	deliveries []effectsDeliverCall
+	deliveries []effects.DeliverArgs
 	// failDeliver makes EnqueueEffectDeliver fail.
 	failDeliver bool
-}
-
-type effectsDeliverCall struct {
-	EffectID   uuid.UUID
-	Generation int64
 }
 
 func (j *recordingEffectorJobs) EnqueueEffectorVerify(_ context.Context, agentID uuid.UUID) error {
@@ -53,13 +50,13 @@ func (j *recordingEffectorJobs) EnqueueEffectorVerify(_ context.Context, agentID
 	return nil
 }
 
-func (j *recordingEffectorJobs) EnqueueEffectDeliver(_ context.Context, effectID uuid.UUID, generation int64) error {
+func (j *recordingEffectorJobs) EnqueueEffectDeliver(_ context.Context, d effects.DeliverArgs) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.failDeliver {
 		return errors.New("queue down")
 	}
-	j.deliveries = append(j.deliveries, effectsDeliverCall{effectID, generation})
+	j.deliveries = append(j.deliveries, d)
 	return nil
 }
 
@@ -350,37 +347,37 @@ func (s *EffectorAgentApiSuite) TestHeartbeat() {
 	s.setBaseURL("https://agent.example", effectors.AgentEffectorPendingVerify)
 	_, err := s.client.Effector.Register(ctx, s.instance, notifyRegistration("https://agent.example"))
 	s.Require().NoError(err)
-	a := s.seedEffect(*s.agent.ID, "slack-user:UA", effectors.EffectStateActive, 2, true)
-	b := s.seedEffect(*s.agent.ID, "slack-user:UB", effectors.EffectStateActive, 5, true)
-	s.seedEffect(*s.agent.ID, "slack-user:UC", effectors.EffectStateInactive, 1, false)
-
-	held := effector.HeldDigest([]effector.HeldPair{{ID: b.ID.String(), Generation: 5}, {ID: a.ID.String(), Generation: 2}})
-	send := func(digest string) *types.HeartbeatResponse {
-		resp, err := s.client.Heartbeat.Send(ctx, types.Heartbeat{
-			UUID: s.instance, CreatedAt: time.Now(),
-			Effector: &types.EffectorHeartbeat{RegistrationRevision: 1, HeldDigest: digest},
-		})
-		s.Require().NoError(err)
-		s.Require().NotNil(resp.Effector)
-		return resp
-	}
 	s.jobs.reset()
-	resp := send(held)
-	s.False(resp.Effector.Resync)
+	resp, err := s.client.Heartbeat.Send(ctx, types.Heartbeat{
+		UUID: s.instance, CreatedAt: time.Now(), Effector: &types.EffectorHeartbeat{RegistrationRevision: 1},
+	})
+	s.Require().NoError(err)
+	s.Require().NotNil(resp.Effector)
 	s.Equal(s.signer.DeliveryKeys(), resp.Effector.DeliveryKeys)
 	s.Equal(1, s.jobs.verifyCount(), "pending-verify enqueues verification")
 
-	s.True(send(effector.HeldDigest(nil)).Effector.Resync, "a different held set resyncs")
-
-	// An admin's resync is answered once.
-	s.Require().NoError(s.DB.Model(&effectors.AgentEffector{}).Where("agent_id = ?", s.agent.ID).Update("resync_requested", true).Error)
-	s.True(send(held).Effector.Resync)
-	s.False(send(held).Effector.Resync)
-
 	var inst effectors.AgentEffectorInstance
 	s.Require().NoError(s.DB.First(&inst, "agent_id = ? AND instance_id = ?", s.agent.ID, s.instance).Error)
-	s.Equal(held, *inst.HeldDigest)
 	s.NotNil(inst.HeartbeatAt)
+
+	// An agent built before still sends held_digest (even a malformed one) and reads resync:
+	// the digest is ignored, and the answer has no resync, which that agent reads as false.
+	key, _, err := s.CreateAgentKey(s.agent, "old-agent")
+	s.Require().NoError(err)
+	token, err := s.GetAgentToken(s.agent, key)
+	s.Require().NoError(err)
+	body := `{"uuid": "` + s.instance.String() + `", "created_at": "2026-12-04T09:00:00Z",
+		"effector": {"registration_revision": 1, "held_digest": "sha256:\u0000"}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/agent/heartbeat", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	req.Header.Set(echo.HeaderAuthorization, "Bearer "+*token)
+	rec := httptest.NewRecorder()
+	s.server.E().ServeHTTP(rec, req)
+	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+	var raw map[string]map[string]any
+	s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &raw))
+	s.NotContains(raw["effector"], "resync")
+	s.Contains(raw["effector"], "delivery_keys")
 
 	// Without an effector block: no body.
 	resp2, err := s.client.Heartbeat.Send(ctx, types.Heartbeat{UUID: s.instance, CreatedAt: time.Now()})
@@ -445,12 +442,6 @@ func (s *EffectorAgentApiSuite) TestNULInAgentText() {
 	s.Require().True(errors.As(err, &apiErr))
 	s.Contains(apiErr.Body, `"refs.k"`)
 
-	// Heartbeat: a NUL in held_digest is a 400, not a silently dropped effector block.
-	_, err = s.client.Heartbeat.Send(ctx, types.Heartbeat{
-		UUID: s.instance, CreatedAt: time.Now(),
-		Effector: &types.EffectorHeartbeat{RegistrationRevision: 1, HeldDigest: "sha256:\x00"},
-	})
-	s.Equal(http.StatusBadRequest, apiStatus(err), "%v", err)
 }
 
 // A params schema holding bytes jsonb rejects (an unpaired surrogate escape, invalid UTF-8)

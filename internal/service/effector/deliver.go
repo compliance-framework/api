@@ -169,27 +169,71 @@ func (d *Deliverer) Deliver(ctx context.Context, effectID uuid.UUID, generation 
 		return Outcome{Next: Done}
 	case code == http.StatusTooManyRequests, code >= 500:
 		return d.retryOrGiveUp(ctx, &effect, lastAttempt, fmt.Errorf("deliver effect: agent answered %d", code))
+	case permanentRefusal(code):
+		// The agent can't take this delivery (its body or its headers), and a retry sends the
+		// same: record it as undelivered, like a give-up, for people to see and re-send. The
+		// agent's status doesn't change: it answered, and takes other deliveries.
+		reason := refusalReason(code, resp.Body)
+		log.Warnw("The agent refused a delivery; not retried", "status", code, "reason", reason)
+		d.recordUndelivered(ctx, &effect, reason)
+		return Outcome{Next: Done}
 	default:
 		log.Errorw("The agent rejected a delivery; not retried", "status", code, "response", string(resp.Body))
 		return Outcome{Next: Done}
 	}
 }
 
-// rejectionReason is the `error` code of an agent's rejection body ({"error", "message"}),
-// or the trimmed body.
-func rejectionReason(body []byte) string {
-	var rejection struct {
-		Error   string `json:"error"`
-		Message string `json:"message"`
+// permanentRefusal reports whether an agent's answer refuses a delivery for good: a body it
+// can't take (400 malformed, 413 too large, 422 unknown event type) or headers it can't
+// (431). Retrying sends the same delivery, so it's recorded as undelivered instead.
+func permanentRefusal(code int) bool {
+	switch code {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity,
+		http.StatusRequestHeaderFieldsTooLarge:
+		return true
 	}
-	if json.Unmarshal(body, &rejection) == nil && rejection.Error != "" {
-		return effectors.StorableText(rejection.Error, 200)
+	return false
+}
+
+// refusalReason is the undelivered reason of a delivery the agent refused for good: its status
+// and its answer, the error code and message of its rejection body, else the trimmed body,
+// else the status text.
+func refusalReason(code int, body []byte) string {
+	answer := http.StatusText(code)
+	if errCode, message := agentRejection(body); errCode != "" {
+		answer = errCode
+		if message != "" {
+			answer += ": " + message
+		}
+	} else if trimmed := strings.TrimSpace(string(body)); trimmed != "" {
+		answer = trimmed
+	}
+	return fmt.Sprintf("the agent refused the delivery (%d, not retried): %s", code, answer)
+}
+
+// rejectionReason is the `error` code of an agent's rejection body, or the trimmed body.
+func rejectionReason(body []byte) string {
+	if errCode, _ := agentRejection(body); errCode != "" {
+		return effectors.StorableText(errCode, 200)
 	}
 	msg := effectors.StorableText(strings.TrimSpace(string(body)), 200)
 	if msg == "" {
 		msg = "forbidden"
 	}
 	return msg
+}
+
+// agentRejection decodes an agent's rejection body, {"error", "message"}: the error code is ""
+// when the body isn't one.
+func agentRejection(body []byte) (errCode, message string) {
+	var rejection struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &rejection) != nil {
+		return "", ""
+	}
+	return rejection.Error, rejection.Message
 }
 
 // recordTargetRejected records the agent's refusal of an effect's target as an error of the
@@ -220,15 +264,22 @@ func (d *Deliverer) retryOrGiveUp(ctx context.Context, effect *effectors.Effect,
 	return Outcome{Next: Retry, Err: err}
 }
 
-// giveUp records that a generation couldn't be delivered (the effect's undelivered
-// generation, shown as "delivery failed") and that the agent's effector is failing. It
-// leaves the applied report alone: the agent never received the generation, and an agent
-// applies a fetched effect only when its applied generation is older than its generation.
-// The heartbeat digest resyncs the agent once it's back, and it then applies this one.
+// giveUp records that a generation couldn't be delivered (recordUndelivered) and that the
+// agent's effector is failing.
 func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason string) {
+	d.logger.Warnw("Giving up delivering an effect generation", "effect_id", effect.ID, "generation", effect.Generation, "reason", reason)
+	d.recordUndelivered(ctx, effect, reason)
+	d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorReady, effectors.AgentEffectorFailing)
+}
+
+// recordUndelivered records that a generation couldn't be delivered: the effect's undelivered
+// generation, when and why, shown as "delivery failed". It leaves the applied report alone:
+// the agent never accepted the generation, and an agent applies a fetched effect only when
+// its applied generation is older than its generation. The agent applies this one when it
+// next fetches its effects (at its next start), or when a person re-sends it.
+func (d *Deliverer) recordUndelivered(ctx context.Context, effect *effectors.Effect, reason string) {
 	now := d.now().UTC()
 	reason = effectors.StorableText(reason, maxRecordedResponseBytes)
-	d.logger.Warnw("Giving up delivering an effect generation", "effect_id", effect.ID, "generation", effect.Generation, "reason", reason)
 	err := d.db.WithContext(ctx).Model(&effectors.Effect{}).
 		Where("id = ? AND generation = ? AND (applied_generation IS NULL OR applied_generation < ?)", effect.ID, effect.Generation, effect.Generation).
 		Updates(map[string]any{
@@ -237,7 +288,6 @@ func (d *Deliverer) giveUp(ctx context.Context, effect *effectors.Effect, reason
 	if err != nil {
 		d.logger.Warnw("Failed to record an undelivered effect", "effect_id", effect.ID, "error", err)
 	}
-	d.setAgentStatus(ctx, effect.AgentID, effectors.AgentEffectorReady, effectors.AgentEffectorFailing)
 }
 
 // clearUndelivered forgets a given-up generation once a delivery of it or of a later one

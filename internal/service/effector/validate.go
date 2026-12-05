@@ -294,15 +294,6 @@ func StorableStatusReport(r types.EffectStatusReport) (types.EffectStatusReport,
 	return r, nil
 }
 
-// ValidateHeartbeat checks a heartbeat's effector block: a NUL character in held_digest is a
-// *MalformedError (Postgres can't store it).
-func ValidateHeartbeat(block types.EffectorHeartbeat) error {
-	if strings.ContainsRune(block.HeldDigest, 0) {
-		return &MalformedError{Fields: map[string]any{"effector.held_digest": nulMessage}}
-	}
-	return nil
-}
-
 func joinPath(prefix, path string) string {
 	if path == "" {
 		return prefix

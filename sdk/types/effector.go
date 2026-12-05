@@ -276,8 +276,11 @@ type EffectPage struct {
 
 // EffectorHeartbeat is the effector block of a heartbeat (snake_case, like the heartbeat).
 type EffectorHeartbeat struct {
-	RegistrationRevision int64  `json:"registration_revision"`
-	HeldDigest           string `json:"held_digest"` // sha256 over the sorted (effect ID, generation) pairs held
+	RegistrationRevision int64 `json:"registration_revision"`
+	// Deprecated: never sent. The API doesn't compare held sets any more: an agent fetches
+	// its effects at startup only, and the API retries, records and re-sends failed
+	// deliveries. Kept so agents that still set it build.
+	HeldDigest string `json:"-"`
 }
 
 // HeartbeatResponse is the body of a 201 heartbeat response. Older APIs send no body, and
@@ -286,9 +289,12 @@ type HeartbeatResponse struct {
 	Effector *EffectorHeartbeatResponse `json:"effector,omitempty"`
 }
 
-// EffectorHeartbeatResponse says whether to resync and carries the delivery keys.
+// EffectorHeartbeatResponse carries the delivery keys.
 type EffectorHeartbeatResponse struct {
-	Resync       bool
+	// Deprecated: always false, and neither sent nor read. The API no longer asks an agent to
+	// fetch its effects again (an agent fetches them at startup only). Kept so agents that
+	// still read it build.
+	Resync       bool `swaggerignore:"true"`
 	DeliveryKeys []DeliveryKey
 }
 
@@ -301,26 +307,25 @@ type heartbeatDeliveryKey struct {
 }
 
 type effectorHeartbeatResponseJSON struct {
-	Resync       bool                   `json:"resync"`
 	DeliveryKeys []heartbeatDeliveryKey `json:"delivery_keys"`
 }
 
 // MarshalJSON encodes the response in the heartbeat's snake_case.
 func (r EffectorHeartbeatResponse) MarshalJSON() ([]byte, error) {
-	out := effectorHeartbeatResponseJSON{Resync: r.Resync, DeliveryKeys: []heartbeatDeliveryKey{}}
+	out := effectorHeartbeatResponseJSON{DeliveryKeys: []heartbeatDeliveryKey{}}
 	for _, k := range r.DeliveryKeys {
 		out.DeliveryKeys = append(out.DeliveryKeys, heartbeatDeliveryKey(k))
 	}
 	return json.Marshal(out)
 }
 
-// UnmarshalJSON decodes the heartbeat's snake_case.
+// UnmarshalJSON decodes the heartbeat's snake_case. A resync an older API sends is ignored.
 func (r *EffectorHeartbeatResponse) UnmarshalJSON(b []byte) error {
 	var in effectorHeartbeatResponseJSON
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
 	}
-	r.Resync = in.Resync
+	r.Resync = false
 	r.DeliveryKeys = nil
 	for _, k := range in.DeliveryKeys {
 		r.DeliveryKeys = append(r.DeliveryKeys, DeliveryKey(k))

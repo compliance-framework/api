@@ -61,3 +61,24 @@ func TestSubjectTemplateCarriesDisplayPriorityAndComponentType(t *testing.T) {
 	assert.NotContains(t, string(unset), "display-priority", "the API default (0) applies when unset")
 	assert.NotContains(t, string(unset), "component-type", "the API default (service) applies when unset")
 }
+
+// The heartbeat's effector block carries no held digest and its response no resync: an
+// agent fetches its effects at startup only. Agents built before still send held_digest and
+// read resync; the API ignores the one, and a response without the other means false.
+func TestEffectorHeartbeatHasNoResync(t *testing.T) {
+	block, err := json.Marshal(EffectorHeartbeat{RegistrationRevision: 3, HeldDigest: "sha256:abc"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"registration_revision": 3}`, string(block))
+
+	var fromOldAgent EffectorHeartbeat
+	require.NoError(t, json.Unmarshal([]byte(`{"registration_revision": 3, "held_digest": "sha256:\u0000"}`), &fromOldAgent))
+	assert.Equal(t, EffectorHeartbeat{RegistrationRevision: 3}, fromOldAgent)
+
+	resp, err := json.Marshal(EffectorHeartbeatResponse{Resync: true, DeliveryKeys: []DeliveryKey{{Kid: "k", Alg: "Ed25519", PublicKey: "AAAA", Status: DeliveryKeyCurrent}}})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"delivery_keys": [{"kid": "k", "alg": "Ed25519", "public_key": "AAAA", "status": "current"}]}`, string(resp))
+
+	var fromOldAPI EffectorHeartbeatResponse
+	require.NoError(t, json.Unmarshal([]byte(`{"resync": true, "delivery_keys": []}`), &fromOldAPI))
+	assert.False(t, fromOldAPI.Resync)
+}

@@ -212,11 +212,3 @@ func TestStorableStatusReport(t *testing.T) {
 		assert.Equal(t, nulMessage, merr.Fields[field], "%v", merr.Fields)
 	}
 }
-
-func TestValidateHeartbeat(t *testing.T) {
-	assert.NoError(t, ValidateHeartbeat(types.EffectorHeartbeat{HeldDigest: HeldDigest(nil)}))
-	var merr *MalformedError
-	require.ErrorAs(t, ValidateHeartbeat(types.EffectorHeartbeat{HeldDigest: "sha256:\x00"}), &merr)
-	assert.Contains(t, merr.Fields, "effector.held_digest")
-	assert.Contains(t, merr.Error(), "malformed: effector.held_digest")
-}

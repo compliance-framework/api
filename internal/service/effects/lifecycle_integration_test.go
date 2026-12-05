@@ -158,6 +158,13 @@ func (s *EngineSuite) TestParamsChangeRedelivers() {
 	s.Require().NoError(err)
 	s.Equal(map[string]any{}, hook.Effect.Action.Params, "no params: {}")
 
+	// Alice's latest generation and Carol's cleared one weren't delivered. A params change
+	// still gives Alice a new generation (the agent may hold hers with the old params), and
+	// leaves inactive Carol alone: re-sending an undelivered generation is a person's call.
+	for _, e := range []effectors.Effect{aliceEffect, carolEffect} {
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Update("undelivered_generation", e.Generation).Error)
+	}
+
 	action := s.rule.Actions[0]
 	action.Params = datatypes.JSON(`{"layout":"short"}`)
 	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("id = ?", action.ID).Update("params", action.Params).Error)

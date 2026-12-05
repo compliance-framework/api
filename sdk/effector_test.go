@@ -279,12 +279,12 @@ func TestHeartbeatSendEffectorBlock(t *testing.T) {
 	hb := types.Heartbeat{
 		UUID:      uuid.MustParse("6f1c0d1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f"),
 		CreatedAt: time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC),
-		Effector:  &types.EffectorHeartbeat{RegistrationRevision: 3, HeldDigest: "sha256:abc"},
+		Effector:  &types.EffectorHeartbeat{RegistrationRevision: 3},
 	}
+	// The response's resync, which older APIs sent, is ignored.
 	res, err := srv.client(true).Heartbeat.Send(context.Background(), hb)
 	require.NoError(t, err)
 	require.NotNil(t, res.Effector)
-	assert.True(t, res.Effector.Resync)
 	assert.Equal(t, []types.DeliveryKey{{Kid: "ab12", Alg: "Ed25519", PublicKey: "AAAA", Status: "next"}}, res.Effector.DeliveryKeys)
 
 	got := (*reqs)[0]
@@ -292,7 +292,7 @@ func TestHeartbeatSendEffectorBlock(t *testing.T) {
 	assert.JSONEq(t, `{
 		"uuid": "6f1c0d1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f",
 		"created_at": "2026-11-30T09:00:00Z",
-		"effector": {"registration_revision": 3, "held_digest": "sha256:abc"}
+		"effector": {"registration_revision": 3}
 	}`, string(got.body))
 }
 
@@ -327,12 +327,11 @@ func TestHeartbeatSendEmptyBodyAndErrors(t *testing.T) {
 
 func TestEffectorHeartbeatResponseJSONRoundTrip(t *testing.T) {
 	in := types.HeartbeatResponse{Effector: &types.EffectorHeartbeatResponse{
-		Resync:       false,
 		DeliveryKeys: []types.DeliveryKey{{Kid: "k", Alg: "Ed25519", PublicKey: "p", Status: "current"}},
 	}}
 	raw, err := json.Marshal(in)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"effector": {"resync": false, "delivery_keys": [{"kid": "k", "alg": "Ed25519", "public_key": "p", "status": "current"}]}}`, string(raw))
+	assert.JSONEq(t, `{"effector": {"delivery_keys": [{"kid": "k", "alg": "Ed25519", "public_key": "p", "status": "current"}]}}`, string(raw))
 	var out types.HeartbeatResponse
 	require.NoError(t, json.Unmarshal(raw, &out))
 	assert.Equal(t, in, out)
