@@ -1,0 +1,2 @@
+lisa-design:
+- F1: 410 is not recorded as undelivered (withdraws #640 decision 1): the agent holds a 410'd delivery and applies it when the action is registered again (agent#180 internal/effector/reconcile_test.go "a plugin enabled again after 410s"). Do not re-add the record.
