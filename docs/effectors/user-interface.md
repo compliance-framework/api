@@ -658,7 +658,7 @@ the action `degraded`, and a warning.
 | View | Shows |
 | --- | --- |
 | Rule | State per target: inactive, pending (inside `for`), active. When each turned on. |
-| Effect | Desired generation vs applied generation, applied status (`in-progress`, `waiting`, `applied`, `failed`, `dismissed`) and for how long, delivery failed (a generation whose delivery gave up after 24h, or that the agent refused for good: when and why, with the agent's answer), the links the plugin reported (the message, the pull request, the settings page), the subjects that caused it |
+| Effect | Desired generation vs applied generation, applied status (`in-progress`, `waiting`, `applied`, `failed`, `dismissed`) and for how long, delivery failed (a generation whose delivery gave up after 24h, or that the agent answered without taking it, such as `401`, `421 wrong-recipient`, `400`, `413`, `422`, `431` or a redirect: when and why, with the agent's answer; [recovery](wire-interface.md#recovery)), the links the plugin reported (the message, the pull request, the settings page), the subjects that caused it |
 | Deliveries | Each webhook attempt in the last 24 hours: generation, event, response, retries |
 | History | Every generation with its transition and reason, for the last 24 hours ([retention](operations.md#retention)) |
 

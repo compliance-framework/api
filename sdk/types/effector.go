@@ -9,7 +9,10 @@ import (
 // /api/agent/ use kebab-case JSON; the heartbeat keeps its existing snake_case.
 
 const (
-	// EffectorProtocolHeader is sent on every effector request in both directions.
+	// EffectorProtocolHeader names the effector protocol version. The API sends it on every
+	// delivery and on its effector route responses; the SDK's effector client sends it on
+	// its requests (the heartbeat doesn't). The API never reads it; an agent refuses a
+	// delivery whose value it doesn't speak (docs/effectors/wire-interface.md#versioning).
 	EffectorProtocolHeader = "ccf-effector-protocol"
 	// EffectorProtocolVersion is the protocol version this SDK speaks.
 	EffectorProtocolVersion = "1"
@@ -277,12 +280,11 @@ type EffectPage struct {
 }
 
 // EffectorHeartbeat is the effector block of a heartbeat (snake_case, like the heartbeat).
+// The API doesn't compare what an agent holds: an agent fetches its effects at startup only,
+// and the API retries, records and re-sends failed deliveries. A held_digest that an older
+// agent sends is ignored.
 type EffectorHeartbeat struct {
 	RegistrationRevision int64 `json:"registration_revision"`
-	// Deprecated: never sent. The API doesn't compare held sets any more: an agent fetches
-	// its effects at startup only, and the API retries, records and re-sends failed
-	// deliveries. Kept so agents that still set it build.
-	HeldDigest string `json:"-"`
 }
 
 // HeartbeatResponse is the body of a 201 heartbeat response. Older APIs send no body, and
@@ -291,12 +293,9 @@ type HeartbeatResponse struct {
 	Effector *EffectorHeartbeatResponse `json:"effector,omitempty"`
 }
 
-// EffectorHeartbeatResponse carries the delivery keys.
+// EffectorHeartbeatResponse carries the delivery keys. There's no resync: the API never asks
+// an agent to fetch its effects again.
 type EffectorHeartbeatResponse struct {
-	// Deprecated: always false, and neither sent nor read. The API no longer asks an agent to
-	// fetch its effects again (an agent fetches them at startup only). Kept so agents that
-	// still read it build.
-	Resync       bool `swaggerignore:"true"`
 	DeliveryKeys []DeliveryKey
 }
 
@@ -327,7 +326,6 @@ func (r *EffectorHeartbeatResponse) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &in); err != nil {
 		return err
 	}
-	r.Resync = false
 	r.DeliveryKeys = nil
 	for _, k := range in.DeliveryKeys {
 		r.DeliveryKeys = append(r.DeliveryKeys, DeliveryKey(k))

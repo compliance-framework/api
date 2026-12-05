@@ -204,7 +204,9 @@ type Effect struct {
 	AppliedRefs       datatypes.JSON `gorm:"type:jsonb"`
 	AppliedAt         *time.Time     `gorm:""`
 	// Undelivered* record a generation whose delivery failed for good: retries ran out
-	// (24h), or the agent refused it in a way a retry doesn't change (400, 413, 422, 431).
+	// (24h), or the agent answered without taking it in a way a retry doesn't change (401,
+	// 421 wrong-recipient, 400, 413, 422, 431, or any other answer but 2xx, 409, 403, 410,
+	// 429 and 5xx).
 	// When and why. The agent never accepted it, so it isn't a report; the agent applies it
 	// when it next fetches its effects, or when a person re-sends it. Cleared once a delivery
 	// of that generation or a later one succeeds, or the agent reports one.
