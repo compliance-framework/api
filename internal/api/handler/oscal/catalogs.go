@@ -943,6 +943,62 @@ func (h *CatalogHandler) CreateGroupSubGroup(ctx *echo.Context) error {
 	return ctx.JSON(http.StatusCreated, handler.GenericDataResponse[oscalTypes_1_1_3.Group]{Data: *relGroup.MarshalOscal()})
 }
 
+// findConflictingControlID returns the first control ID in ctl's tree (ctl and its nested
+// controls) that is already used in the catalog or appears twice in the tree, or "" if none.
+//
+// Controls are keyed by (catalog_id, id). Appending a control whose key already exists
+// through a gorm association upserts it and only rewrites parent_id/parent_type, which
+// silently moves the existing control to the new parent instead of failing, so the
+// create handlers must reject such IDs before appending.
+func (h *CatalogHandler) findConflictingControlID(catalogID uuid.UUID, ctl *relational.Control) (string, error) {
+	var ids []string
+	seen := map[string]struct{}{}
+	var collect func(c *relational.Control) string
+	collect = func(c *relational.Control) string {
+		if _, ok := seen[c.ID]; ok {
+			return c.ID
+		}
+		seen[c.ID] = struct{}{}
+		ids = append(ids, c.ID)
+		for i := range c.Controls {
+			if dup := collect(&c.Controls[i]); dup != "" {
+				return dup
+			}
+		}
+		return ""
+	}
+	if dup := collect(ctl); dup != "" {
+		return dup, nil
+	}
+
+	var existing []string
+	if err := h.db.Model(&relational.Control{}).
+		Where("catalog_id = ? AND id IN ?", catalogID, ids).
+		Order("id").
+		Limit(1).
+		Pluck("id", &existing).Error; err != nil {
+		return "", err
+	}
+	if len(existing) > 0 {
+		return existing[0], nil
+	}
+	return "", nil
+}
+
+// rejectConflictingControl writes a 409 (or a 500 if the check fails) and returns true when
+// ctl cannot be created because one of its IDs is already taken in the catalog.
+func (h *CatalogHandler) rejectConflictingControl(ctx *echo.Context, catalogID uuid.UUID, ctl *relational.Control) (bool, error) {
+	conflict, err := h.findConflictingControlID(catalogID, ctl)
+	if err != nil {
+		h.sugar.Errorw("Failed to check for existing controls", "catalog_id", catalogID, "control_id", ctl.ID, "error", err)
+		return true, ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+	}
+	if conflict != "" {
+		return true, ctx.JSON(http.StatusConflict, api.NewError(fmt.Errorf("control %s already exists in this catalog", conflict)))
+	}
+	return false, nil
+}
+
 // CreateGroupControl godoc
 //
 //	@Summary		Create a new Control for a Catalog Group
@@ -986,6 +1042,9 @@ func (h *CatalogHandler) CreateGroupControl(ctx *echo.Context) error {
 
 	relCtl := &relational.Control{}
 	relCtl.UnmarshalOscal(oscalControl, catalogID)
+	if rejected, err := h.rejectConflictingControl(ctx, catalogID, relCtl); rejected {
+		return err
+	}
 	err = h.db.Model(&parent).Association("Controls").Append(relCtl)
 	if err != nil {
 		h.sugar.Errorf("Failed to create sub-control: %v", err)
@@ -1187,6 +1246,9 @@ func (h *CatalogHandler) CreateControl(ctx *echo.Context) error {
 
 	relCtl := &relational.Control{}
 	relCtl.UnmarshalOscal(oscalControl, catalogID)
+	if rejected, err := h.rejectConflictingControl(ctx, catalogID, relCtl); rejected {
+		return err
+	}
 	err = h.db.Model(&catalog).Association("Controls").Append(relCtl)
 	if err != nil {
 		h.sugar.Errorf("Failed to create sub-control: %v", err)
@@ -1282,7 +1344,9 @@ func (h *CatalogHandler) CreateControlSubControl(ctx *echo.Context) error {
 
 	relCtl := &relational.Control{}
 	relCtl.UnmarshalOscal(oscalControl, catalogID)
-
+	if rejected, err := h.rejectConflictingControl(ctx, catalogID, relCtl); rejected {
+		return err
+	}
 	err = h.db.Model(&parent).Association("Controls").Append(relCtl)
 	if err != nil {
 		h.sugar.Errorf("Failed to create sub-control: %v", err)
