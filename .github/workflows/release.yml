@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   release:
-    uses: compliance-framework/workflows/.github/workflows/release-go-image.yml@dc7434879fbd0db1d1df9f590ed8bc13789bd320 # v1.9.2
+    uses: compliance-framework/workflows/.github/workflows/release-go-image.yml@a7d631a9ed7e52407825e03904b15ec6715c95dc # v1.10.0
     with:
       images: '[{"name":"api","dockerfile":"Dockerfile","context":"."}]'
     permissions:
