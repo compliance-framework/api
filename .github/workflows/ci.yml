@@ -21,8 +21,9 @@ jobs:
       # and the make targets, as the old CI did before its tests.
       prepare-command: make swag
       # test-integration starts postgres through testcontainers (Docker is on the runner);
-      # check-diff reruns swag and fails when the tree is dirty (stale committed docs).
-      make-targets: test-integration check-diff
+      # check-diff reruns swag and fails when the tree is dirty (stale committed docs);
+      # check-32bit vets pkg/ and sdk/ for 386, since plugins importing them release 32-bit binaries.
+      make-targets: test-integration check-diff check-32bit
       # api's lint has needed up to 30 minutes (the old CI ran it with --timeout=30m).
       lint-timeout-minutes: 30
     permissions:

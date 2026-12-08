@@ -2,6 +2,8 @@ package params
 
 import (
 	"errors"
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -164,5 +166,31 @@ func TestFormHints(t *testing.T) {
 		if err := ValidateSchema([]byte(schema)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestIntegerUnsignedBoundary(t *testing.T) {
+	cases := []struct {
+		name string
+		in   any
+		want int64
+		ok   bool
+	}{
+		{"uint", uint(42), 42, true},
+		// Fits in int64 only where uint is 32 bits wide.
+		{"uint max", uint(math.MaxUint), math.MaxUint32, strconv.IntSize == 32},
+		{"uint32 max", uint32(math.MaxUint32), math.MaxUint32, true},
+		{"uint64 MaxInt64", uint64(math.MaxInt64), math.MaxInt64, true},
+		{"uint64 MaxInt64+1", uint64(math.MaxInt64) + 1, 0, false},
+		{"uint64 max", uint64(math.MaxUint64), 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := integer(c.in)
+			assert.Equal(t, c.ok, ok)
+			if c.ok {
+				assert.Equal(t, c.want, got)
+			}
+		})
 	}
 }

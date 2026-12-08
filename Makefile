@@ -105,6 +105,11 @@ test-integration:  ## Run integration tests (set INTEGRATION_RUNS>1 for flakines
 	fi
 
 
+.PHONY: check-32bit
+check-32bit: ## Vet the public packages (pkg/, sdk/) for 32-bit targets: the agent and plugins import them and release for 386 and arm
+	@GOOS=linux GOARCH=386 go vet ./pkg/... ./sdk/...
+	@$(OK) public packages build on 32-bit
+
 .PHONY: test-integration-single
 test-integration-single: ## Run a single integration test. Requires TEST_PATH and TEST_NAME to be set.
 ifndef TEST_NAME
