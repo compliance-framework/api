@@ -226,6 +226,20 @@ func TestScrubReportText(t *testing.T) {
 	assert.False(t, scrubReportText(&clean))
 }
 
+// A secret in a reported overridable_action_config_flags entry is masked, like the other
+// remote-config strings, and the report counts as scrubbed.
+func TestNormalizeReport_ScrubsActionConfigFlags(t *testing.T) {
+	r := validReport()
+	r.RemoteConfig = &agentconfig.RemoteConfig{
+		Mode:                         agentconfig.ModeApplySafe,
+		OverridableActionConfigFlags: []string{"slack:notify-*:template", "postgres://app:hunter2@db:5432/app"},
+	}
+	scrubbed, err := normalizeReport(&r)
+	require.NoError(t, err)
+	assert.True(t, scrubbed)
+	assert.Equal(t, []string{"slack:notify-*:template", agentconfig.MaskedValue}, r.RemoteConfig.OverridableActionConfigFlags)
+}
+
 func TestNormalizeReport_Plugins(t *testing.T) {
 	r := validReport()
 	r.Plugins = []agentconfig.PluginReport{

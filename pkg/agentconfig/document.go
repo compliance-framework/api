@@ -8,9 +8,9 @@ import (
 // RedactDocument re-applies Redact's rules to a reported config document (base or
 // effective) WITHOUT decoding it into Config, so fields a newer agent sends are preserved
 // (R51). It removes api.auth.client_secret, masks api.url, plugins.*.source and
-// plugins.*.policies entries when they hold a secret by content, and masks plugins.*.config
-// and plugins.*.policy_data exactly as Redact does (key names, content and placeholder
-// rules). It cannot know the agent's env-sourced pointers (R55), so it is best
+// plugins.*.policies entries and effector.public_url when they hold a secret by content, and
+// masks plugins.*.config, plugins.*.policy_data and plugins.*.actions.*.config exactly as
+// Redact does (key names, content and placeholder rules). It cannot know the agent's env-sourced pointers (R55), so it is best
 // effort; on a document Redact produced with the same rules it is a no-op. changed reports
 // whether anything was altered. The input must be a JSON object.
 func RedactDocument(doc json.RawMessage) (out json.RawMessage, changed bool, err error) {
@@ -58,6 +58,22 @@ func RedactDocument(doc json.RawMessage) (out json.RawMessage, changed bool, err
 			if data, ok := p["policy_data"].(map[string]any); ok {
 				p["policy_data"] = o.redactMap(Pointer("plugins", name, "policy_data"), data)
 			}
+			if actions, ok := p["actions"].(map[string]any); ok {
+				for actionName, rawAction := range actions {
+					a, ok := rawAction.(map[string]any)
+					if !ok {
+						continue
+					}
+					if cfg, ok := a["config"].(map[string]any); ok {
+						a["config"] = o.redactMap(Pointer("plugins", name, "actions", actionName, "config"), cfg)
+					}
+				}
+			}
+		}
+	}
+	if ef, ok := obj["effector"].(map[string]any); ok {
+		if u, ok := ef["public_url"].(string); ok {
+			ef["public_url"] = maskSecretText(u)
 		}
 	}
 	after, err := encodeCanonical(obj)

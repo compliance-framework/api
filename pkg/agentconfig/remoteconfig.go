@@ -31,6 +31,9 @@ func (rc RemoteConfig) Normalize(hasAuth bool) RemoteConfig {
 	if out.OverridableConfigFlags == nil {
 		out.OverridableConfigFlags = []string{}
 	}
+	// OverridableActionConfigFlags stays nil when unset (omitted from JSON), so reports from
+	// agents without effectors keep their shape.
+	out.OverridableActionConfigFlags = cloneStrings(rc.OverridableActionConfigFlags)
 	return out
 }
 
@@ -75,4 +78,39 @@ func MatchOverridableConfigFlag(rc RemoteConfig, plugin, key string) bool {
 		}
 	}
 	return false
+}
+
+// MatchOverridableActionConfigFlag reports whether plugins.<plugin>.actions.<action>.config.<key>
+// may be changed remotely. Each entry of rc.OverridableActionConfigFlags is
+// "<plugin>:<action>:<key>" (split at the first two ':', so a key may contain ':'), and is
+// matched segment by segment with path.Match, case-sensitively: each glob only ever matches
+// its own segment. An entry without exactly three segments never matches, so a bare "*" does
+// not make every action's config overridable. key is the top-level key of the action config.
+func MatchOverridableActionConfigFlag(rc RemoteConfig, plugin, action, key string) bool {
+	for _, entry := range rc.OverridableActionConfigFlags {
+		segs, ok := splitActionConfigFlag(entry)
+		if !ok {
+			continue
+		}
+		matched := true
+		for i, v := range []string{plugin, action, key} {
+			if ok, err := path.Match(segs[i], v); err != nil || !ok {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+// splitActionConfigFlag splits "<plugin>:<action>:<key>" into three non-empty segments.
+func splitActionConfigFlag(entry string) ([3]string, bool) {
+	parts := strings.SplitN(entry, ":", 3)
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return [3]string{}, false
+	}
+	return [3]string{parts[0], parts[1], parts[2]}, true
 }

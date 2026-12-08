@@ -75,6 +75,10 @@ type Change struct {
 // disabling a plugin are Safe (data-only), and removing a plugin or policy entries is Safe
 // (reduces-scope). So a remote editor can change the policy inputs that decide pass/fail,
 // or stop a plugin from running, on an apply_safe host.
+//
+// Effector fields follow docs/effectors/effector-interface.md#remote-configuration (see
+// classifyEffectorFields): anything that widens what an effector can do is Forbidden in every
+// mode, including re-enabling an effector plugin; the effector block is a locked key.
 func Classify(base Config, overlay json.RawMessage, rc RemoteConfig) ([]Change, error) {
 	raw, err := decodeAny(overlay)
 	if err != nil {
@@ -211,8 +215,11 @@ func (cl classifier) classifyPlugin(ptr, name string, bp, ep *Plugin) []Change {
 	dataOnly("protocol_version", bp.ProtocolVersion, ep.ProtocolVersion)
 	reenabled := !bp.IsEnabled() && ep.IsEnabled()
 	if reenabled {
-		// Re-enabling a plugin the host disabled runs it again: Unsafe unless trusted.
-		if MatchTrustedSource(cl.rc, ep.Source) {
+		// Re-enabling a plugin the host disabled runs it again: Unsafe unless trusted. An
+		// effector plugin is Forbidden: it widens what the effector can do.
+		if bp.IsEffector() || ep.IsEffector() {
+			out = append(out, Change{Path: ptr + "/enabled", Safety: Forbidden, Reason: ChangeReasonWidensEffector, Value: ep.Source})
+		} else if MatchTrustedSource(cl.rc, ep.Source) {
 			out = append(out, Change{Path: ptr + "/enabled", Safety: Safe, Reason: ChangeReasonTrustedSource, Value: ep.Source})
 		} else {
 			out = append(out, Change{Path: ptr + "/enabled", Safety: Unsafe, Reason: ChangeReasonReenablePlugin, Value: ep.Source})
@@ -234,6 +241,7 @@ func (cl classifier) classifyPlugin(ptr, name string, bp, ep *Plugin) []Change {
 		dataOnly("enabled", bp.IsEnabled(), ep.IsEnabled())
 	}
 	dataOnly("policy_data", nilIfEmptyMap(bp.PolicyData), nilIfEmptyMap(ep.PolicyData))
+	out = append(out, cl.classifyEffectorFields(ptr, name, bp, ep)...)
 
 	if bp.Source != ep.Source {
 		out = append(out, cl.sourceClass(ptr+"/source", ep.Source))

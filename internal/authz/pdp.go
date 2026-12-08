@@ -121,6 +121,10 @@ const (
 	// Content-addressed policy evaluation artifacts (bundle, input, policy data).
 	ResourceArtifact = "artifact"
 
+	// Effector rules: triggers over a source and the effector actions they run, with their
+	// effects (docs/effectors).
+	ResourceRule = "rule"
+
 	// Actions. read/create/update/delete are the CRUD verbs; the rest are resource-specific
 	// (promote → risk; ingest → heartbeat/agent; register → agent; trigger → digest;
 	// execute → import/playback; ingest → artifact; export/subscribe → ssp/ssp-export-offering, BCH-1337). ActionManage

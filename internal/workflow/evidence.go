@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/compliance-framework/api/internal/service/relational"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/relational/workflows"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 	"github.com/google/uuid"
@@ -34,6 +36,35 @@ type EvidenceIntegration struct {
 	workflowDefinitionSvc  *workflows.WorkflowDefinitionService
 	stepDefinitionSvc      *workflows.WorkflowStepDefinitionService
 	defaultGracePeriodDays int
+	// domainEvents makes every evidence write record a subject-changed domain event for the
+	// rule engine, as EvidenceService.Create does.
+	domainEvents bool
+}
+
+// WithDomainEvents makes evidence writes record a subject-changed domain event for the
+// evidence stream in the same transaction (effectors on and the worker dispatching).
+func (e *EvidenceIntegration) WithDomainEvents(enabled bool) *EvidenceIntegration {
+	e.domainEvents = enabled
+	return e
+}
+
+// createEvidence creates an evidence record and its extra labels in one transaction, with
+// the stream's subject-changed domain event when enabled.
+func (e *EvidenceIntegration) createEvidence(ctx context.Context, evidence *relational.Evidence, labels []relational.Labels) error {
+	return e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(evidence).Error; err != nil {
+			return err
+		}
+		if len(labels) > 0 {
+			if err := tx.Model(evidence).Association("Labels").Append(labels); err != nil {
+				return fmt.Errorf("failed to add labels: %w", err)
+			}
+		}
+		if e.domainEvents {
+			return outbox.SubjectChanged(tx, effectors.SourceEvidence, evidence.UUID)
+		}
+		return nil
+	})
 }
 
 // NewEvidenceIntegration creates a new evidence integration service
@@ -121,13 +152,8 @@ func (e *EvidenceIntegration) GetOrCreateExecutionStream(ctx context.Context, wo
 	id := uuid.New()
 	stream.ID = &id
 
-	if err := e.db.Create(stream).Error; err != nil {
+	if err := e.createEvidence(ctx, stream, labels); err != nil {
 		return nil, fmt.Errorf("failed to create evidence stream: %w", err)
-	}
-
-	// Add labels via association
-	if err := e.db.Model(stream).Association("Labels").Append(labels); err != nil {
-		return nil, fmt.Errorf("failed to add labels to stream: %w", err)
 	}
 
 	e.logger.Infow("Execution evidence stream created",
@@ -285,7 +311,7 @@ func (e *EvidenceIntegration) AddWorkflowExecutionEvidence(ctx context.Context, 
 		evidence.Labels = append(evidence.Labels, e.buildWorkflowCoverageLabels(*definition.ID)...)
 		evidence.Expires = e.calculateCompletionEvidenceExpires(execution.CompletedAt, instance, definition)
 	}
-	if err := e.db.Create(evidence).Error; err != nil {
+	if err := e.createEvidence(ctx, evidence, nil); err != nil {
 		return fmt.Errorf("failed to create workflow execution evidence: %w", err)
 	}
 
@@ -339,11 +365,6 @@ func (e *EvidenceIntegration) AddStepStartedEvidence(ctx context.Context, stepEx
 	id := uuid.New()
 	evidence.ID = &id
 
-	if err := e.db.Create(evidence).Error; err != nil {
-		return fmt.Errorf("failed to create step started evidence: %w", err)
-	}
-
-	// Add labels
 	labels := []relational.Labels{
 		{Name: "step.execution.id", Value: stepExecution.ID.String()},
 		{Name: "step.definition.id", Value: stepDef.ID.String()},
@@ -352,8 +373,8 @@ func (e *EvidenceIntegration) AddStepStartedEvidence(ctx context.Context, stepEx
 		{Name: "evidence.type", Value: "step_started"},
 	}
 
-	if err := e.db.Model(evidence).Association("Labels").Append(labels); err != nil {
-		return fmt.Errorf("failed to add labels: %w", err)
+	if err := e.createEvidence(ctx, evidence, labels); err != nil {
+		return fmt.Errorf("failed to create step started evidence: %w", err)
 	}
 
 	e.logger.Infow("Step started evidence added to execution stream",
@@ -434,11 +455,6 @@ func (e *EvidenceIntegration) AddExecutionCompletionEvidence(ctx context.Context
 	id := uuid.New()
 	evidence.ID = &id
 
-	if err := e.db.Create(evidence).Error; err != nil {
-		return fmt.Errorf("failed to create execution evidence: %w", err)
-	}
-
-	// Add labels
 	labels := []relational.Labels{
 		{Name: "workflow.execution.id", Value: execution.ID.String()},
 		{Name: "workflow.execution.status", Value: execution.Status},
@@ -448,8 +464,8 @@ func (e *EvidenceIntegration) AddExecutionCompletionEvidence(ctx context.Context
 	}
 	labels = append(labels, e.buildWorkflowCoverageLabels(*definition.ID)...)
 
-	if err := e.db.Model(evidence).Association("Labels").Append(labels); err != nil {
-		return fmt.Errorf("failed to add labels: %w", err)
+	if err := e.createEvidence(ctx, evidence, labels); err != nil {
+		return fmt.Errorf("failed to create execution evidence: %w", err)
 	}
 
 	e.logger.Infow("Execution completion evidence added to stream",
@@ -580,9 +596,6 @@ func (e *EvidenceIntegration) addFailureEvidenceToStream(
 	}
 	id := uuid.New()
 	evidence.ID = &id
-	if err := e.db.Create(evidence).Error; err != nil {
-		return err
-	}
 
 	labels := []relational.Labels{
 		{Name: "workflow.execution.id", Value: execution.ID.String()},
@@ -597,7 +610,7 @@ func (e *EvidenceIntegration) addFailureEvidenceToStream(
 		labels = append(labels, coverageLabels...)
 	}
 
-	return e.db.Model(evidence).Association("Labels").Append(labels)
+	return e.createEvidence(ctx, evidence, labels)
 }
 
 func formatOptionalTime(ts *time.Time) string {

@@ -59,13 +59,15 @@ const (
 	maxReportPluginLibVersionLen = 64
 
 	// remote-config, a summary column too. Its JSON stays within 64 KiB: two lists of at
-	// most maxReportRemoteListEntries entries, each at most maxReportRemoteEntryBytes once
-	// JSON-encoded (2 × 100 × 257 bytes with the commas), plus mode and poll_interval (at
-	// most 6× their byte caps once escaped) and the keys.
-	maxReportRemoteListEntries     = 100
-	maxReportRemoteEntryBytes      = 256 // JSON-encoded, quotes included
-	maxReportRemoteModeLen         = 32
-	maxReportRemotePollIntervalLen = 64
+	// most maxReportRemoteListEntries entries and the effector action flags of at most
+	// maxReportRemoteActionListEntries, each entry at most maxReportRemoteEntryBytes once
+	// JSON-encoded ((2 × 100 + 40) × 257 bytes with the commas), plus mode and poll_interval
+	// (at most 6× their byte caps once escaped) and the keys.
+	maxReportRemoteListEntries       = 100
+	maxReportRemoteActionListEntries = 40
+	maxReportRemoteEntryBytes        = 256 // JSON-encoded, quotes included
+	maxReportRemoteModeLen           = 32
+	maxReportRemotePollIntervalLen   = 64
 )
 
 var effectiveDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -281,6 +283,9 @@ func scrubReportText(r *agentconfig.Report) bool {
 		for i := range rc.OverridableConfigFlags {
 			scrub(&rc.OverridableConfigFlags[i])
 		}
+		for i := range rc.OverridableActionConfigFlags {
+			scrub(&rc.OverridableActionConfigFlags[i])
+		}
 	}
 	return scrubbed
 }
@@ -400,6 +405,10 @@ func normalizeReport(r *agentconfig.Report) (scrubbed bool, err error) {
 			rc.OverridableConfigFlags = rc.OverridableConfigFlags[:maxReportRemoteListEntries]
 			r.Truncated = true
 		}
+		if len(rc.OverridableActionConfigFlags) > maxReportRemoteActionListEntries {
+			rc.OverridableActionConfigFlags = rc.OverridableActionConfigFlags[:maxReportRemoteActionListEntries]
+			r.Truncated = true
+		}
 	}
 
 	scrubbed = scrubReportText(r)
@@ -428,6 +437,7 @@ func normalizeReport(r *agentconfig.Report) (scrubbed bool, err error) {
 		rc.PollInterval = truncateReportField(r, rc.PollInterval, maxReportRemotePollIntervalLen)
 		rc.TrustedSources = dropLongRemoteEntries(r, rc.TrustedSources)
 		rc.OverridableConfigFlags = dropLongRemoteEntries(r, rc.OverridableConfigFlags)
+		rc.OverridableActionConfigFlags = dropLongRemoteEntries(r, rc.OverridableActionConfigFlags)
 	}
 	r.Hostname = truncateUTF8(strings.TrimSpace(r.Hostname), maxReportHostnameLen)
 	r.AgentVersion = truncateUTF8(strings.TrimSpace(r.AgentVersion), maxReportAgentVersionLen)

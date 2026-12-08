@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/config"
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	"github.com/riverqueue/river"
 	"go.uber.org/zap"
@@ -22,7 +23,8 @@ type AgentInstancePruneArgs struct{}
 func (AgentInstancePruneArgs) Kind() string { return JobTypeAgentInstancePrune }
 
 // AgentInstancePruneWorker deletes one-shot instances (daemon=false) not seen for the
-// one-shot retention (24h) and any instance not seen for the retention (720h).
+// one-shot retention (24h) and any instance not seen for the retention (720h), and the
+// effector registrations of instances not seen for the retention.
 type AgentInstancePruneWorker struct {
 	db       *gorm.DB
 	settings agentcfg.Settings
@@ -46,6 +48,14 @@ func (w *AgentInstancePruneWorker) Work(ctx context.Context, _ *river.Job[AgentI
 	}
 	if deleted > 0 {
 		w.logger.Infow("Pruned agent instances", "deleted", deleted)
+	}
+	// Effector registrations of instances gone as long as the instance retention.
+	effectorDeleted, err := effector.PruneInstances(ctx, w.db, w.now().Add(-w.settings.InstanceRetention))
+	if err != nil {
+		return fmt.Errorf("agent instance prune: %w", err)
+	}
+	if effectorDeleted > 0 {
+		w.logger.Infow("Pruned effector instances", "deleted", effectorDeleted)
 	}
 	return nil
 }

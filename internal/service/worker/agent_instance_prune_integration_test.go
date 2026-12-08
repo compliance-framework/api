@@ -9,6 +9,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/tests"
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -91,4 +92,35 @@ func (s *AgentInstancePruneWorkerIntegrationSuite) TestWorkHonoursConfiguredRete
 	s.False(left[oneShot])
 	s.False(left[daemon])
 	s.True(left[daemonKept])
+}
+
+func (s *AgentInstancePruneWorkerIntegrationSuite) TestWorkPrunesStaleEffectorRegistrations() {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	agent, err := s.CreateAgent("prune-effector")
+	s.Require().NoError(err)
+	register := func(seen time.Time, heartbeat bool) uuid.UUID {
+		id := uuid.New()
+		inst := effectors.AgentEffectorInstance{AgentID: *agent.ID, InstanceID: id, RegisteredAt: seen}
+		if heartbeat {
+			inst.RegisteredAt = seen.Add(-1000 * time.Hour)
+			inst.HeartbeatAt = &seen
+		}
+		s.Require().NoError(s.DB.Create(&inst).Error)
+		s.Require().NoError(s.DB.Create(&effectors.EffectorAction{AgentID: *agent.ID, InstanceID: id, Name: "notify", Plugin: "slack", Effect: "notify"}).Error)
+		return id
+	}
+	stale := register(now.Add(-721*time.Hour), false)
+	beating := register(now.Add(-time.Hour), true)
+	recent := register(now.Add(-24*time.Hour), false)
+
+	w := NewAgentInstancePruneWorker(s.DB, agentcfg.Settings{}, nil)
+	w.now = func() time.Time { return now }
+	s.Require().NoError(w.Work(context.Background(), &river.Job[AgentInstancePruneArgs]{}))
+
+	var instances, actions []uuid.UUID
+	s.Require().NoError(s.DB.Model(&effectors.AgentEffectorInstance{}).Pluck("instance_id", &instances).Error)
+	s.Require().NoError(s.DB.Model(&effectors.EffectorAction{}).Pluck("instance_id", &actions).Error)
+	s.ElementsMatch([]uuid.UUID{beating, recent}, instances)
+	s.ElementsMatch([]uuid.UUID{beating, recent}, actions)
+	s.NotContains(instances, stale)
 }

@@ -161,8 +161,13 @@ func RunServer(cmd *cobra.Command, args []string) {
 	subjectTemplateService := templatesvc.NewSubjectTemplateService(db)
 
 	// Create evidence service with worker service for risk job enqueuing
-	evidenceService := evidencesvc.NewEvidenceService(db, sugar, cfg, workerService,
-		evidencesvc.WithComponentDefinitionResolver(subjectTemplateService))
+	evidenceOpts := []evidencesvc.EvidenceServiceOption{evidencesvc.WithComponentDefinitionResolver(subjectTemplateService)}
+	// The effector rule engine's outbox is only written when something dispatches it:
+	// effectors on, and the worker service running.
+	if cfg.EffectorDomainEvents() {
+		evidenceOpts = append(evidenceOpts, evidencesvc.WithDomainEvents())
+	}
+	evidenceService := evidencesvc.NewEvidenceService(db, sugar, cfg, workerService, evidenceOpts...)
 
 	// Central authorization: construct the configured PDP once and wrap it in the single PEP,
 	// then share that PEP across every route group (handler + oscal registration). The driver
@@ -195,6 +200,8 @@ func RunServer(cmd *cobra.Command, args []string) {
 		EvidenceBatchQueue:         workerService,
 		SSPTemplateRunEnqueuer:     workerService,
 		PEP:                        authzPEP,
+		RulesLifecycle:             workerService.EffectsEngine(),
+		EffectorJobs:               workerService.EffectorJobs(),
 	}
 
 	handler.RegisterHandlers(server, sugar, db, cfg, services)

@@ -10,6 +10,7 @@ import (
 	"github.com/compliance-framework/api/internal/authz"
 	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service/digest"
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/notification"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
 	artifactsvc "github.com/compliance-framework/api/internal/service/relational/artifacts"
@@ -18,6 +19,7 @@ import (
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
 	"github.com/compliance-framework/api/internal/service/relational/sspscope"
 	workflowsvc "github.com/compliance-framework/api/internal/service/relational/workflows"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/compliance-framework/api/internal/workflow"
 	"github.com/labstack/echo/v5"
 	echomiddleware "github.com/labstack/echo/v5/middleware"
@@ -45,6 +47,15 @@ type APIServices struct {
 	// nil (e.g. test suites) RegisterHandlers falls back to a builtin-backed PEP, which
 	// reproduces the prior access rules with no behavior change.
 	PEP *middleware.PEP
+	// RulesLifecycle applies rule and rule action changes to effects (the effect engine).
+	// When nil, rules are saved without touching effects.
+	RulesLifecycle rules.Lifecycle
+	// EffectorSigner signs deliveries and publishes the delivery keys. When nil and
+	// effectors are on, it's loaded from CCF_EFFECTOR_SIGNING_KEY.
+	EffectorSigner *effector.Signer
+	// EffectorJobs enqueues effector verification (the worker service). When nil,
+	// verification isn't enqueued.
+	EffectorJobs effector.Jobs
 }
 
 func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB, config *config.Config, services *APIServices) {
@@ -112,7 +123,15 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	agentCfgSvc := agentcfg.NewService(db, agentcfg.SettingsFromConfig(config), logger)
 	agentGuard := pep.For(authz.ResourceAgent)
 
-	heartbeatHandler := NewHeartbeatHandler(logger, db).WithAgentInstances(agentCfgSvc)
+	effectorSigner := services.EffectorSigner
+	if effectorSigner == nil && config.Effector.Enabled() {
+		effectorSigner, err = effector.LoadSigner(config.Effector)
+		if err != nil {
+			logger.Fatalw("Failed to load the effector signing key", "error", err)
+		}
+	}
+	effectorSvc := effector.NewService(db, config, effectorSigner, services.EffectorJobs, agentCfgSvc, logger)
+	heartbeatHandler := NewHeartbeatHandler(logger, db).WithAgentInstances(agentCfgSvc).WithEffector(effectorSvc)
 	heartbeatGuard := pep.For(authz.ResourceHeartbeat)
 	agentIngestMiddleware := middleware.AgentJWTOrPublicMiddleware(db, config.JWTPublicKey, !config.StrictDisablePublicAgentEndpoints)
 	heartbeatHandler.RegisterCreate(server.API().Group("/agent/heartbeat"), agentIngestMiddleware, heartbeatGuard.Do(authz.ActionIngest))
@@ -259,12 +278,39 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	agentSubjectTemplateGroup := server.API().Group("/agent/subject-templates")
 	subjectTemplateHandler.RegisterAgent(agentSubjectTemplateGroup, agentIngestMiddleware, pep.For(authz.ResourceSubjectTemplate).Update())
 
+	// Effector rules: rule:read/create/update/delete, user sessions only.
+	rulesHandler, err := NewRulesHandler(logger, db, config, pdp, services.RulesLifecycle)
+	if err != nil {
+		logger.Fatalw("Failed to build the rules CEL environment", "error", err)
+	}
+	ruleGuard := pep.For(authz.ResourceRule)
+	rulesGroup := server.API().Group("/rules")
+	rulesGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	rulesHandler.Register(rulesGroup, ruleGuard)
+
+	// Effects of rules: rule:read to view, rule:update to redeliver.
+	effectsHandler := NewEffectsHandler(logger, db, config).WithJobs(services.EffectorJobs)
+	effectsHandler.RegisterRuleEffects(rulesGroup, ruleGuard)
+	effectsGroup := server.API().Group("/effects")
+	effectsGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	effectsHandler.Register(effectsGroup, ruleGuard)
+
+	// The effector actions agents registered, for the rule builder: rule:read.
+	effectorActionsGroup := server.API().Group("/effector-actions")
+	effectorActionsGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	NewEffectorActionsHandler(logger, db, config).Register(effectorActionsGroup, ruleGuard)
+
 	// Agent routes are guarded per route (R40): list/get need agent:read, writes and keys stay
 	// admin:manage. The builtin PDP still requires the admin check for users on agent:*.
-	agentHandler := NewAgentHandler(logger, db)
+	agentHandler := NewAgentHandler(logger, db).WithRulesLifecycle(services.RulesLifecycle)
 	agentsGroup := server.API().Group("/admin/agents")
 	agentsGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
 	agentHandler.Register(agentsGroup, agentGuard.Read(), pep.Authorize(authz.ResourceAdmin, authz.ActionManage))
+
+	// An agent's effector side: agent:read to view, admin:manage to change.
+	effectorAdminGroup := server.API().Group("/admin/agents")
+	effectorAdminGroup.Use(middleware.JWTMiddleware(config.JWTPublicKey))
+	NewEffectorAdminHandler(logger, effectorSvc).Register(effectorAdminGroup, agentGuard.Read(), pep.Authorize(authz.ResourceAdmin, authz.ActionManage))
 
 	// Admin agent-configuration routes, on their own group object so they inherit no group
 	// guard (same prefix; precedent /admin/users).
@@ -277,6 +323,12 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	// StrictDisablePublicAgentEndpoints) and agent:sync.
 	agentConfigSyncHandler := NewAgentConfigSyncHandler(logger, agentCfgSvc)
 	agentConfigSyncHandler.Register(
+		server.API().Group("/agent"),
+		middleware.AgentJWTMiddleware(db, config.JWTPublicKey),
+		agentGuard.Do(authz.ActionSync),
+	)
+	// Agent-facing effector routes: agent JWT only (strict) and agent:sync, like config sync.
+	NewEffectorAgentHandler(logger, effectorSvc).Register(
 		server.API().Group("/agent"),
 		middleware.AgentJWTMiddleware(db, config.JWTPublicKey),
 		agentGuard.Do(authz.ActionSync),
@@ -412,10 +464,16 @@ func createStepTransitionService(db *gorm.DB, logger *zap.SugaredLogger, config 
 	// Create assignment service
 	assignmentService := workflow.NewAssignmentService(roleAssignmentService, stepExecService, db, logger, notificationEnqueuer)
 
-	// Create evidence integration for step evidence storage
-	evidenceIntegration := workflow.NewEvidenceIntegration(db, logger)
+	// Create evidence integration for step evidence storage. Its writes feed the effector rule
+	// engine like the worker's (a subject-changed outbox row per write), so a step moved over
+	// HTTP doesn't leave rules evaluating the stream's previous evidence.
+	evidenceIntegration := workflow.NewEvidenceIntegration(db, logger).WithDomainEvents(config.EffectorDomainEvents())
 	if evidenceService == nil {
-		evidenceService = evidencesvc.NewEvidenceService(db, logger, config, nil)
+		var opts []evidencesvc.EvidenceServiceOption
+		if config.EffectorDomainEvents() {
+			opts = append(opts, evidencesvc.WithDomainEvents())
+		}
+		evidenceService = evidencesvc.NewEvidenceService(db, logger, config, nil, opts...)
 	}
 
 	// Set evidence creator on services

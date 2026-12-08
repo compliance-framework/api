@@ -107,7 +107,7 @@ codes:
 
 | Change | Class |
 | --- | --- |
-| `api`, `daemon` or `remote_config` (locked keys; a save rejects them anyway) | forbidden, `locked-key` |
+| `api`, `daemon`, `remote_config` or `effector` (locked keys; a save rejects them anyway) | forbidden, `locked-key` |
 | `verbosity`, `agent_evidence.*` | safe, `logging` |
 | A plugin's `schedule`, `labels`, `policy_behavior`, `protocol_version`, `policy_data`, or disabling it | safe, `data-only` |
 | Removing a plugin or some of its `policies` | safe, `reduces-scope` |
@@ -119,6 +119,18 @@ codes:
 | any other config value | unsafe, `config-not-overridable` |
 | A config value with a new `${env:NAME}` reference | unsafe, `new-env-reference`; forbidden for `CCF_API_AUTH_*`, `forbidden-env-reference` |
 | Re-enabling a plugin the file disables | unsafe, `reenables-plugin`, or safe when its source is trusted. Its sources and env references are classified as new ones, so a local source is forbidden unless `apply_all` allows local sources. |
+| A plugin's `type` (including a new plugin with `type: effector`) | forbidden, `plugin-type` |
+| Re-enabling an effector plugin the file disables | forbidden, `widens-effector` |
+| An effector plugin's `on_stale` | unsafe, `effector-behavior` |
+| An effector plugin's `reconcile_interval`, `targets_refresh`, `apply_timeout`, `reconcile_timeout`, `max_concurrency` | safe, `data-only` |
+| Adding an effector action, adding a `targets.include` pattern, removing a `targets.exclude` pattern, changing `effect`, `publish_targets: true`, adding a rule kind (or clearing `rule_kinds`) | forbidden, `widens-effector` |
+| Removing an action or an `include` pattern, adding an `exclude` pattern, `publish_targets: false`, narrowing `rule_kinds` | safe, `reduces-scope` |
+| An action's `on_clear` or `on_stale` | unsafe, `effector-behavior` |
+| An action's `description` or `targets_refresh` | safe, `data-only` |
+| `plugins.<p>.actions.<a>.config.<key>` matching `overridable_action_config_flags` | safe, `overridable-action-config-flag` |
+| any other action config value | unsafe, `action-config-not-overridable` (`${env:}` references as for plugin config) |
+| Adding a `params.locked` entry | safe, `reduces-scope` |
+| Removing a `params.locked` entry, or changing a `params.defaults` value | unsafe, `action-params` |
 
 A new plugin takes the class of its parts. So by design `apply_safe` lets an admin change
 the policy inputs that decide pass/fail (`policy_data`) or stop a plugin, with no host
@@ -134,6 +146,7 @@ environment or CLI flags), never by an overlay:
 | `trusted_sources` | `[]` | `path.Match` globs of plugin and policy sources an overlay may introduce safely, for example `ghcr.io/compliance-framework/*`. Case-sensitive; `*` does not cross `/`. A local path is never trusted. |
 | `overridable_config_flags` | `[]` | Plugin config keys an overlay may change safely: `<plugin-glob>:<key-glob>`, or `<key-glob>` for any plugin, for example `ssh:port`. |
 | `allow_local_sources` | `false` | Lets `apply_all` run local-path plugin and policy sources an overlay introduces. |
+| `overridable_action_config_flags` | `[]` | Effector action config keys an overlay may change safely: `<plugin-glob>:<action-glob>:<key-glob>`, matched segment by segment, for example `slack:notify-*:template`. `overridable_config_flags` never applies to action config. |
 
 Preview classifies with each instance's reported `remote_config` block and its reported
 mode, so it shows what each agent would do.

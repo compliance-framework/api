@@ -20,6 +20,7 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/compliance-framework/api/internal/service/relational"
 	evidencesvc "github.com/compliance-framework/api/internal/service/relational/evidence"
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
@@ -119,6 +120,9 @@ type SystemSecurityPlanHandler struct {
 	suggestionService *relational.SystemComponentSuggestionService
 	jobEnqueuer       SSPJobEnqueuer
 	sspService        *sspservice.Service
+	// domainEvents makes component changes that evidence subject documents show record a
+	// components.changed domain event (config.EffectorDomainEvents).
+	domainEvents bool
 }
 
 // profileControlCache memoizes the set of resolved control IDs for a profile.
@@ -199,6 +203,32 @@ func NewSystemSecurityPlanHandler(sugar *zap.SugaredLogger, db *gorm.DB, evidenc
 	}
 	h.sspService = sspservice.NewService(h.getControlIDsForProfile)
 	return h
+}
+
+// WithDomainEvents makes changes to system components that evidence subject documents show
+// (a component's title or defined component, a deleted component or SSP) record a
+// components.changed domain event, so the rule engine re-evaluates the evidence streams
+// that link them. On when something dispatches the events (config.EffectorDomainEvents).
+func (h *SystemSecurityPlanHandler) WithDomainEvents(on bool) *SystemSecurityPlanHandler {
+	h.domainEvents = on
+	return h
+}
+
+// sameUUID reports whether two optional ids are equal (both nil, or the same id).
+func sameUUID(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// componentsChanged records, inside tx, that the components changed (subjectID: the
+// component, or the SSP for several), when domain events are on.
+func (h *SystemSecurityPlanHandler) componentsChanged(tx *gorm.DB, subjectID uuid.UUID, componentIDs []uuid.UUID) error {
+	if !h.domainEvents {
+		return nil
+	}
+	return outbox.ComponentsChanged(tx, subjectID, componentIDs)
 }
 
 // getControlIDsForProfile returns all control IDs for a given profile, using an optimized multi-step resolution path:
@@ -1994,7 +2024,22 @@ func (h *SystemSecurityPlanHandler) Delete(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
 
-	if err := h.db.Delete(&existingSSP).Error; err != nil {
+	if err := h.db.Transaction(func(tx *gorm.DB) error {
+		// Its components go with it: the evidence that links them shows them no more.
+		var componentIDs []uuid.UUID
+		if h.domainEvents {
+			if err := tx.Model(&relational.SystemComponent{}).
+				Joins("JOIN system_implementations ON system_implementations.id = system_components.system_implementation_id").
+				Where("system_implementations.system_security_plan_id = ?", id).
+				Pluck("system_components.id", &componentIDs).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Delete(&existingSSP).Error; err != nil {
+			return err
+		}
+		return h.componentsChanged(tx, id, componentIDs)
+	}); err != nil {
 		h.sugar.Errorf("Failed to delete SSP: %v", err)
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
@@ -2971,7 +3016,19 @@ func (h *SystemSecurityPlanHandler) UpdateSystemImplementationComponent(ctx *ech
 		relComponent.DefinedComponentID = existingComponent.DefinedComponentID
 	}
 
-	if err := h.db.Save(relComponent).Error; err != nil {
+	// Evidence subject documents show a component's title and its defined component's
+	// labels: a change to either re-evaluates the evidence that links it.
+	shown := relComponent.Title != existingComponent.Title ||
+		!sameUUID(relComponent.DefinedComponentID, existingComponent.DefinedComponentID)
+	if err := h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(relComponent).Error; err != nil {
+			return err
+		}
+		if !shown {
+			return nil
+		}
+		return h.componentsChanged(tx, componentID, []uuid.UUID{componentID})
+	}); err != nil {
 		h.sugar.Errorf("Failed to update component: %v", err)
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
@@ -3040,7 +3097,8 @@ func (h *SystemSecurityPlanHandler) DeleteSystemImplementationComponent(ctx *ech
 			return gorm.ErrRecordNotFound
 		}
 
-		return nil
+		// The evidence that links it keeps the link, but its documents show it no more.
+		return h.componentsChanged(tx, componentID, []uuid.UUID{componentID})
 	}); err != nil {
 		if componentNotFound || errors.Is(err, gorm.ErrRecordNotFound) {
 			return ctx.JSON(http.StatusNotFound, api.NewError(fmt.Errorf("component not found")))

@@ -36,10 +36,11 @@ func TestNormalizeReportBoundsRemoteConfig(t *testing.T) {
 		flags[i] = "plugin:" + strings.Repeat("k", 20)
 	}
 	r := regressionReport(&agentconfig.RemoteConfig{
-		Mode:                   agentconfig.ModeApplySafe,
-		PollInterval:           strings.Repeat("p", 500_000),
-		TrustedSources:         sources,
-		OverridableConfigFlags: flags,
+		Mode:                         agentconfig.ModeApplySafe,
+		PollInterval:                 strings.Repeat("p", 500_000),
+		TrustedSources:               sources,
+		OverridableConfigFlags:       flags,
+		OverridableActionConfigFlags: slices.Clone(flags),
 	})
 	_, err := normalizeReport(&r)
 	require.NoError(t, err)
@@ -75,10 +76,11 @@ func TestNormalizeReportRemoteConfigWorstCaseEscaping(t *testing.T) {
 		entries[i] = escaped
 	}
 	r := regressionReport(&agentconfig.RemoteConfig{
-		Mode:                   strings.Repeat("<", maxReportRemoteModeLen),
-		PollInterval:           strings.Repeat("<", maxReportRemotePollIntervalLen),
-		TrustedSources:         entries,
-		OverridableConfigFlags: slices.Clone(entries),
+		Mode:                         strings.Repeat("<", maxReportRemoteModeLen),
+		PollInterval:                 strings.Repeat("<", maxReportRemotePollIntervalLen),
+		TrustedSources:               entries,
+		OverridableConfigFlags:       slices.Clone(entries),
+		OverridableActionConfigFlags: slices.Clone(entries[:maxReportRemoteActionListEntries]),
 	})
 	_, err := normalizeReport(&r)
 	require.NoError(t, err)
@@ -90,12 +92,27 @@ func TestNormalizeReportRemoteConfigWorstCaseEscaping(t *testing.T) {
 
 	long := "ghcr.io/acme/*/" + strings.Repeat("x", maxReportRemoteEntryBytes)
 	r = regressionReport(&agentconfig.RemoteConfig{
-		TrustedSources:         []string{"ghcr.io/ok/*", long},
-		OverridableConfigFlags: []string{long, "ssh:port"},
+		TrustedSources:               []string{"ghcr.io/ok/*", long},
+		OverridableConfigFlags:       []string{long, "ssh:port"},
+		OverridableActionConfigFlags: []string{"notify:" + long, "slack:notify:channel"},
 	})
 	_, err = normalizeReport(&r)
 	require.NoError(t, err)
 	assert.True(t, r.Truncated)
 	assert.Equal(t, []string{"ghcr.io/ok/*"}, r.RemoteConfig.TrustedSources)
 	assert.Equal(t, []string{"ssh:port"}, r.RemoteConfig.OverridableConfigFlags)
+	assert.Equal(t, []string{"slack:notify:channel"}, r.RemoteConfig.OverridableActionConfigFlags)
+}
+
+// Effector action flags are bounded too, with their own smaller cap.
+func TestNormalizeReportBoundsActionConfigFlags(t *testing.T) {
+	flags := make([]string, maxReportRemoteActionListEntries+1)
+	for i := range flags {
+		flags[i] = "slack:notify:key"
+	}
+	r := regressionReport(&agentconfig.RemoteConfig{Mode: agentconfig.ModeApplySafe, OverridableActionConfigFlags: flags})
+	_, err := normalizeReport(&r)
+	require.NoError(t, err)
+	assert.True(t, r.Truncated)
+	assert.Len(t, r.RemoteConfig.OverridableActionConfigFlags, maxReportRemoteActionListEntries)
 }

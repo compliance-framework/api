@@ -1089,3 +1089,23 @@ func (s *AgentCfgServiceIntegrationSuite) TestCurrentHead() {
 	s.Equal(int64(2), head.Revision)
 	s.True(second.CreatedAt.Equal(head.CreatedAt))
 }
+
+// An effector registration always records its instance, whatever the mode, and fails at the
+// cap instead of being skipped like a heartbeat.
+func (s *AgentCfgServiceIntegrationSuite) TestTouchFromEffectorRegistration() {
+	svc := s.newService(agentcfg.Settings{MaxInstancesPerAgent: 1})
+	agentID := s.newAgent("effector")
+	instance := uuid.New()
+	s.Require().NoError(svc.TouchFromEffectorRegistration(s.ctx, agentID, nil, instance))
+	var row relational.AgentInstance
+	s.Require().NoError(s.DB.Where("agent_id = ? AND instance_id = ?", agentID, instance).First(&row).Error)
+	s.True(row.LastSeenAt.Equal(s.now))
+
+	s.now = s.now.Add(time.Minute)
+	s.Require().NoError(svc.TouchFromEffectorRegistration(s.ctx, agentID, nil, instance), "the same instance again")
+	s.Require().NoError(s.DB.Where("agent_id = ? AND instance_id = ?", agentID, instance).First(&row).Error)
+	s.True(row.LastSeenAt.Equal(s.now))
+
+	s.ErrorIs(svc.TouchFromEffectorRegistration(s.ctx, agentID, nil, uuid.New()), agentcfg.ErrInstanceLimit)
+	s.Equal(int64(1), s.countInstances(agentID))
+}

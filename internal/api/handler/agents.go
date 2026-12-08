@@ -1,25 +1,33 @@
 package handler
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/compliance-framework/api/internal/api"
+	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/agentcfg"
+	"github.com/compliance-framework/api/internal/service/relational/effectors"
+	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type AgentHandler struct {
 	sugar *zap.SugaredLogger
 	db    *gorm.DB
+	// rules applies the deletion of the rules using a deleted agent to their effects.
+	rules rules.Lifecycle
 }
 
 type agentResponse struct {
@@ -70,6 +78,12 @@ type createAgentKeyRequest struct {
 
 func NewAgentHandler(sugar *zap.SugaredLogger, db *gorm.DB) *AgentHandler {
 	return &AgentHandler{sugar: sugar, db: db}
+}
+
+// WithRulesLifecycle makes deleting an agent clear the effects of the rules deleted with it.
+func (h *AgentHandler) WithRulesLifecycle(l rules.Lifecycle) *AgentHandler {
+	h.rules = l
+	return h
 }
 
 // Register mounts the agent routes with per-route guards (R40): the list and get reads use
@@ -186,6 +200,29 @@ func (h *AgentHandler) UpdateAgent(ctx *echo.Context) error {
 	return ctx.JSON(http.StatusOK, GenericDataResponse[agentResponse]{Data: resp})
 }
 
+// agentDeleteConfirm is the confirm value that deletes an agent's rules with it.
+const agentDeleteConfirm = "delete-rules"
+
+// errRulesUseAgent rolls back an agent delete that rules use, without confirm.
+var errRulesUseAgent = errors.New("rules use the agent")
+
+// DeleteAgent godoc
+//
+//	@Summary		Delete an agent
+//	@Description	Deletes (deactivates) an agent, revokes its keys and drops its instances, configuration revisions and effector side. Deleting an agent deletes every rule that uses it: while rules use it the answer is 409 with those rules (errors.rules), unless confirm=delete-rules. A deleted rule's effects on other agents are cleared (transition removed); the agent's own effects are dropped. While rules use it, a server whose rule engine isn't running (effectors off or the worker service disabled) answers 503 with those rules.
+//	@Tags			Agents
+//	@Param			id		path	string	true	"Agent ID"
+//	@Param			confirm	query	string	false	"delete-rules to delete the rules using the agent too"
+//	@Success		204		"No Content"
+//	@Failure		400		{object}	api.Error
+//	@Failure		401		{object}	api.Error
+//	@Failure		403		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		409		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Failure		503		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/admin/agents/{id} [delete]
 func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 	agent, err := h.getAgentByParam(ctx.Param("id"))
 	if err != nil {
@@ -194,8 +231,79 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 	if agent == nil {
 		return ctx.JSON(http.StatusNotFound, api.NewError(gorm.ErrRecordNotFound))
 	}
-	if err := h.db.Transaction(func(tx *gorm.DB) error {
+	reqCtx := ctx.Request().Context()
+	var afters []rules.AfterCommit
+	var used []effector.RuleRef
+	if err := h.db.WithContext(reqCtx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
+
+		// Lock the agent first: a rule or rule action save that sets it share-locks its row
+		// in the save transaction, so the rules listed below include every save that
+		// committed, and a later save finds the agent gone.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(agent, "id = ?", *agent.ID).Error; err != nil {
+			return err
+		}
+		var err error
+		if used, err = effector.RulesUsingAgent(reqCtx, tx, *agent.ID); err != nil {
+			return err
+		}
+		// Deleting its rules needs the rule engine to clear their effects on other agents.
+		if len(used) > 0 && h.rules == nil {
+			return errRuleEngineOff
+		}
+		if len(used) > 0 && ctx.QueryParam("confirm") != agentDeleteConfirm {
+			return errRulesUseAgent
+		}
+
+		// Lock the rules next, in id order as evaluations share-lock them, so an evaluation
+		// running meanwhile can't deadlock with this delete over the rules and their effects.
+		if len(used) > 0 {
+			ids := make([]uuid.UUID, 0, len(used))
+			for _, ref := range used {
+				ids = append(ids, ref.ID)
+			}
+			var locked []uuid.UUID
+			if err := tx.Model(&effectors.Rule{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id IN ?", ids).Order("id").Pluck("id", &locked).Error; err != nil {
+				return err
+			}
+			// List them again under their locks: an action save that committed while this
+			// delete waited for a rule (an action deleted, or repointed to another agent) can
+			// have left a rule that no longer uses the agent, and that rule is kept. No rule
+			// can start using the agent meanwhile: its saves wait for the agent's row.
+			if used, err = effector.RulesUsingAgent(reqCtx, tx, *agent.ID); err != nil {
+				return err
+			}
+			// Then their actions, in id order before any is deleted (rule by rule below): a
+			// registration of another agent with actions on these rules updates its rule
+			// actions in id order too (RecheckRuleActions), so the two can't deadlock.
+			stillUsed := make([]uuid.UUID, 0, len(used))
+			for _, ref := range used {
+				stillUsed = append(stillUsed, ref.ID)
+			}
+			var actions []uuid.UUID
+			if len(stillUsed) > 0 {
+				if err := tx.Model(&effectors.RuleAction{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+					Where("rule_id IN ?", stillUsed).Order("id").Pluck("id", &actions).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		// The agent's own effects are dropped first, so deleting its rules clears only their
+		// effects on other agents.
+		if err := effector.DeleteAgentEffector(tx, *agent.ID); err != nil {
+			return err
+		}
+		for _, ref := range used {
+			after, err := h.deleteRule(reqCtx, tx, ref.ID)
+			if err != nil {
+				return err
+			}
+			if after != nil {
+				afters = append(afters, after)
+			}
+		}
 
 		if err := tx.Model(agent).
 			Update("is_active", false).Error; err != nil {
@@ -222,9 +330,55 @@ func (h *AgentHandler) DeleteAgent(ctx *echo.Context) error {
 
 		return nil
 	}); err != nil {
-		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+		switch {
+		case errors.Is(err, errRuleEngineOff):
+			return ctx.JSON(http.StatusServiceUnavailable, api.Error{Errors: map[string]any{
+				"body":  fmt.Sprintf("%d rule(s) use this agent and would be deleted with it, but %s", len(used), errRuleEngineOff),
+				"rules": used,
+			}})
+		case errors.Is(err, errRulesUseAgent):
+			return ctx.JSON(http.StatusConflict, api.Error{Errors: map[string]any{
+				"body":  fmt.Sprintf("%d rule(s) use this agent and would be deleted with it; repeat with ?confirm=%s", len(used), agentDeleteConfirm),
+				"rules": used,
+			}})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return ctx.JSON(http.StatusNotFound, api.NewError(gorm.ErrRecordNotFound)) // deleted meanwhile
+		}
+		h.sugar.Errorw("Failed to delete an agent", "agentID", *agent.ID, "error", err)
+		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+	}
+	for _, after := range afters {
+		if err := after(reqCtx); err != nil {
+			// Written to the outbox with the deletion; the dispatcher enqueues them.
+			h.sugar.Warnw("Enqueuing the effects of deleted rules failed; the outbox dispatcher will", "agentID", *agent.ID, "error", err)
+		}
 	}
 	return ctx.NoContent(http.StatusNoContent)
+}
+
+// deleteRule deletes a rule as DELETE /api/rules/{id} does: its actions and the rule are
+// soft-deleted and its effects cleared as removed.
+func (h *AgentHandler) deleteRule(ctx context.Context, tx *gorm.DB, ruleID uuid.UUID) (rules.AfterCommit, error) {
+	var rule effectors.Rule
+	if err := tx.First(&rule, "id = ?", ruleID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if err := tx.Where("rule_id = ?", rule.ID).Delete(&effectors.RuleAction{}).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&effectors.Rule{}).Where("id = ?", rule.ID).Update("enabled", false).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Delete(&effectors.Rule{}, "id = ?", rule.ID).Error; err != nil {
+		return nil, err
+	}
+	if h.rules == nil {
+		return nil, errRuleEngineOff // DeleteAgent answers 503 first
+	}
+	return h.rules.Apply(ctx, tx, rules.Change{Kind: rules.RuleDeleted, Rule: rule})
 }
 
 func (h *AgentHandler) CreateAgentKey(ctx *echo.Context) error {
