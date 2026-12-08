@@ -1,0 +1,4 @@
+lisa-design:
+- uint case compares uint64(n) <= math.MaxInt64 rather than adding a strconv.IntSize branch: one expression, identical result on 64-bit, compiles on 32-bit.
+- check-32bit vets only pkg/ and sdk/ (the packages agent and plugins import) for linux/386; internal/ and the API binary aren't shipped 32-bit. darwin/386 isn't a supported Go port, so GOOS=linux is pinned.
+- internal/service/relational/agentcfg/service_integration_test.go:727 (1 << 40 as int) fails 32-bit integration vet; left as is: internal integration test, never built for 32-bit, and shrinking the offset would weaken what it tests.
