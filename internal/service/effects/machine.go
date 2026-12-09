@@ -260,39 +260,36 @@ func (m *Machine) LockEffect(id uuid.UUID) (*effectors.Effect, error) {
 // enter, and the effect activates, updates, repeats, finishes or clears accordingly. left are
 // subjects that had entered and just left. Each delivered transition bumps the generation,
 // records history and enqueues a delivery; the next due time is scheduled as a tick.
+//
+// Its cost doesn't grow with the effect's subjects: it updates only the pending subjects that
+// are due, and reads whether any subject has entered or is pending and the earliest pending
+// match, each through a partial index (EnsureIndexes), rather than loading every subject.
 func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effectors.RuleAction, left []string) error {
-	var subjects []effectors.EffectSubject
-	if err := m.tx.Where("effect_id = ?", e.ID).Order("subject_id").Find(&subjects).Error; err != nil {
+	entryDelay := time.Duration(rule.ForSeconds+action.DelaySeconds) * time.Second
+	// A pending subject enters once matched_since + for + delay has passed.
+	var entered []string
+	if err := m.tx.Raw(`
+		UPDATE ccf_effect_subjects SET entered_at = ?
+		WHERE effect_id = ? AND entered_at IS NULL AND matched_since <= ?
+		RETURNING subject_id`, m.now, e.ID, m.now.Add(-entryDelay)).Scan(&entered).Error; err != nil {
+		return fmt.Errorf("enter subjects: %w", err)
+	}
+	var held struct {
+		Entered     bool
+		NextPending *time.Time
+	}
+	if err := m.tx.Raw(`
+		SELECT
+			EXISTS (SELECT 1 FROM ccf_effect_subjects WHERE effect_id = ? AND entered_at IS NOT NULL) AS entered,
+			(SELECT MIN(matched_since) FROM ccf_effect_subjects WHERE effect_id = ? AND entered_at IS NULL) AS next_pending`,
+		e.ID, e.ID).Scan(&held).Error; err != nil {
 		return fmt.Errorf("load effect subjects: %w", err)
 	}
-
-	entryDelay := time.Duration(rule.ForSeconds+action.DelaySeconds) * time.Second
-	var entered []string
+	pending := held.NextPending != nil
 	var nextEntry *time.Time
-	enteredCount := 0
-	for i := range subjects {
-		s := &subjects[i]
-		if s.EnteredAt != nil {
-			enteredCount++
-			continue
-		}
-		due := s.MatchedSince.Add(entryDelay)
-		if !m.now.Before(due) {
-			now := m.now
-			s.EnteredAt = &now
-			if err := m.tx.Model(&effectors.EffectSubject{}).
-				Where("effect_id = ? AND subject_id = ?", s.EffectID, s.SubjectID).
-				Update("entered_at", now).Error; err != nil {
-				return fmt.Errorf("enter subject: %w", err)
-			}
-			entered = append(entered, s.SubjectID.String())
-			enteredCount++
-			continue
-		}
-		if nextEntry == nil || due.Before(*nextEntry) {
-			d := due
-			nextEntry = &d
-		}
+	if pending {
+		due := held.NextPending.Add(entryDelay)
+		nextEntry = &due
 	}
 
 	transition := ""
@@ -352,13 +349,13 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		}
 	}
 	switch {
-	case enteredCount == 0:
+	case !held.Entered:
 		if prev == effectors.EffectStateActive || prev == effectors.EffectStateFinished {
 			transition = TransitionCleared
 			e.State = effectors.EffectStateInactive
 			e.ActiveSince, e.LastRepeatAt, e.RepeatCount, e.RetryCount = nil, nil, 0, 0
 			e.RepeatsStopped = false
-		} else if len(subjects) > 0 {
+		} else if pending {
 			e.State = effectors.EffectStatePending
 		} else {
 			e.State = effectors.EffectStateInactive

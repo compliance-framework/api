@@ -541,6 +541,51 @@ func (s *EngineSuite) TestFinishedEffectActsAgainWhenASubjectEnters() {
 	s.Equal(0, e.RepeatCount)
 }
 
+// Subjects of one effect enter each at its own matched_since + for: a tick enters only the
+// due ones (those due together in one generation), the next tick is the earliest one still
+// pending, and a pending subject leaving an active effect delivers nothing.
+func (s *EngineSuite) TestSubjectsEnterAtTheirOwnTime() {
+	const alice = "slack-user:UALICE"
+	a, b, c, d := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, x := range []uuid.UUID{a, b} {
+		s.collect(x, "UALICE", "not-satisfied")
+		s.evaluate(x)
+	}
+	s.at(4 * time.Minute)
+	for _, x := range []uuid.UUID{c, d} {
+		s.collect(x, "UALICE", "not-satisfied")
+		s.evaluate(x)
+	}
+	e := s.effect(alice)
+	s.Equal(effectors.EffectStatePending, e.State)
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(10*time.Minute)), "the earliest pending subject's entry")
+
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(int64(1), e.Generation)
+	s.ElementsMatch([]string{a.String(), b.String()}, []string(s.history(e.ID)[0].Entered), "both due subjects, one generation")
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(14*time.Minute)), "the pending subjects' entry comes before the repeat")
+	var pending int64
+	s.Require().NoError(s.DB.Model(&effectors.EffectSubject{}).Where("effect_id = ? AND entered_at IS NULL", e.ID).Count(&pending).Error)
+	s.Equal(int64(2), pending)
+
+	// D passes before it enters: it leaves silently.
+	s.at(12 * time.Minute)
+	s.collect(d, "UALICE", "satisfied")
+	s.evaluate(d)
+	s.Equal(int64(1), s.effect(alice).Generation)
+
+	s.at(14 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionUpdated, e.Transition)
+	s.Equal(int64(2), e.Generation)
+	s.Equal([]string{c.String()}, []string(s.history(e.ID)[1].Entered))
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(74*time.Minute)), "nothing pending: the next repeat, an hour after the last entry")
+}
+
 func (s *EngineSuite) TestFlappingInsideForNeverDelivers() {
 	a := uuid.New()
 	s.collect(a, "UALICE", "not-satisfied")
