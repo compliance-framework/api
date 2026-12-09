@@ -84,7 +84,9 @@ func (suite *RulesApiIntegrationSuite) TestEffectChangesAndHistoryArePaged() {
 	suite.Equal(effectChangeResponse{ID: current[129], Change: "entered"}, second.Data[29], "entered first")
 	suite.Equal(effectChangeResponse{ID: left[0], Change: "left"}, second.Data[30])
 	suite.Len(page("?page=3").Data, 50)
-	suite.Len(page("?limit=1000").Data, 250, "the limit is capped at 500")
+	capped := page("?limit=1000")
+	suite.Equal(500, capped.Limit, "the limit is capped at 500")
+	suite.Len(capped.Data, 250)
 
 	gen1 := page("?generation=1&limit=500")
 	suite.Equal(int64(150), gen1.Total, "every subject that entered with generation 1, holding or not")
@@ -120,6 +122,11 @@ func (suite *RulesApiIntegrationSuite) TestEffectChangesAndHistoryArePaged() {
 	suite.Require().Len(history.Data, 1)
 	suite.Equal(int64(1), history.Data[0].Generation)
 	suite.Equal(2, history.TotalPages)
+	rec = suite.do("GET", "/api/effects/"+effect.ID.String()+"/history?limit=1000", nil)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	suite.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &history))
+	suite.Equal(100, history.Limit, "the history limit is capped at 100")
+	suite.Len(history.Data, 2)
 	suite.Equal(400, suite.do("GET", "/api/effects/"+effect.ID.String()+"/history?page=0", nil).Code)
 }
 
