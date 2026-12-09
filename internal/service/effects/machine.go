@@ -455,9 +455,10 @@ func repeatOutcome(e *effectors.Effect, repeat time.Duration, now time.Time) int
 	if e.AppliedGeneration == nil || *e.AppliedGeneration != e.Generation || e.AppliedStatus == nil {
 		return repeatRetries
 	}
-	switch *e.AppliedStatus {
-	case types.EffectStatusApplied, types.EffectStatusWaiting:
+	if TookEffect(*e.AppliedStatus) {
 		return repeatCounts
+	}
+	switch *e.AppliedStatus {
 	case types.EffectStatusDismissed:
 		return repeatStops
 	case types.EffectStatusInProgress:
@@ -466,6 +467,14 @@ func repeatOutcome(e *effectors.Effect, repeat time.Duration, now time.Time) int
 		}
 	}
 	return repeatRetries
+}
+
+// TookEffect reports whether a status says the delivery took: applied, or waiting (the plugin
+// did its part and waits on someone, such as a pull request open for review). A due repeat
+// counts after it (repeatOutcome), and a redelivery of an effect that gave up resumes it
+// (ResumeGaveUp).
+func TookEffect(status string) bool {
+	return status == types.EffectStatusApplied || status == types.EffectStatusWaiting
 }
 
 // minInProgressLimit is the least time an in-progress report holds a due repeat.
@@ -720,7 +729,7 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 // (active again, repeat count kept) or as finished when it reaches the new max repeats (or as
 // a redelivered retry, still finished, when its last delivery didn't take). An effect that
 // gave up retrying resumes here only when the raise lifts its retry cap above its retries
-// (otherwise through ResumeGaveUp, once a redelivery of it is applied). An
+// (otherwise through ResumeGaveUp, once a redelivery of it is applied or waiting). An
 // effect's state changes only together with a delivered generation, which status reports
 // and the agent's held set rely on.
 func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
@@ -757,8 +766,8 @@ func nextRepeatAt(lastRepeatAt *time.Time, repeat time.Duration, now time.Time) 
 }
 
 // ResumeGaveUp resumes the repeats of an effect that gave up retrying (finished, its retries
-// past its action's retry cap) once the agent reports applied for a generation delivered
-// after it gave up as redelivered: a person's redeliver, or its action's params changed
+// past its action's retry cap) once the agent reports applied or waiting (the delivery took,
+// as repeatOutcome counts it) for a generation delivered after it gave up as redelivered: a person's redeliver, or its action's params changed
 // (RedeliverAction). The target works again, so the reminders continue while the condition
 // holds: its retries reset and its next repeat is scheduled one repeat after its last one (at
 // once when that has passed), where it counts as usual (repeated, active again, or finished at
@@ -768,7 +777,7 @@ func nextRepeatAt(lastRepeatAt *time.Time, repeat time.Duration, now time.Time) 
 func (m *Machine) ResumeGaveUp(e *effectors.Effect) error {
 	if e.State != effectors.EffectStateFinished || e.Transition != TransitionRedelivered ||
 		e.AppliedGeneration == nil || *e.AppliedGeneration != e.Generation ||
-		e.AppliedStatus == nil || *e.AppliedStatus != types.EffectStatusApplied {
+		e.AppliedStatus == nil || !TookEffect(*e.AppliedStatus) {
 		return nil
 	}
 	var action effectors.RuleAction

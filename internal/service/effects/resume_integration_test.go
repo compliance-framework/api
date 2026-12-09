@@ -307,6 +307,33 @@ func (s *EngineSuite) TestGaveUpEffectResumesWhenARedeliveryIsApplied() {
 	s.Equal(int64(8), e.Generation)
 }
 
+// A redelivery of an effect that gave up reported waiting (the plugin did its part, such as
+// a pull request open for review) took, as it does for counting repeats: it resumes too.
+func (s *EngineSuite) TestGaveUpEffectResumesWhenARedeliveryIsWaiting() {
+	e := s.giveUpAlice()
+	ctx := context.Background()
+	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil).WithClock(func() time.Time { return s.clock })
+	s.at(260 * time.Minute)
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		_, err := effects.NewMachine(tx, s.clock, &effects.Outcome{}).Redeliver(e.ID)
+		return err
+	}))
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 6, Status: types.EffectStatusWaiting}))
+	e = s.effect(aliceTarget)
+	s.Equal(0, e.RetryCount, "retries reset")
+	s.Equal(effectors.EffectStateFinished, e.State, "nothing delivered until its next repeat")
+	ticks := s.pendingTicks(e.ID)
+	s.Require().Len(ticks, 1)
+	s.True(ticks[0].Equal(s.t0.Add(310*time.Minute)), "next repeat one repeat after the last (250m): %s", ticks[0])
+
+	s.at(310 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionRepeated, e.Transition, "the waiting redelivery counts")
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(1, e.RepeatCount)
+}
+
 // A redelivery of an effect that gave up that fails again keeps it given up: no retries.
 func (s *EngineSuite) TestGaveUpEffectStaysWhenARedeliveryFails() {
 	e := s.giveUpAlice()

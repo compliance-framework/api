@@ -198,7 +198,7 @@ type Effect struct {
 	// max(repeat, 1h)): each was a retry (redelivered), and the one past the action's retry
 	// cap gave the effect up (finished). Reset to 0 by a counted repeat, an activation, a
 	// subject entering, a clear, and, for an effect that gave up, a redelivered generation
-	// reported applied (effects.Machine.ResumeGaveUp).
+	// reported applied or waiting (effects.Machine.ResumeGaveUp).
 	RetryCount int `gorm:"not null;default:0"`
 	// RepeatsStopped is set when a due repeat found the current generation reported dismissed
 	// (a person rejected the plugin's result in the provider): nothing was delivered, the

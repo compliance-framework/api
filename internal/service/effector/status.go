@@ -296,12 +296,12 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		if err := tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(updates).Error; err != nil {
 			return err
 		}
-		if r.Generation != e.Generation || r.Status != types.EffectStatusApplied {
+		if r.Generation != e.Generation || !effects.TookEffect(r.Status) {
 			return nil
 		}
 		// An effect that gave up retrying resumes its repeats once a redelivered generation
-		// is applied. Its next repeat's tick is written to the outbox in this transaction,
-		// and the dispatcher (every few seconds) enqueues it.
+		// is applied or waiting (the delivery took). Its next repeat's tick is written to the
+		// outbox in this transaction, and the dispatcher (every few seconds) enqueues it.
 		now := s.now().UTC()
 		gen, status := r.Generation, r.Status
 		e.AppliedGeneration, e.AppliedStatus = &gen, &status

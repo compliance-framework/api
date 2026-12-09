@@ -285,8 +285,9 @@ that's 10m, 20m, 40m, then 1h; with `repeat: 24h` every retry waits 24h. After
 **gives up**: instead of another retry it's delivered as `finished` and stays finished, its
 failed report kept, so the UI shows a finished effect whose last delivery failed. Any
 counted repeat, a dismissed report, a new activation, a subject entering or a clear resets the retries. A
-finished effect that gave up resumes when the agent reports a redelivery of it `applied` (an
-admin's redeliver, or the one a params change sends, once the target is fixed): its retries
+finished effect that gave up resumes when the agent reports a redelivery of it `applied` or
+`waiting` (the delivery took, as for counting repeats) (an admin's redeliver, or the one a
+params change sends, once the target is fixed): its retries
 reset and its next repeat comes one `repeat` after the last one (at once if that time has
 passed), counted as usual. It also resumes if its action's `max_repeats` is raised above its
 retries ([above](#how-often-an-action-fires)), or a new subject enters it. The `finished`
