@@ -1,0 +1,5 @@
+lisa-addressed:
+Review of #647 (ccf-review 64b0f4f):
+- PRRT_kwDOKJpq1c7B90uQ (db_pool.go:39, CORE-INPUT-001): pool and worker counts parsed strictly (intSetting: strconv.Atoi on the trimmed, unquoted value); LoadDBPoolConfig returns the error and NewConfig fatals; the effector worker counts' parse errors are kept on the config and returned by Validate (NewConfig fatals). Tests with non-integer values for all five settings (cee9746).
+- PRRT_kwDOKJpq1c7B90wM (db_pool.go:53, reviewer decision): unset CCF_DB_MAX_IDLE_CONNS = min(25, open); explicit idle > open still refused. Tests open=20/idle unset -> 20 and valid, open=20/idle=25 -> refused. .env.example leaves idle commented out; operations.md and .env.example say so (cee9746).
+- PRRT_kwDOKJpq1c7B90yr (effectors_runtime.go:109, CORE-TEST-001): TestWarnIfPoolTooSmall (sqlite pool + zap observer): silent at the defaults against 50 and at 24, one warning at 23 and at 47+2+1=50 (cee9746).
