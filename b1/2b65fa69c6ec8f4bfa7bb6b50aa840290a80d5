@@ -1,0 +1,3 @@
+lisa-addressed:
+Review of #649 (ccf-review 74a7766):
+- PRRT_kwDOKJpq1c7B91KT (effector.go:91, CORE-INPUT-001): CCF_EFFECTOR_UPDATE_DEBOUNCE parsed with time.ParseDuration on the trimmed, unquoted value; a parse error is kept with the worker count errors and returned by Validate, so NewConfig fatals. TestEffectorUpdateDebounce gains abc, 2 and 1m30. .env.example and operations.md say it needs a unit.
