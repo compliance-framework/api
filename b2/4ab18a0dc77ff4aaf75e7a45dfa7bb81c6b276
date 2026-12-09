@@ -7,3 +7,7 @@ lisa-design:
 
 lisa-addressed:
 - review 2nd pass (maintainer decisions): machine.go:475 hasRepeatsLeft thread -> 0a2e665 (ResumeGaveUp on applied redelivery); machine.go:316 in-progress thread -> a8dfcfd (stale in-progress after max(repeat,1h) retries); dismissed stops repeats -> 567d53a; x-ccf-depends-on name=value removed -> b24ab18.
+
+lisa-design:
+- (supersedes item 3 of the second-pass note; maintainer on #646, third pass) dismissed -> repeatStops delivers nothing: RepeatsStopped=true, RetryCount=0, LastRepeatAt and state kept (active stays active), no transition/generation. Settle skips the repeat and its tick while an active effect has RepeatsStopped (entry ticks still run). Reset on activation, a subject entering (active or finished effect) and clear. The agent's dismissed report stays the effect's status; the effect stays held as active. Changing state still only happens with a delivered generation (not changed here).
+- ResumeGaveUp resumes on a redelivered generation reported applied or waiting (same 'took' set as repeatOutcome).
