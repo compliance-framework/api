@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,10 +47,11 @@ func (h *EffectsHandler) WithJobs(jobs effector.Jobs) *EffectsHandler {
 	return h
 }
 
-// Register mounts /effects/{id}, /subjects, /history, /deliveries and /redeliver.
+// Register mounts /effects/{id}, /subjects, /changes, /history, /deliveries and /redeliver.
 func (h *EffectsHandler) Register(g *echo.Group, ruleGuard middleware.ResourceGuard) {
 	g.GET("/:id", h.Get, ruleGuard.Read())
 	g.GET("/:id/subjects", h.Subjects, ruleGuard.Read())
+	g.GET("/:id/changes", h.Changes, ruleGuard.Read())
 	g.POST("/:id/redeliver", h.Redeliver, ruleGuard.Update())
 	g.GET("/:id/history", h.History, ruleGuard.Read())
 	g.GET("/:id/deliveries", h.Deliveries, ruleGuard.Read())
@@ -120,20 +122,41 @@ type effectResponse struct {
 	CreatedAt     time.Time `json:"created-at"`
 	UpdatedAt     time.Time `json:"updated-at"`
 	// Document is the effect document as it would be delivered now (GET one only), except
-	// that its trigger carries only the entered subjects among those listed in subjects.
+	// that its trigger carries only the entered subjects among those listed in subjects, and
+	// the first 100 entered and left subjects of its changes.
 	Document *types.EffectorWebhook `json:"document,omitempty"`
 	// DocumentSubjectsOmitted counts the entered subjects the document leaves out (GET one only).
 	DocumentSubjectsOmitted int64 `json:"document-subjects-omitted,omitempty"`
+	// DocumentChangesTotal counts all the entered and left subjects of the document's changes,
+	// listed or not (GET one only); GET /effects/{id}/changes pages through them.
+	DocumentChangesTotal *effectChangesTotalResponse `json:"document-changes-total,omitempty"`
+}
+
+type effectChangesTotalResponse struct {
+	Entered int64 `json:"entered"`
+	Left    int64 `json:"left"`
+}
+
+type effectChangeResponse struct {
+	// ID is the subject's ID.
+	ID string `json:"id"`
+	// Change is entered or left.
+	Change string `json:"change"`
 }
 
 type effectHistoryResponse struct {
-	Generation  int64     `json:"generation"`
-	Transition  string    `json:"transition"`
-	State       string    `json:"state"`
-	Entered     []string  `json:"entered"`
-	Left        []string  `json:"left"`
-	RepeatCount int       `json:"repeat-count"`
-	At          time.Time `json:"at"`
+	Generation int64  `json:"generation"`
+	Transition string `json:"transition"`
+	State      string `json:"state"`
+	// Entered and Left are the first 100 subjects (by ID) that entered or left with this
+	// generation; GET /effects/{id}/changes?generation= pages through them all.
+	Entered []string `json:"entered"`
+	Left    []string `json:"left"`
+	// EnteredTotal and LeftTotal count them all, listed or not.
+	EnteredTotal int64     `json:"entered-total"`
+	LeftTotal    int64     `json:"left-total"`
+	RepeatCount  int       `json:"repeat-count"`
+	At           time.Time `json:"at"`
 }
 
 type effectDeliveryResponse struct {
@@ -311,7 +334,7 @@ func (h *EffectsHandler) ListForRule(ctx *echo.Context) error {
 // Get godoc
 //
 //	@Summary		Get an effect
-//	@Description	One effect, with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them) and the effect document as it would be delivered now, carrying only the entered subjects among those listed (document-subjects-omitted counts the rest).
+//	@Description	One effect, with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them) and the effect document as it would be delivered now, carrying only the entered subjects among those listed (document-subjects-omitted counts the rest) and the first 100 entered and left subjects of trigger.changes (document-changes-total counts them all; GET /effects/{id}/changes pages through them).
 //	@Tags			Rules
 //	@Produce		json
 //	@Param			id	path		string	true	"Effect ID"
@@ -336,17 +359,20 @@ func (h *EffectsHandler) Get(ctx *echo.Context) error {
 	for _, s := range subjects {
 		ids = append(ids, s.SubjectID)
 	}
-	hook, effect, omitted, err := effects.LoadWebhookOf(ctx.Request().Context(), h.db, id, h.webBaseURL, ids)
+	view, err := effects.LoadWebhookOf(ctx.Request().Context(), h.db, id, h.webBaseURL, ids)
 	if errors.Is(err, effects.ErrEffectNotFound) {
 		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
 	}
 	if err != nil {
 		return h.internalError(ctx, "load effect", err)
 	}
-	out := renderEffect(*effect, subjects)
+	out := renderEffect(*view.Effect, subjects)
 	out.SubjectsTotal = total
-	out.Document = hook
-	out.DocumentSubjectsOmitted = omitted
+	out.Document = view.Hook
+	out.DocumentSubjectsOmitted = view.SubjectsOmitted
+	if view.Hook.Effect != nil && view.Hook.Effect.Trigger.Changes != nil {
+		out.DocumentChangesTotal = &effectChangesTotalResponse{Entered: view.EnteredTotal, Left: view.LeftTotal}
+	}
 	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: out})
 }
 
@@ -386,18 +412,75 @@ func (h *EffectsHandler) Subjects(ctx *echo.Context) error {
 	return ctx.JSON(http.StatusOK, service.NewListResponse(subjects, total, page.Page, page.Limit))
 }
 
+// Changes godoc
+//
+//	@Summary		List an effect's changes
+//	@Description	The subjects of an effect's changes, entered ones first, each kind by ID. Without generation: the trigger.changes of the effect document as it would be delivered now (GET /effects/{id} lists the first 100 of each kind). With generation: the subjects that entered or left with that generation of the history (kept 24 hours). Paginated.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id			path		string	true	"Effect ID"
+//	@Param			generation	query		int		false	"A generation of the effect's history"
+//	@Param			page		query		int		false	"Page number (from 1)"
+//	@Param			limit		query		int		false	"Page size (default 100, max 500)"
+//	@Success		200			{object}	service.ListResponse[handler.effectChangeResponse]
+//	@Failure		400			{object}	api.Error
+//	@Failure		401			{object}	api.Error
+//	@Failure		403			{object}	api.Error
+//	@Failure		404			{object}	api.Error
+//	@Failure		500			{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/effects/{id}/changes [get]
+func (h *EffectsHandler) Changes(ctx *echo.Context) error {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	page, err := (&service.PaginationConfig{DefaultLimit: effects.ViewChangesInline, MaxLimit: 500}).ParseParams(ctx)
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	var generation *int64
+	if raw := ctx.QueryParam("generation"); raw != "" {
+		g, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || g < 1 {
+			return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("generation %q must be a positive integer", raw)))
+		}
+		generation = &g
+	}
+	changes, total, err := effects.LoadChanges(ctx.Request().Context(), h.db, id, generation, page.Limit, page.Offset)
+	switch {
+	case errors.Is(err, effects.ErrEffectNotFound):
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
+	case errors.Is(err, effects.ErrGenerationNotFound):
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(err.Error()))
+	case err != nil:
+		return h.internalError(ctx, "load effect changes", err)
+	}
+	out := make([]effectChangeResponse, 0, len(changes))
+	for _, c := range changes {
+		change := "entered"
+		if c.Left {
+			change = "left"
+		}
+		out = append(out, effectChangeResponse{ID: c.ID, Change: change})
+	}
+	return ctx.JSON(http.StatusOK, service.NewListResponse(out, total, page.Page, page.Limit))
+}
+
 // History godoc
 //
 //	@Summary		Effect history
-//	@Description	Every generation of an effect in the last 24 hours: transition, state, and the subjects that entered or left.
+//	@Description	The generations of an effect in the last 24 hours, newest first: transition, state, and the first 100 subjects that entered and that left with each (entered-total and left-total count them all; GET /effects/{id}/changes?generation= pages through them). Paginated.
 //	@Tags			Rules
 //	@Produce		json
-//	@Param			id	path		string	true	"Effect ID"
-//	@Success		200	{object}	handler.GenericDataListResponse[handler.effectHistoryResponse]
-//	@Failure		400	{object}	api.Error
-//	@Failure		401	{object}	api.Error
-//	@Failure		403	{object}	api.Error
-//	@Failure		500	{object}	api.Error
+//	@Param			id		path		string	true	"Effect ID"
+//	@Param			page	query		int		false	"Page number (from 1)"
+//	@Param			limit	query		int		false	"Page size (default 50, max 100)"
+//	@Success		200		{object}	service.ListResponse[handler.effectHistoryResponse]
+//	@Failure		400		{object}	api.Error
+//	@Failure		401		{object}	api.Error
+//	@Failure		403		{object}	api.Error
+//	@Failure		500		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/effects/{id}/history [get]
 func (h *EffectsHandler) History(ctx *echo.Context) error {
@@ -405,18 +488,23 @@ func (h *EffectsHandler) History(ctx *echo.Context) error {
 	if err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
 	}
-	var rows []effectors.EffectHistory
-	if err := h.db.WithContext(ctx.Request().Context()).Where("effect_id = ?", id).Order("generation DESC, id DESC").Find(&rows).Error; err != nil {
+	page, err := service.NewPaginationConfig().ParseParams(ctx)
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	rows, total, err := effects.LoadHistory(ctx.Request().Context(), h.db, id, page.Limit, page.Offset)
+	if err != nil {
 		return h.internalError(ctx, "load effect history", err)
 	}
 	out := make([]effectHistoryResponse, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, effectHistoryResponse{
 			Generation: r.Generation, Transition: r.Transition, State: r.State,
-			Entered: nonNilStrings(r.Entered), Left: nonNilStrings(r.Left), RepeatCount: r.RepeatCount, At: r.At,
+			Entered: nonNilStrings(r.Entered), Left: nonNilStrings(r.Left), EnteredTotal: r.EnteredTotal, LeftTotal: r.LeftTotal,
+			RepeatCount: r.RepeatCount, At: r.At,
 		})
 	}
-	return ctx.JSON(http.StatusOK, GenericDataListResponse[effectHistoryResponse]{Data: out})
+	return ctx.JSON(http.StatusOK, service.NewListResponse(out, total, page.Page, page.Limit))
 }
 
 // Deliveries godoc

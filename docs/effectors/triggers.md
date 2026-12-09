@@ -439,8 +439,11 @@ none, so nothing a plugin acts on is lost when generations are skipped or a deli
   subjects.
 - Viewing an effect doesn't load all its subjects: `GET /api/effects/{id}` and each effect of
   `GET /api/rules/{id}/effects` list the first 100, and `GET /api/effects/{id}/subjects` pages
-  through the rest, reading the documents of that page only. Deliveries and the agent's
-  routes always carry every subject.
+  through the rest, reading the documents of that page only. Its document's
+  `trigger.changes` and each generation of `GET /api/effects/{id}/history` (itself paged)
+  list the first 100 entered and left subjects, with totals, and
+  `GET /api/effects/{id}/changes` pages through them. Deliveries and the agent's routes
+  always carry every subject and change.
 - Dispatch is debounced per (rule, subject): bursts for the same subject fold into one
   evaluation.
 - `POST /api/rules/preview` reports how many subjects match and how long evaluation took.

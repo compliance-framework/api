@@ -32,23 +32,47 @@ func LoadWebhook(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseUR
 	return &hook, effect, nil
 }
 
+// WebhookView is an effect's current webhook as the UI views it (LoadWebhookOf), trimmed to
+// stay small however many subjects the effect has, with counts of what it leaves out.
+type WebhookView struct {
+	Hook   *types.EffectorWebhook
+	Effect *effectors.Effect
+	// SubjectsOmitted counts the entered subjects the document leaves out.
+	SubjectsOmitted int64
+	// EnteredTotal and LeftTotal count all of trigger.changes' entered and left subjects; the
+	// document lists the first ViewChangesInline of each, by ID.
+	EnteredTotal, LeftTotal int64
+}
+
+// ViewChangesInline is how many entered and how many left subjects the trigger.changes of a
+// viewed document (LoadWebhookOf) and each generation of LoadHistory list.
+const ViewChangesInline = 100
+
 // LoadWebhookOf is LoadWebhook for a view of an effect too big to show whole: the document
-// carries only the subjects of subjectIDs that have entered, and omitted counts the entered
-// subjects it leaves out. Deliveries and the agent always get every subject.
-func LoadWebhookOf(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string, subjectIDs []uuid.UUID) (*types.EffectorWebhook, *effectors.Effect, int64, error) {
+// carries only the subjects of subjectIDs that have entered, and the first ViewChangesInline
+// entered and left subjects of its changes (LoadChanges pages through them). Deliveries and
+// the agent always get every subject and change.
+func LoadWebhookOf(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string, subjectIDs []uuid.UUID) (*WebhookView, error) {
 	if subjectIDs == nil {
 		subjectIDs = []uuid.UUID{}
 	}
 	in, effect, err := loadDocumentInput(ctx, db, effectID, webBaseURL, subjectIDs)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, err
+	}
+	db = db.WithContext(ctx)
+	view := &WebhookView{Effect: effect}
+	if in.Entered, in.Left, view.EnteredTotal, view.LeftTotal, err = firstChanges(db, effect, ViewChangesInline); err != nil {
+		return nil, err
 	}
 	var entered int64
-	if err := db.WithContext(ctx).Model(&effectors.EffectSubject{}).Where("effect_id = ? AND entered_at IS NOT NULL", effectID).Count(&entered).Error; err != nil {
-		return nil, nil, 0, fmt.Errorf("count effect subjects: %w", err)
+	if err := db.Model(&effectors.EffectSubject{}).Where("effect_id = ? AND entered_at IS NOT NULL", effectID).Count(&entered).Error; err != nil {
+		return nil, fmt.Errorf("count effect subjects: %w", err)
 	}
+	view.SubjectsOmitted = max(entered-int64(len(in.Subjects)), 0)
 	hook := Webhook(*in)
-	return &hook, effect, max(entered-int64(len(in.Subjects)), 0), nil
+	view.Hook = &hook
+	return view, nil
 }
 
 // LoadSubjects is one page of an effect's subjects, pending ones (no entered-at) included,
@@ -119,7 +143,8 @@ func LoadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, web
 	return loadDocumentInput(ctx, db, effectID, webBaseURL, nil)
 }
 
-// loadDocumentInput loads an effect document's input; a non-nil only limits its subjects to those.
+// loadDocumentInput loads an effect document's input. A non-nil only is a view
+// (LoadWebhookOf): its subjects are limited to those, and its changes left to the caller.
 func loadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string, only []uuid.UUID) (*DocumentInput, *effectors.Effect, error) {
 	db = db.WithContext(ctx)
 	var effect effectors.Effect
@@ -170,9 +195,10 @@ func loadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, web
 		in.Subjects = append(in.Subjects, s.entry())
 	}
 
-	in.Entered, in.Left, err = changesSince(db, &effect)
-	if err != nil {
-		return nil, nil, err
+	if only == nil {
+		if in.Entered, in.Left, err = changesSince(db, &effect); err != nil {
+			return nil, nil, err
+		}
 	}
 	return in, &effect, nil
 }
@@ -197,6 +223,23 @@ func ActedOn(status string) bool {
 // acted on carries that generation's own changes. History is kept for Retention, so older
 // generations' changes are no longer there.
 func changesSince(db *gorm.DB, effect *effectors.Effect) (entered, left []string, err error) {
+	var rows []changeRow
+	if err := db.Raw(currentChanges+`SELECT gone, id FROM current ORDER BY id`, changesArgs(effect)...).Scan(&rows).Error; err != nil {
+		return nil, nil, fmt.Errorf("load effect changes: %w", err)
+	}
+	for _, r := range rows {
+		if r.Gone {
+			left = append(left, r.ID)
+		} else {
+			entered = append(entered, r.ID)
+		}
+	}
+	return entered, left, nil
+}
+
+// changesStart is the generation an effect's changes count from (exclusive): its ChangesFrom,
+// at most the generation before the current one.
+func changesStart(effect *effectors.Effect) int64 {
 	from := int64(0)
 	switch {
 	case effect.ChangesFrom != nil:
@@ -208,31 +251,33 @@ func changesSince(db *gorm.DB, effect *effectors.Effect) (entered, left []string
 	if from >= effect.Generation {
 		from = effect.Generation - 1
 	}
-	// A subject that entered counts if it's in the effect now, one that left if it isn't.
-	var rows []struct {
-		Gone bool
-		ID   string
-	}
-	if err := db.Raw(`
-		WITH changed AS (
-			SELECT false AS gone, x.id FROM ccf_effect_history h, jsonb_array_elements_text(CASE jsonb_typeof(h.entered) WHEN 'array' THEN h.entered ELSE '[]' END) AS x(id)
-			WHERE h.effect_id = @effect AND h.generation > @from AND h.generation <= @to
-			UNION
-			SELECT true, x.id FROM ccf_effect_history h, jsonb_array_elements_text(CASE jsonb_typeof(h."left") WHEN 'array' THEN h."left" ELSE '[]' END) AS x(id)
-			WHERE h.effect_id = @effect AND h.generation > @from AND h.generation <= @to
-		)
+	return from
+}
+
+// currentChanges is a WITH clause ending in `current (gone, id)`: the subjects that entered
+// (gone false) or left (gone true) between generations @from and @to of @effect, a subject that
+// entered counting if it's in the effect now and one that left if it isn't (changesSince).
+const currentChanges = `
+	WITH changed AS (
+		SELECT false AS gone, x.id FROM ccf_effect_history h, jsonb_array_elements_text(CASE jsonb_typeof(h.entered) WHEN 'array' THEN h.entered ELSE '[]' END) AS x(id)
+		WHERE h.effect_id = @effect AND h.generation > @from AND h.generation <= @to
+		UNION
+		SELECT true, x.id FROM ccf_effect_history h, jsonb_array_elements_text(CASE jsonb_typeof(h."left") WHEN 'array' THEN h."left" ELSE '[]' END) AS x(id)
+		WHERE h.effect_id = @effect AND h.generation > @from AND h.generation <= @to
+	), current AS (
 		SELECT c.gone, c.id FROM changed c
 		WHERE c.gone <> EXISTS (
 			SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = @effect AND s.subject_id = c.id::uuid AND s.entered_at IS NOT NULL)
-		ORDER BY c.id`, sql.Named("effect", effect.ID), sql.Named("from", from), sql.Named("to", effect.Generation)).Scan(&rows).Error; err != nil {
-		return nil, nil, fmt.Errorf("load effect changes: %w", err)
-	}
-	for _, r := range rows {
-		if r.Gone {
-			left = append(left, r.ID)
-		} else {
-			entered = append(entered, r.ID)
-		}
-	}
-	return entered, left, nil
+	)
+	`
+
+// changesArgs are currentChanges' arguments for an effect's current document.
+func changesArgs(effect *effectors.Effect) []any {
+	return []any{sql.Named("effect", effect.ID), sql.Named("from", changesStart(effect)), sql.Named("to", effect.Generation)}
+}
+
+// changeRow is one subject of an effect's changes: entered, or left (Gone).
+type changeRow struct {
+	Gone bool
+	ID   string
 }

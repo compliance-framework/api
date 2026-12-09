@@ -5373,7 +5373,7 @@ const docTemplate = `{
         },
         "/effects/{id}": {
             "get": {
-                "description": "One effect, with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them) and the effect document as it would be delivered now, carrying only the entered subjects among those listed (document-subjects-omitted counts the rest).",
+                "description": "One effect, with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them) and the effect document as it would be delivered now, carrying only the entered subjects among those listed (document-subjects-omitted counts the rest) and the first 100 entered and left subjects of trigger.changes (document-changes-total counts them all; GET /effects/{id}/changes pages through them).",
                 "produces": [
                     "application/json"
                 ],
@@ -5395,6 +5395,88 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handler.GenericDataResponse-handler_effectResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/effects/{id}/changes": {
+            "get": {
+                "description": "The subjects of an effect's changes, entered ones first, each kind by ID. Without generation: the trigger.changes of the effect document as it would be delivered now (GET /effects/{id} lists the first 100 of each kind). With generation: the subjects that entered or left with that generation of the history (kept 24 hours). Paginated.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "List an effect's changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "A generation of the effect's history",
+                        "name": "generation",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (from 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 100, max 500)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ListResponse-handler_effectChangeResponse"
                         }
                     },
                     "400": {
@@ -5495,7 +5577,7 @@ const docTemplate = `{
         },
         "/effects/{id}/history": {
             "get": {
-                "description": "Every generation of an effect in the last 24 hours: transition, state, and the subjects that entered or left.",
+                "description": "The generations of an effect in the last 24 hours, newest first: transition, state, and the first 100 subjects that entered and that left with each (entered-total and left-total count them all; GET /effects/{id}/changes?generation= pages through them). Paginated.",
                 "produces": [
                     "application/json"
                 ],
@@ -5510,13 +5592,25 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (from 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, max 100)",
+                        "name": "limit",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/handler.GenericDataListResponse-handler_effectHistoryResponse"
+                            "$ref": "#/definitions/service.ListResponse-handler_effectHistoryResponse"
                         }
                     },
                     "400": {
@@ -39972,19 +40066,6 @@ const docTemplate = `{
                 "meta": {}
             }
         },
-        "handler.GenericDataListResponse-handler_effectHistoryResponse": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "description": "Items from the list response",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/handler.effectHistoryResponse"
-                    }
-                },
-                "meta": {}
-            }
-        },
         "handler.GenericDataListResponse-handler_effectiveRole": {
             "type": "object",
             "properties": {
@@ -44059,6 +44140,30 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.effectChangeResponse": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "description": "Change is entered or left.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is the subject's ID.",
+                    "type": "string"
+                }
+            }
+        },
+        "handler.effectChangesTotalResponse": {
+            "type": "object",
+            "properties": {
+                "entered": {
+                    "type": "integer"
+                },
+                "left": {
+                    "type": "integer"
+                }
+            }
+        },
         "handler.effectDeliveryFailedResponse": {
             "type": "object",
             "properties": {
@@ -44103,10 +44208,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "entered": {
+                    "description": "Entered and Left are the first 100 subjects (by ID) that entered or left with this\ngeneration; GET /effects/{id}/changes?generation= pages through them all.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "entered-total": {
+                    "description": "EnteredTotal and LeftTotal count them all, listed or not.",
+                    "type": "integer"
                 },
                 "generation": {
                     "type": "integer"
@@ -44116,6 +44226,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "left-total": {
+                    "type": "integer"
                 },
                 "repeat-count": {
                     "type": "integer"
@@ -44157,10 +44270,18 @@ const docTemplate = `{
                     ]
                 },
                 "document": {
-                    "description": "Document is the effect document as it would be delivered now (GET one only), except\nthat its trigger carries only the entered subjects among those listed in subjects.",
+                    "description": "Document is the effect document as it would be delivered now (GET one only), except\nthat its trigger carries only the entered subjects among those listed in subjects, and\nthe first 100 entered and left subjects of its changes.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.EffectorWebhook"
+                        }
+                    ]
+                },
+                "document-changes-total": {
+                    "description": "DocumentChangesTotal counts all the entered and left subjects of the document's changes,\nlisted or not (GET one only); GET /effects/{id}/changes pages through them.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.effectChangesTotalResponse"
                         }
                     ]
                 },
@@ -56446,6 +56567,52 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.agentConfigRevisionResponse"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "totalPages": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.ListResponse-handler_effectChangeResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectChangeResponse"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "totalPages": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.ListResponse-handler_effectHistoryResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.effectHistoryResponse"
                     }
                 },
                 "limit": {
