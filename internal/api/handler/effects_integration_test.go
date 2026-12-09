@@ -5,12 +5,14 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/compliance-framework/api/internal/api"
+	"github.com/compliance-framework/api/internal/service"
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/tests"
@@ -46,6 +48,7 @@ func (suite *RulesApiIntegrationSuite) TestEffectRoutes() {
 	suite.Equal("active", list.Data[0].State)
 	suite.Require().Len(list.Data[0].Subjects, 1)
 	suite.Equal(stream, list.Data[0].Subjects[0].ID)
+	suite.Equal(int64(1), list.Data[0].SubjectsTotal)
 
 	rec = suite.do("GET", "/api/rules/"+rule.ID.String()+"/effects?state=inactive", nil)
 	suite.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &list))
@@ -71,6 +74,79 @@ func (suite *RulesApiIntegrationSuite) TestEffectRoutes() {
 	suite.Require().Equal(200, rec.Code)
 	suite.Equal(404, suite.do("GET", "/api/effects/"+uuid.NewString(), nil).Code)
 	suite.Equal(400, suite.do("GET", "/api/effects/nope", nil).Code)
+}
+
+// GET one effect lists its first 100 subjects and a document with the entered ones among
+// them; /subjects pages through all of them, pending ones included.
+func (suite *RulesApiIntegrationSuite) TestEffectSubjectsArePaged() {
+	rule := suite.createRule()
+	now := time.Now().UTC().Truncate(time.Second)
+	effect := effectors.Effect{
+		RuleID: rule.ID, RuleActionID: rule.Actions[0].ID, AgentID: *suite.agent.ID, EffectorAction: "notify-owner",
+		TargetIdentity: "slack-user:UMANY", State: effectors.EffectStateActive, Generation: 1,
+		Transition: "activated", ActiveSince: &now,
+	}
+	suite.Require().NoError(suite.DB.Create(&effect).Error)
+	ids := make([]uuid.UUID, 105)
+	for i := range ids {
+		ids[i] = uuid.New()
+		matched := now.Add(time.Duration(i-len(ids)) * time.Minute)
+		subject := effectors.EffectSubject{EffectID: effect.ID, SubjectID: ids[i], MatchedSince: matched}
+		if i%50 != 7 { // 7 and 57 are still pending
+			subject.EnteredAt = &now
+		}
+		suite.Require().NoError(suite.DB.Create(&subject).Error)
+		suite.Require().NoError(suite.DB.Create(&effectors.RuleSubjectMatch{
+			RuleID: rule.ID, SubjectID: ids[i], MatchedSince: matched,
+			Document: datatypes.JSON(fmt.Sprintf(`{"title":"subject %03d"}`, i)),
+		}).Error)
+	}
+
+	rec := suite.do("GET", "/api/effects/"+effect.ID.String(), nil)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	got := decodeData[effectResponse](suite, rec)
+	suite.Equal(int64(105), got.SubjectsTotal)
+	suite.Require().Len(got.Subjects, 100)
+	suite.Equal(ids[0], got.Subjects[0].ID)
+	suite.Equal(ids[99], got.Subjects[99].ID)
+	docSubjects := got.Document.Effect.Trigger.Subjects
+	suite.Len(docSubjects, 98, "the entered subjects among the first 100")
+	listed := map[string]bool{}
+	for _, s := range got.Subjects {
+		listed[s.ID.String()] = s.EnteredAt != nil
+	}
+	for _, s := range docSubjects {
+		suite.True(listed[s.ID], "document subject %s is listed and entered", s.ID)
+	}
+	suite.Equal(int64(5), got.DocumentSubjectsOmitted)
+
+	page := func(query string) service.ListResponse[types.EffectSubject] {
+		rec := suite.do("GET", "/api/effects/"+effect.ID.String()+"/subjects"+query, nil)
+		suite.Require().Equal(200, rec.Code, rec.Body.String())
+		var resp service.ListResponse[types.EffectSubject]
+		suite.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp
+	}
+	first := page("")
+	suite.Equal(int64(105), first.Total)
+	suite.Equal(100, first.Limit)
+	suite.Len(first.Data, 100)
+	second := page("?page=2&limit=50")
+	suite.Equal(3, second.TotalPages)
+	suite.Require().Len(second.Data, 50)
+	suite.Equal(ids[57].String(), second.Data[7].ID)
+	suite.Nil(second.Data[7].EnteredAt, "a pending subject")
+	suite.Equal("subject 057", second.Data[7].Title)
+	suite.JSONEq(`{"title":"subject 057"}`, string(second.Data[7].Document))
+	suite.NotNil(second.Data[8].EnteredAt)
+	last := page("?page=3&limit=50")
+	suite.Require().Len(last.Data, 5)
+	suite.Equal(ids[104].String(), last.Data[4].ID)
+	suite.Len(page("?limit=1000").Data, 105, "the limit is capped at 500")
+
+	suite.Equal(404, suite.do("GET", "/api/effects/"+uuid.NewString()+"/subjects", nil).Code)
+	suite.Equal(400, suite.do("GET", "/api/effects/nope/subjects", nil).Code)
+	suite.Equal(400, suite.do("GET", "/api/effects/"+effect.ID.String()+"/subjects?page=0", nil).Code)
 }
 
 // seedRule creates an enabled rule with one notify-owner action per agent.

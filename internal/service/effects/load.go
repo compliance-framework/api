@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -31,8 +32,92 @@ func LoadWebhook(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseUR
 	return &hook, effect, nil
 }
 
+// LoadWebhookOf is LoadWebhook for a view of an effect too big to show whole: the document
+// carries only the subjects of subjectIDs that have entered, and omitted counts the entered
+// subjects it leaves out. Deliveries and the agent always get every subject.
+func LoadWebhookOf(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string, subjectIDs []uuid.UUID) (*types.EffectorWebhook, *effectors.Effect, int64, error) {
+	if subjectIDs == nil {
+		subjectIDs = []uuid.UUID{}
+	}
+	in, effect, err := loadDocumentInput(ctx, db, effectID, webBaseURL, subjectIDs)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	var entered int64
+	if err := db.WithContext(ctx).Model(&effectors.EffectSubject{}).Where("effect_id = ? AND entered_at IS NOT NULL", effectID).Count(&entered).Error; err != nil {
+		return nil, nil, 0, fmt.Errorf("count effect subjects: %w", err)
+	}
+	hook := Webhook(*in)
+	return &hook, effect, max(entered-int64(len(in.Subjects)), 0), nil
+}
+
+// LoadSubjects is one page of an effect's subjects, pending ones (no entered-at) included,
+// oldest match first (matched-since, then id: the order the effect view lists them), each
+// with the title, link and document the rule saw; total counts them all.
+func LoadSubjects(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string, limit, offset int) (page []types.EffectSubject, total int64, err error) {
+	db = db.WithContext(ctx)
+	var effect effectors.Effect
+	if err := db.Select("id", "rule_id").First(&effect, "id = ?", effectID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, ErrEffectNotFound
+		}
+		return nil, 0, fmt.Errorf("load effect: %w", err)
+	}
+	var rule effectors.Rule
+	if err := db.Unscoped().Select("id", "source").First(&rule, "id = ?", effect.RuleID).Error; err != nil {
+		return nil, 0, fmt.Errorf("load rule: %w", err)
+	}
+	if err := db.Model(&effectors.EffectSubject{}).Where("effect_id = ?", effectID).Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("count effect subjects: %w", err)
+	}
+	var rows []subjectRow
+	if err := db.Raw(`
+		SELECT es.subject_id, es.matched_since, es.entered_at, m.document
+		FROM ccf_effect_subjects es
+		LEFT JOIN ccf_rule_subject_matches m ON m.rule_id = ? AND m.subject_id = es.subject_id
+		WHERE es.effect_id = ?
+		ORDER BY es.matched_since, es.subject_id
+		LIMIT ? OFFSET ?`, effect.RuleID, effectID, limit, offset).Scan(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("load effect subjects: %w", err)
+	}
+	base := strings.TrimRight(webBaseURL, "/")
+	page = make([]types.EffectSubject, 0, len(rows))
+	for _, r := range rows {
+		page = append(page, subjectOf(r.entry(), rule.Source, base))
+	}
+	return page, total, nil
+}
+
+// subjectRow is an effect subject with the document the rule saw (none when it no longer matches).
+type subjectRow struct {
+	SubjectID    uuid.UUID
+	MatchedSince time.Time
+	EnteredAt    *time.Time
+	Document     datatypes.JSON
+}
+
+func (s subjectRow) entry() SubjectEntry {
+	matched := s.MatchedSince
+	entry := SubjectEntry{ID: s.SubjectID.String(), MatchedSince: &matched, EnteredAt: s.EnteredAt}
+	if len(s.Document) > 0 {
+		entry.Document = json.RawMessage(s.Document)
+		var titled struct {
+			Title string `json:"title"`
+		}
+		if json.Unmarshal(s.Document, &titled) == nil {
+			entry.Title = titled.Title
+		}
+	}
+	return entry
+}
+
 // LoadDocumentInput loads everything an effect document is built from.
 func LoadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string) (*DocumentInput, *effectors.Effect, error) {
+	return loadDocumentInput(ctx, db, effectID, webBaseURL, nil)
+}
+
+// loadDocumentInput loads an effect document's input; a non-nil only limits its subjects to those.
+func loadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseURL string, only []uuid.UUID) (*DocumentInput, *effectors.Effect, error) {
 	db = db.WithContext(ctx)
 	var effect effectors.Effect
 	if err := db.First(&effect, "id = ?", effectID).Error; err != nil {
@@ -66,33 +151,20 @@ func LoadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, web
 		in.EffectType = registered.Action.Effect
 	}
 
-	var subjects []struct {
-		SubjectID    uuid.UUID
-		MatchedSince time.Time
-		EnteredAt    *time.Time
-		Document     datatypes.JSON
-	}
-	if err := db.Raw(`
+	q, args := `
 		SELECT es.subject_id, es.matched_since, es.entered_at, m.document
 		FROM ccf_effect_subjects es
 		LEFT JOIN ccf_rule_subject_matches m ON m.rule_id = ? AND m.subject_id = es.subject_id
-		WHERE es.effect_id = ? AND es.entered_at IS NOT NULL
-		ORDER BY es.entered_at, es.subject_id`, effect.RuleID, effect.ID).Scan(&subjects).Error; err != nil {
+		WHERE es.effect_id = ? AND es.entered_at IS NOT NULL`, []any{effect.RuleID, effect.ID}
+	if only != nil {
+		q, args = q+` AND es.subject_id IN ?`, append(args, only)
+	}
+	var subjects []subjectRow
+	if err := db.Raw(q+` ORDER BY es.entered_at, es.subject_id`, args...).Scan(&subjects).Error; err != nil {
 		return nil, nil, fmt.Errorf("load effect subjects: %w", err)
 	}
 	for _, s := range subjects {
-		matched := s.MatchedSince
-		entry := SubjectEntry{ID: s.SubjectID.String(), MatchedSince: &matched, EnteredAt: s.EnteredAt}
-		if len(s.Document) > 0 {
-			entry.Document = json.RawMessage(s.Document)
-			var titled struct {
-				Title string `json:"title"`
-			}
-			if json.Unmarshal(s.Document, &titled) == nil {
-				entry.Title = titled.Title
-			}
-		}
-		in.Subjects = append(in.Subjects, entry)
+		in.Subjects = append(in.Subjects, s.entry())
 	}
 
 	in.Entered, in.Left, err = changesSince(db, &effect)

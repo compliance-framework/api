@@ -46,9 +46,10 @@ func (h *EffectsHandler) WithJobs(jobs effector.Jobs) *EffectsHandler {
 	return h
 }
 
-// Register mounts /effects/{id}, /history, /deliveries and /redeliver.
+// Register mounts /effects/{id}, /subjects, /history, /deliveries and /redeliver.
 func (h *EffectsHandler) Register(g *echo.Group, ruleGuard middleware.ResourceGuard) {
 	g.GET("/:id", h.Get, ruleGuard.Read())
+	g.GET("/:id/subjects", h.Subjects, ruleGuard.Read())
 	g.POST("/:id/redeliver", h.Redeliver, ruleGuard.Update())
 	g.GET("/:id/history", h.History, ruleGuard.Read())
 	g.GET("/:id/deliveries", h.Deliveries, ruleGuard.Read())
@@ -110,12 +111,19 @@ type effectResponse struct {
 	DeliveryFailed *effectDeliveryFailedResponse `json:"delivery-failed,omitempty"`
 	// Held: the agent still holds this effect: it is in the set `GET /agent/effects` returns,
 	// until a final report for the current generation.
-	Held      bool                    `json:"held"`
-	Subjects  []effectSubjectResponse `json:"subjects"`
-	CreatedAt time.Time               `json:"created-at"`
-	UpdatedAt time.Time               `json:"updated-at"`
-	// Document is the effect document as it would be delivered now (GET one only).
+	Held bool `json:"held"`
+	// Subjects are the effect's subjects, oldest match first. GET one and redeliver list
+	// only the first 100; GET /effects/{id}/subjects pages through them all.
+	Subjects []effectSubjectResponse `json:"subjects"`
+	// SubjectsTotal counts all the effect's subjects, listed or not.
+	SubjectsTotal int64     `json:"subjects-total"`
+	CreatedAt     time.Time `json:"created-at"`
+	UpdatedAt     time.Time `json:"updated-at"`
+	// Document is the effect document as it would be delivered now (GET one only), except
+	// that its trigger carries only the entered subjects among those listed in subjects.
 	Document *types.EffectorWebhook `json:"document,omitempty"`
+	// DocumentSubjectsOmitted counts the entered subjects the document leaves out (GET one only).
+	DocumentSubjectsOmitted int64 `json:"document-subjects-omitted,omitempty"`
 }
 
 type effectHistoryResponse struct {
@@ -143,7 +151,7 @@ func renderEffect(e effectors.Effect, subjects []effectors.EffectSubject) effect
 		EffectorAction: e.EffectorAction, Target: e.TargetIdentity, State: e.State,
 		Generation: e.Generation, Transition: e.Transition, RepeatCount: e.RepeatCount,
 		ActiveSince: e.ActiveSince, LastRepeatAt: e.LastRepeatAt, Held: e.Held,
-		Subjects: []effectSubjectResponse{}, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+		Subjects: []effectSubjectResponse{}, SubjectsTotal: int64(len(subjects)), CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 	if e.AppliedGeneration != nil {
 		applied := &effectAppliedResponse{Generation: *e.AppliedGeneration, At: e.AppliedAt}
@@ -192,6 +200,23 @@ func (h *EffectsHandler) subjectsByEffect(ctx *echo.Context, ids []uuid.UUID) (m
 		out[r.EffectID] = append(out[r.EffectID], r)
 	}
 	return out, nil
+}
+
+// effectSubjectsInline is how many subjects GET one effect and redeliver list.
+const effectSubjectsInline = 100
+
+// firstSubjects are the subjects GET one effect lists, and the count of all of them.
+func (h *EffectsHandler) firstSubjects(ctx *echo.Context, id uuid.UUID) ([]effectors.EffectSubject, int64, error) {
+	q := h.db.WithContext(ctx.Request().Context()).Model(&effectors.EffectSubject{}).Where("effect_id = ?", id)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []effectors.EffectSubject
+	if err := q.Order("matched_since, subject_id").Limit(effectSubjectsInline).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	return rows, total, nil
 }
 
 func (h *EffectsHandler) internalError(ctx *echo.Context, what string, err error) error {
@@ -261,7 +286,7 @@ func (h *EffectsHandler) ListForRule(ctx *echo.Context) error {
 // Get godoc
 //
 //	@Summary		Get an effect
-//	@Description	One effect, with its subjects and the effect document as it would be delivered now.
+//	@Description	One effect, with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them) and the effect document as it would be delivered now, carrying only the entered subjects among those listed (document-subjects-omitted counts the rest).
 //	@Tags			Rules
 //	@Produce		json
 //	@Param			id	path		string	true	"Effect ID"
@@ -278,20 +303,62 @@ func (h *EffectsHandler) Get(ctx *echo.Context) error {
 	if err != nil {
 		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
 	}
-	hook, effect, err := effects.LoadWebhook(ctx.Request().Context(), h.db, id, h.webBaseURL)
+	subjects, total, err := h.firstSubjects(ctx, id)
+	if err != nil {
+		return h.internalError(ctx, "load effect subjects", err)
+	}
+	ids := make([]uuid.UUID, 0, len(subjects))
+	for _, s := range subjects {
+		ids = append(ids, s.SubjectID)
+	}
+	hook, effect, omitted, err := effects.LoadWebhookOf(ctx.Request().Context(), h.db, id, h.webBaseURL, ids)
 	if errors.Is(err, effects.ErrEffectNotFound) {
 		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
 	}
 	if err != nil {
 		return h.internalError(ctx, "load effect", err)
 	}
-	subjects, err := h.subjectsByEffect(ctx, []uuid.UUID{id})
+	out := renderEffect(*effect, subjects)
+	out.SubjectsTotal = total
+	out.Document = hook
+	out.DocumentSubjectsOmitted = omitted
+	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: out})
+}
+
+// Subjects godoc
+//
+//	@Summary		List an effect's subjects
+//	@Description	Every subject of an effect, oldest match first, pending ones (inside for or delay: no entered-at) included, each with the title, link and document the rule saw. Paginated.
+//	@Tags			Rules
+//	@Produce		json
+//	@Param			id		path		string	true	"Effect ID"
+//	@Param			page	query		int		false	"Page number (from 1)"
+//	@Param			limit	query		int		false	"Page size (default 100, max 500)"
+//	@Success		200		{object}	service.ListResponse[types.EffectSubject]
+//	@Failure		400		{object}	api.Error
+//	@Failure		401		{object}	api.Error
+//	@Failure		403		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/effects/{id}/subjects [get]
+func (h *EffectsHandler) Subjects(ctx *echo.Context) error {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
+	}
+	page, err := (&service.PaginationConfig{DefaultLimit: effectSubjectsInline, MaxLimit: 500}).ParseParams(ctx)
+	if err != nil {
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+	subjects, total, err := effects.LoadSubjects(ctx.Request().Context(), h.db, id, h.webBaseURL, page.Limit, page.Offset)
+	if errors.Is(err, effects.ErrEffectNotFound) {
+		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("effect not found"))
+	}
 	if err != nil {
 		return h.internalError(ctx, "load effect subjects", err)
 	}
-	out := renderEffect(*effect, subjects[id])
-	out.Document = hook
-	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: out})
+	return ctx.JSON(http.StatusOK, service.NewListResponse(subjects, total, page.Page, page.Limit))
 }
 
 // History godoc
@@ -416,9 +483,11 @@ func (h *EffectsHandler) Redeliver(ctx *echo.Context) error {
 			h.sugar.Warnw("Marking a redelivery enqueued failed", "effect_id", id, "error", err)
 		}
 	}
-	subjects, err := h.subjectsByEffect(ctx, []uuid.UUID{id})
+	subjects, total, err := h.firstSubjects(ctx, id)
 	if err != nil {
 		return h.internalError(ctx, "load effect subjects", err)
 	}
-	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: renderEffect(*effect, subjects[id])})
+	view := renderEffect(*effect, subjects)
+	view.SubjectsTotal = total
+	return ctx.JSON(http.StatusOK, GenericDataResponse[effectResponse]{Data: view})
 }

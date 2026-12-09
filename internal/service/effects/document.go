@@ -51,6 +51,23 @@ type SubjectEntry struct {
 	Document     json.RawMessage
 }
 
+// subjectOf is a subject as documents carry it; base is the UI's URL without a trailing slash.
+func subjectOf(s SubjectEntry, source, base string) types.EffectSubject {
+	subject := types.EffectSubject{
+		ID:           s.ID,
+		Title:        s.Title,
+		MatchedSince: utcPtr(s.MatchedSince),
+		EnteredAt:    utcPtr(s.EnteredAt),
+		Document:     s.Document,
+	}
+	if base != "" && source == effectors.SourceEvidence {
+		// An evidence subject's ID is its stream UUID; the UI's /evidence/:id page
+		// loads a single evidence record by record id, so link the stream's history.
+		subject.URL = base + "/evidence/history/" + s.ID
+	}
+	return subject
+}
+
 // DocumentInput is everything an effect document is built from.
 type DocumentInput struct {
 	Effect effectors.Effect
@@ -109,19 +126,7 @@ func Document(in DocumentInput) types.Effect {
 	}
 	base := strings.TrimRight(in.WebBaseURL, "/")
 	for _, s := range in.Subjects {
-		subject := types.EffectSubject{
-			ID:           s.ID,
-			Title:        s.Title,
-			MatchedSince: utcPtr(s.MatchedSince),
-			EnteredAt:    utcPtr(s.EnteredAt),
-			Document:     s.Document,
-		}
-		if base != "" && in.Rule.Source == effectors.SourceEvidence {
-			// An evidence subject's ID is its stream UUID; the UI's /evidence/:id page
-			// loads a single evidence record by record id, so link the stream's history.
-			subject.URL = base + "/evidence/history/" + s.ID
-		}
-		doc.Trigger.Subjects = append(doc.Trigger.Subjects, subject)
+		doc.Trigger.Subjects = append(doc.Trigger.Subjects, subjectOf(s, in.Rule.Source, base))
 	}
 	if e.AppliedGeneration != nil {
 		applied := &types.EffectApplied{Generation: *e.AppliedGeneration, At: utcPtr(e.AppliedAt)}
