@@ -64,7 +64,7 @@ Each queue's workers are per replica:
 | `rules-sweep` | The now sweep (`rules.sweep`), every minute | 1 | none |
 | `effects` | Deliveries, ticks, verifications | 10 | `CCF_EFFECTOR_DELIVERY_WORKERS` |
 
-Each worker setting must be greater than 0; the API refuses to start otherwise.
+Each worker setting must be an integer greater than 0; the API refuses to start otherwise.
 
 - **Live evaluation throughput.** An evaluation takes about 20ms whatever the number of rules.
   A River queue fetches at most as many jobs as it has free workers per fetch, and waits a
@@ -78,7 +78,9 @@ Each worker setting must be greater than 0; the API refuses to start otherwise.
 - **Database connections.** Each running evaluation, backfill and sweep holds one connection
   of the API's database pool for its transaction; HTTP requests and the other queues share
   that pool. It opens at most `CCF_DB_MAX_OPEN_CONNS` connections per replica (default 50)
-  and keeps up to `CCF_DB_MAX_IDLE_CONNS` idle for reuse (default 25). Keep
+  and keeps up to `CCF_DB_MAX_IDLE_CONNS` idle for reuse (unset: the lower of 25 and
+  `CCF_DB_MAX_OPEN_CONNS`, so lowering only the open count is enough; set above the open
+  count, the API refuses to start). Keep
   `CCF_EFFECTOR_RULES_WORKERS` + `CCF_EFFECTOR_BACKFILL_WORKERS` + 1 well below
   `CCF_DB_MAX_OPEN_CONNS` (the defaults use 23 of 50): raising the workers usually means
   raising the pool too, within what Postgres allows (`max_connections` across every

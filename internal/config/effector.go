@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -32,6 +33,9 @@ type EffectorConfig struct {
 	// DeliveryWorkers is how many effect deliveries, ticks and verifications a replica runs at
 	// once: the effects queue's workers. CCF_EFFECTOR_DELIVERY_WORKERS, default 10.
 	DeliveryWorkers int `json:"deliveryWorkers"`
+
+	// loadErr is a setting LoadEffectorConfig couldn't parse; Validate returns it.
+	loadErr error
 }
 
 // Default queue workers of the rule engine, per replica.
@@ -57,7 +61,7 @@ func DefaultEffectorConfig() *EffectorConfig {
 
 // LoadEffectorConfig reads the CCF_EFFECTOR_* settings, falling back to the default for any
 // value that is unset or not positive. The worker counts are taken as set: Validate rejects
-// one that isn't positive.
+// one that isn't an integer or isn't positive.
 func LoadEffectorConfig() *EffectorConfig {
 	cfg := DefaultEffectorConfig()
 	cfg.SigningKeyPath = stripQuotes(viper.GetString("effector_signing_key"))
@@ -69,22 +73,34 @@ func LoadEffectorConfig() *EffectorConfig {
 	if d := viper.GetDuration("effector_delivery_timeout"); d > 0 {
 		cfg.DeliveryTimeout = d
 	}
-	for key, n := range map[string]*int{
-		"effector_rules_workers":    &cfg.RulesWorkers,
-		"effector_backfill_workers": &cfg.BackfillWorkers,
-		"effector_delivery_workers": &cfg.DeliveryWorkers,
+	var errs []error
+	for _, w := range []struct {
+		key, env string
+		n        *int
+	}{
+		{"effector_rules_workers", "CCF_EFFECTOR_RULES_WORKERS", &cfg.RulesWorkers},
+		{"effector_backfill_workers", "CCF_EFFECTOR_BACKFILL_WORKERS", &cfg.BackfillWorkers},
+		{"effector_delivery_workers", "CCF_EFFECTOR_DELIVERY_WORKERS", &cfg.DeliveryWorkers},
 	} {
-		if viper.IsSet(key) {
-			*n = viper.GetInt(key)
+		n, set, err := intSetting(w.key, w.env)
+		if err != nil {
+			errs = append(errs, err)
+		} else if set {
+			*w.n = n
 		}
 	}
+	cfg.loadErr = errors.Join(errs...)
 	return cfg
 }
 
-// Validate rejects worker counts that aren't positive: a queue needs at least one worker.
+// Validate rejects worker counts that aren't integers (as set) or aren't positive: a queue
+// needs at least one worker.
 func (c *EffectorConfig) Validate() error {
 	if c == nil {
 		return nil
+	}
+	if c.loadErr != nil {
+		return c.loadErr
 	}
 	for name, n := range map[string]int{
 		"CCF_EFFECTOR_RULES_WORKERS":    c.RulesWorkers,

@@ -43,7 +43,9 @@ func TestBindEnvironmentVariables_DBPoolConfigReadsEnv(t *testing.T) {
 	t.Setenv("CCF_DB_MAX_OPEN_CONNS", "80")
 	t.Setenv("CCF_DB_MAX_IDLE_CONNS", "40")
 
-	require.Equal(t, &config.DBPoolConfig{MaxOpenConns: 80, MaxIdleConns: 40}, config.LoadDBPoolConfig())
+	pool, err := config.LoadDBPoolConfig()
+	require.NoError(t, err)
+	require.Equal(t, &config.DBPoolConfig{MaxOpenConns: 80, MaxIdleConns: 40}, pool)
 }
 
 func TestBindEnvironmentVariables_EffectorConfigReadsEnv(t *testing.T) {

@@ -249,8 +249,11 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 
 	authzConfig := LoadAuthzConfig()
 
-	dbPoolConfig := LoadDBPoolConfig()
-	if err := dbPoolConfig.Validate(); err != nil {
+	dbPoolConfig, err := LoadDBPoolConfig()
+	if err == nil {
+		err = dbPoolConfig.Validate()
+	}
+	if err != nil {
 		logger.Fatalw("Invalid database pool config", "error", err)
 	}
 

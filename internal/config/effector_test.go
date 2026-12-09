@@ -65,6 +65,20 @@ func TestEffectorConfigRejectsWorkerCountsBelowOne(t *testing.T) {
 	}
 }
 
+// A worker count that isn't an integer fails validation instead of reading as 0.
+func TestEffectorConfigRejectsNonIntegerWorkerCounts(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	for key, env := range map[string]string{
+		"effector_rules_workers":    "CCF_EFFECTOR_RULES_WORKERS",
+		"effector_backfill_workers": "CCF_EFFECTOR_BACKFILL_WORKERS",
+		"effector_delivery_workers": "CCF_EFFECTOR_DELIVERY_WORKERS",
+	} {
+		viper.Reset()
+		viper.Set(key, "twenty")
+		assert.ErrorContains(t, LoadEffectorConfig().Validate(), env)
+	}
+}
+
 func TestEffectorConfigNil(t *testing.T) {
 	var cfg *EffectorConfig
 	assert.False(t, cfg.Enabled())
