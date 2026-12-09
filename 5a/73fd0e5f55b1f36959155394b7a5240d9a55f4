@@ -7,3 +7,9 @@ Paginating effect subjects (PR4)
 - GET /api/rules/{id}/effects unchanged (subjects-total = len): capping it is a separate question.
 - New index (effect_id, matched_since, subject_id) so the first page is a top-N index scan.
 - changesSince filters against current entered subjects in SQL so a partial subject list doesn't affect changes.
+
+lisa-selfreview:
+Self-review pass 1, open Questions (not fixed, need a human decision):
+- GET /api/rules/{id}/effects still embeds every subject of up to 100 effects (subjects-total = len). Cap it like GET one?
+- GET /api/effects/{id}/history returns every entered/left id of 24h unpaged; trigger.changes in GET one isn't capped either.
+- Mixed versions: an old replica that fetches effects.deliver-latest fails it as an unknown kind and River retries it with backoff until a new replica runs it (rollout-only delay).
