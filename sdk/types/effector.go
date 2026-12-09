@@ -214,7 +214,9 @@ type EffectSubject struct {
 	Document     json.RawMessage `json:"document,omitempty" swaggertype:"object"`
 }
 
-// EffectChanges are the subjects that entered or left with this generation (state rules).
+// EffectChanges are the subjects that entered or left since the generation the agent last
+// reported acting on (applied, waiting or dismissed), so generations it never got lose
+// nothing (state rules). Entered lists only current subjects, Left none of them.
 type EffectChanges struct {
 	Entered []string `json:"entered"`
 	Left    []string `json:"left"`

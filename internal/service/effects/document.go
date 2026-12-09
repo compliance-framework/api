@@ -63,7 +63,8 @@ type DocumentInput struct {
 	Params map[string]any
 	// Subjects that have entered the effect.
 	Subjects []SubjectEntry
-	// Entered and Left are the subject IDs that changed with the effect's generation.
+	// Entered and Left are the subject IDs that entered or left since the generation the agent
+	// last acted on (changesSince).
 	Entered, Left []string
 	// WebBaseURL builds links to the UI; empty leaves them out.
 	WebBaseURL string
