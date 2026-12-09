@@ -1,0 +1,8 @@
+lisa-design:
+Coalescing updated deliveries (PR3)
+- Only `updated` waits. The outbox row carries `update: true`; the dispatcher turns it into an `effects.deliver-latest` job (unique by effect id, scheduled now+debounce). Old dispatchers ignore the flag and deliver immediately, so mixed versions stay correct.
+- deliver-latest is a timer: it reads the effect and, if the current transition is still `updated`, enqueues a normal per-generation `effects.deliver`. Retries/backoff stay on the per-generation job, so a failing hook does not delay or burn the timer.
+- Throttle not debounce-to-quiet: the first update opens the window; later updates within it join it; maximum delay = window. Running duplicates keep the outbox row (ErrEnqueueLater) so an update arriving while the timer runs is not lost.
+- Any other transition is delivered at once; the Deliverer's generation check drops a stale update.
+- trigger.changes is computed since the generation the agent last acted on (applied/waiting/dismissed), else the whole retained history, and filtered in SQL against the current entered subjects: entered ⊆ subjects, left ∩ subjects = ∅. Over-inclusive, never contradictory, so skipped generations lose nothing.
+- Default 2s: long enough to absorb an evaluation burst (one stream batch), short enough that a human doesn't notice. 0 disables.
