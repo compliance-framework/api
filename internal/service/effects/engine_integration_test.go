@@ -409,7 +409,8 @@ func (s *EngineSuite) TestAppliedReportResetsRetries() {
 }
 
 // What a due repeat does depends on the current generation's report: applied and waiting
-// count it; dismissed stops the repeats (delivered as finished, not counted); in-progress
+// count it; dismissed stops the repeats (nothing delivered or counted, the effect stays
+// active); in-progress
 // waits for the next report without delivering or counting, checking again one interval
 // later; failed and no report retry it.
 func (s *EngineSuite) TestRepeatByReportedStatus() {
@@ -422,7 +423,7 @@ func (s *EngineSuite) TestRepeatByReportedStatus() {
 	}{
 		{"UAPPLIED", types.EffectStatusApplied, effectors.EffectStateActive, effects.TransitionRepeated, 1, 2},
 		{"UWAITING", types.EffectStatusWaiting, effectors.EffectStateActive, effects.TransitionRepeated, 1, 2},
-		{"UDISMISSED", types.EffectStatusDismissed, effectors.EffectStateFinished, effects.TransitionFinished, 0, 2},
+		{"UDISMISSED", types.EffectStatusDismissed, effectors.EffectStateActive, effects.TransitionActivated, 0, 1},
 		{"UINPROGRESS", types.EffectStatusInProgress, effectors.EffectStateActive, effects.TransitionActivated, 0, 1},
 		{"UFAILED", types.EffectStatusFailed, effectors.EffectStateActive, effects.TransitionRedelivered, 0, 2},
 		{"UNOREPORT", "", effectors.EffectStateActive, effects.TransitionRedelivered, 0, 2},

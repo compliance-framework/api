@@ -325,74 +325,89 @@ func (s *EngineSuite) TestGaveUpEffectStaysWhenARedeliveryFails() {
 	s.Equal(int64(6), s.effect(aliceTarget).Generation, "still given up")
 }
 
-// A dismissed report (a person rejected the plugin's result) stops the repeats: the due
-// repeat is delivered as finished without counting, and nothing is repeated or retried
-// after it: not on later ticks, not when the action's repeats are raised, not after an
-// applied redelivery. The effect keeps its dismissed report. Once the condition clears and
-// fires again, the new activation repeats as usual.
+// A dismissed report (a person rejected the plugin's result) stops the repeats without a
+// delivery: the due repeat delivers nothing, the effect stays active with its dismissed
+// report, and nothing is repeated or retried after it: not on later ticks, not when the
+// action's repeats are raised. Only a person's redelivery is delivered, and it doesn't resume
+// the repeats either. Once the condition clears and fires again, the new activation repeats
+// as usual.
 func (s *EngineSuite) TestDismissedStopsRepeats() {
 	stream := uuid.New()
 	s.collect(stream, "UALICE", "not-satisfied")
 	s.evaluate(stream)
 	s.at(10 * time.Minute)
 	s.tick(aliceTarget)
-	s.report(aliceTarget, types.EffectStatusDismissed)
+	id := s.effect(aliceTarget).ID
+	ctx := context.Background()
+	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil).WithClock(func() time.Time { return s.clock })
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, id, types.EffectStatusReport{Generation: 1, Status: types.EffectStatusDismissed}))
+	ticks := s.ticksOf(id)
 
 	s.at(70 * time.Minute)
 	s.tick(aliceTarget)
 	e := s.effect(aliceTarget)
-	s.Equal(effectors.EffectStateFinished, e.State)
-	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State, "the state doesn't change")
+	s.Equal(effects.TransitionActivated, e.Transition)
+	s.Equal(int64(1), e.Generation, "nothing delivered")
 	s.Equal(0, e.RepeatCount, "a dismissed delivery doesn't count")
-	s.Equal(int64(2), e.Generation)
+	s.Equal(0, e.RetryCount)
 	s.True(e.RepeatsStopped)
+	s.True(e.LastRepeatAt.Equal(s.t0.Add(10*time.Minute)), "the last repeat is kept")
+	s.True(e.Held, "an active effect stays held")
 	s.Require().NotNil(e.AppliedStatus)
 	s.Equal(types.EffectStatusDismissed, *e.AppliedStatus, "the dismissed report stays")
-	ticks := s.ticksOf(e.ID)
+	s.Equal(ticks, s.ticksOf(id), "no repeat scheduled")
 
-	s.at(130 * time.Minute)
-	s.tick(aliceTarget)
-	s.Equal(int64(2), s.effect(aliceTarget).Generation, "no repeat or retry")
-	s.Equal(ticks, s.ticksOf(e.ID), "nothing scheduled")
+	// Several repeats later: still nothing delivered or scheduled.
+	for _, at := range []time.Duration{130, 190, 250, 310} {
+		s.at(at * time.Minute)
+		s.tick(aliceTarget)
+	}
+	e = s.effect(aliceTarget)
+	s.Equal([]int64{1}, s.deliveredGenerations(id), "the dismissed generation is the last one delivered")
+	s.Equal(int64(1), e.Generation)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(types.EffectStatusDismissed, *e.AppliedStatus)
+	s.Equal(ticks, s.ticksOf(id), "nothing scheduled")
 
 	// Raising the repeats doesn't resume it.
-	s.at(140 * time.Minute)
+	s.at(320 * time.Minute)
 	s.changeRepeats(time.Hour, 5, true)
-	s.Equal(ticks, s.ticksOf(e.ID), "not resumed by a raise")
-	s.at(200 * time.Minute)
+	s.Equal(ticks, s.ticksOf(id), "not resumed by a raise")
+	s.Empty(s.pendingTicks(id))
+	s.at(400 * time.Minute)
 	s.tick(aliceTarget)
-	s.Equal(int64(2), s.effect(aliceTarget).Generation)
+	s.Equal(int64(1), s.effect(aliceTarget).Generation)
 
-	// Neither does an admin's redelivery the agent applies.
+	// A person's redelivery is delivered; the agent applies it, and the repeats stay stopped.
 	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
-		_, err := effects.NewMachine(tx, s.clock, &effects.Outcome{}).Redeliver(e.ID)
+		_, err := effects.NewMachine(tx, s.clock, &effects.Outcome{}).Redeliver(id)
 		return err
 	}))
-	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil).WithClock(func() time.Time { return s.clock })
-	s.Require().NoError(svc.ReportStatus(context.Background(), *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 3, Status: types.EffectStatusApplied}))
-	s.Empty(s.pendingTicks(e.ID))
-	s.at(300 * time.Minute)
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, id, types.EffectStatusReport{Generation: 2, Status: types.EffectStatusApplied}))
+	s.Empty(s.pendingTicks(id))
+	s.at(500 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
-	s.Equal(int64(3), e.Generation, "only the redelivery")
+	s.Equal(int64(2), e.Generation, "only the redelivery")
 	s.True(e.RepeatsStopped)
 
 	// The condition clears, then fires again: a new activation, repeating as usual.
-	s.at(310 * time.Minute)
+	s.at(510 * time.Minute)
 	s.collect(stream, "UALICE", "satisfied")
 	s.evaluate(stream)
 	e = s.effect(aliceTarget)
 	s.Equal(effects.TransitionCleared, e.Transition)
 	s.False(e.RepeatsStopped)
-	s.at(320 * time.Minute)
+	s.at(520 * time.Minute)
 	s.collect(stream, "UALICE", "not-satisfied")
 	s.evaluate(stream)
-	s.at(330 * time.Minute)
+	s.at(530 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
 	s.Require().Equal(effects.TransitionActivated, e.Transition)
 	s.applied(aliceTarget)
-	s.at(390 * time.Minute)
+	s.at(590 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
 	s.Equal(effects.TransitionRepeated, e.Transition)
@@ -400,8 +415,8 @@ func (s *EngineSuite) TestDismissedStopsRepeats() {
 	s.Equal(1, e.RepeatCount)
 }
 
-// A subject entering an effect whose repeats a dismissed report stopped activates it again,
-// and its repeats count as usual.
+// A subject entering an effect whose repeats a dismissed report stopped resets the stop: it
+// is delivered as updated, and its repeats count afresh.
 func (s *EngineSuite) TestDismissedStopResetsWhenASubjectEnters() {
 	a, b := uuid.New(), uuid.New()
 	s.collect(a, "UALICE", "not-satisfied")
@@ -418,13 +433,49 @@ func (s *EngineSuite) TestDismissedStopResetsWhenASubjectEnters() {
 	s.at(80 * time.Minute)
 	s.tick(aliceTarget)
 	e := s.effect(aliceTarget)
-	s.Equal(effects.TransitionActivated, e.Transition, "a new subject entered the finished effect")
+	s.Equal(effects.TransitionUpdated, e.Transition, "a new subject entered the active effect")
 	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(int64(2), e.Generation)
 	s.False(e.RepeatsStopped)
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(140*time.Minute)), "the next repeat is scheduled")
 	s.applied(aliceTarget)
 	s.at(140 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
 	s.Equal(effects.TransitionRepeated, e.Transition)
 	s.Equal(1, e.RepeatCount)
+}
+
+// A finished effect (max_repeats reached) whose finished delivery was dismissed, then resumed
+// by raising its repeats: the due repeat stops it instead, without a delivery, and it stays
+// finished. A subject entering it activates it again, repeats counted afresh.
+func (s *EngineSuite) TestDismissedStopsAResumedFinishedEffect() {
+	e := s.finishAlice()
+	s.report(aliceTarget, types.EffectStatusDismissed)
+	s.at(150 * time.Minute)
+	s.changeRepeats(time.Hour, 4, true)
+	s.at(190 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(int64(3), e.Generation, "nothing delivered")
+	s.True(e.RepeatsStopped)
+	s.Equal(types.EffectStatusDismissed, *e.AppliedStatus)
+	ticks := s.ticksOf(e.ID)
+	s.at(400 * time.Minute)
+	s.tick(aliceTarget)
+	s.Equal(int64(3), s.effect(aliceTarget).Generation)
+	s.Equal(ticks, s.ticksOf(e.ID), "nothing scheduled")
+
+	b := uuid.New()
+	s.collect(b, "UALICE", "not-satisfied")
+	s.evaluate(b)
+	s.at(410 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionActivated, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.False(e.RepeatsStopped)
+	s.Equal(0, e.RepeatCount)
 }

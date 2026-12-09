@@ -305,10 +305,10 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	// nextRepeat handles a due repeat. The Nth (last) counted repeat is itself delivered as
 	// finished, with repeat-count N. Only a repeat after a delivery that took counts
 	// (repeatOutcome): the current generation reported applied or waiting. One reported
-	// dismissed (a person rejected the result) stops the repeats: delivered as finished,
-	// not counted, and the effect repeats no more (RepeatsStopped) until it clears or a
-	// subject enters. One reported in-progress waits for the next report: nothing is delivered, and the repeat
-	// stays due and is checked again one repeat interval later; an in-progress report older
+	// dismissed (a person rejected the result) stops the repeats without a delivery: the
+	// state and the dismissed report stay, and the effect repeats no more (RepeatsStopped)
+	// until it clears or a subject enters. One reported in-progress waits for the next
+	// report: nothing is delivered, and the repeat stays due and is checked again one repeat interval later; an in-progress report older
 	// than max(repeat, 1h) is taken as failed (the plugin may have crashed). Otherwise (no
 	// report for the current generation, failed, unknown or a stale in-progress) the repeat
 	// is a retry, delivered as redelivered with the state and repeat count unchanged;
@@ -317,11 +317,11 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	nextRepeat := func() {
 		switch repeatOutcome(e, repeat, m.now) {
 		case repeatStops:
-			now := m.now
-			e.LastRepeatAt = &now
+			// Nothing more is delivered for this instance: no generation, so the agent's
+			// dismissed report stays the effect's status, and no state change (a state
+			// changes only with a delivered generation).
 			e.RetryCount = 0
 			e.RepeatsStopped = true
-			transition, e.State = TransitionFinished, effectors.EffectStateFinished
 			return
 		case repeatWaits:
 			r := m.now.Add(repeat)
@@ -394,10 +394,12 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		case len(entered) > 0 || len(left) > 0:
 			transition = TransitionUpdated
 			if len(entered) > 0 {
+				// A new subject entered: repeats counted afresh, even after a dismissed report.
 				now := m.now
 				e.LastRepeatAt, e.RepeatCount, e.RetryCount = &now, 0, 0
+				e.RepeatsStopped = false
 			}
-		case repeatDue:
+		case repeatDue && !e.RepeatsStopped:
 			nextRepeat()
 		}
 	}
@@ -416,8 +418,11 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	}
 
 	next := nextEntry
+	// An active effect whose repeats a dismissed report stopped has no repeat tick: its
+	// LastRepeatAt + repeat stays past due.
+	repeats := e.State == effectors.EffectStateActive && !e.RepeatsStopped
 	resumes := e.State == effectors.EffectStateFinished && hasRepeatsLeft(e, action)
-	if (e.State == effectors.EffectStateActive || resumes) && repeat > 0 && e.LastRepeatAt != nil {
+	if (repeats || resumes) && repeat > 0 && e.LastRepeatAt != nil {
 		r := e.LastRepeatAt.Add(repeat)
 		if recheck != nil {
 			r = *recheck
@@ -435,7 +440,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 // What a due repeat does, from the agent's report of the effect's current generation.
 const (
 	repeatCounts  = iota // the delivery took: the repeat counts
-	repeatStops          // dismissed: no more repeats
+	repeatStops          // dismissed: no more repeats, nothing delivered
 	repeatWaits          // in-progress: wait for the next report
 	repeatRetries        // not taken: retry it
 )

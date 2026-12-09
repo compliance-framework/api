@@ -201,9 +201,9 @@ type Effect struct {
 	// reported applied (effects.Machine.ResumeGaveUp).
 	RetryCount int `gorm:"not null;default:0"`
 	// RepeatsStopped is set when a due repeat found the current generation reported dismissed
-	// (a person rejected the plugin's result in the provider): the effect was delivered as
-	// finished and repeats no more, whatever its action's repeats, until a new activation (a
-	// subject entering) or a clear resets it.
+	// (a person rejected the plugin's result in the provider): nothing was delivered, the
+	// effect kept its state and dismissed report, and it repeats no more, whatever its
+	// action's repeats, until a new activation, a subject entering or a clear resets it.
 	RepeatsStopped bool       `gorm:"not null;default:false"`
 	ActiveSince    *time.Time `gorm:""`
 	LastRepeatAt   *time.Time `gorm:""`
