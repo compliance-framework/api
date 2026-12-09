@@ -153,7 +153,9 @@ func (suite *RulesApiIntegrationSuite) TestEffectSubjectsArePaged() {
 	last := page("?page=3&limit=50")
 	suite.Require().Len(last.Data, 5)
 	suite.Equal(ids[104].String(), last.Data[4].ID)
-	suite.Len(page("?limit=1000").Data, 105, "the limit is capped at 500")
+	capped := page("?limit=1000")
+	suite.Equal(500, capped.Limit, "the limit is capped at 500")
+	suite.Len(capped.Data, 105)
 
 	suite.Equal(404, suite.do("GET", "/api/effects/"+uuid.NewString()+"/subjects", nil).Code)
 	suite.Equal(400, suite.do("GET", "/api/effects/nope/subjects", nil).Code)
