@@ -1,0 +1,2 @@
+lisa-addressed:
+Self-review pass 1 (rules core, go, repo/api): nit CORE-STYLE-001 TestEffectorConfigRejectsWorkerCountsBelowOne reset viper only at its end -> t.Cleanup(viper.Reset) (54b13ee). Checked: every backfill/components-changed insert goes through backfillInsertOpts; no args-level InsertOpts; uniqueness not per queue (legacy rules-queue backfills dedupe and run).
