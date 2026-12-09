@@ -465,6 +465,58 @@ func (s *EngineSuite) TestRepeatByReportedStatus() {
 	s.Equal(int64(2), e.Generation)
 }
 
+// An in-progress report holds a due repeat for max(repeat, 1h) after the report (1h here):
+// a fresh one waits, an older one is taken as failed (the plugin may have crashed) and
+// retried with the usual backoff, and a plugin that keeps reporting in-progress and going
+// silent makes the effect give up at its retry cap (3: repeat 1h, max 2).
+func (s *EngineSuite) TestStaleInProgressRetries() {
+	const alice = "slack-user:UALICE"
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	id := s.effect(alice).ID
+
+	// Each delivery is reported in-progress at once, and nothing follows. The due repeat one
+	// interval later finds a report 1h old: it waits. One more interval and it's stale: retried.
+	for i, c := range []struct{ deliveredAt, waitAt, retryAt time.Duration }{{10, 70, 130}, {130, 190, 250}, {250, 310, 370}} {
+		s.at(c.deliveredAt * time.Minute)
+		s.report(alice, types.EffectStatusInProgress)
+		s.at(c.waitAt * time.Minute)
+		s.tick(alice)
+		e := s.effect(alice)
+		s.Equal(int64(i+1), e.Generation, "a fresh in-progress waits (%d)", i)
+		s.Equal(i, e.RetryCount)
+		s.True(e.LastRepeatAt.Equal(s.t0.Add(c.deliveredAt*time.Minute)), "the repeat stays due (%d)", i)
+		s.True(s.sched.lastTick(id).Equal(s.t0.Add(c.retryAt*time.Minute)), "checked again one interval later (%d)", i)
+
+		s.at(c.retryAt * time.Minute)
+		s.tick(alice)
+		e = s.effect(alice)
+		s.Equal(effectors.EffectStateActive, e.State)
+		s.Equal(effects.TransitionRedelivered, e.Transition, "a stale in-progress is retried (%d)", i)
+		s.Equal(int64(i+2), e.Generation)
+		s.Equal(i+1, e.RetryCount)
+		s.Equal(0, e.RepeatCount)
+	}
+
+	// The third retry goes the same way: the next due repeat gives up instead.
+	s.report(alice, types.EffectStatusInProgress)
+	s.at(430 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(4), s.effect(alice).Generation, "waits")
+	s.at(490 * time.Minute)
+	s.tick(alice)
+	e := s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State, "gave up")
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(4, e.RetryCount)
+	s.Equal(int64(5), e.Generation)
+	s.Require().NotNil(e.AppliedStatus)
+	s.Equal(types.EffectStatusInProgress, *e.AppliedStatus, "the last report stays")
+}
+
 func (s *EngineSuite) TestFinishedEffectActsAgainWhenASubjectEnters() {
 	rule := s.rule
 	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("rule_id = ?", rule.ID).Update("max_repeats", 0).Error)

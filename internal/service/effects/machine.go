@@ -306,13 +306,14 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	// finished, with repeat-count N. Only a repeat after a delivery that took counts
 	// (repeatOutcome): the current generation reported applied, waiting or dismissed. One
 	// reported in-progress waits for the next report: nothing is delivered, and the repeat
-	// stays due and is checked again one repeat interval later. Otherwise (no report for the
-	// current generation, failed or unknown) the repeat is a retry, delivered as redelivered
-	// with the state and repeat count unchanged; consecutive retries back off (retryWait), and
-	// the one past the action's retry cap (retryCap) is not sent: the effect gives up, finished,
-	// with its failed report kept.
+	// stays due and is checked again one repeat interval later; an in-progress report older
+	// than max(repeat, 1h) is taken as failed (the plugin may have crashed). Otherwise (no
+	// report for the current generation, failed, unknown or a stale in-progress) the repeat
+	// is a retry, delivered as redelivered with the state and repeat count unchanged;
+	// consecutive retries back off (retryWait), and the one past the action's retry cap
+	// (retryCap) is not sent: the effect gives up, finished, with its last report kept.
 	nextRepeat := func() {
-		switch repeatOutcome(e) {
+		switch repeatOutcome(e, repeat, m.now) {
 		case repeatWaits:
 			r := m.now.Add(repeat)
 			recheck = &r
@@ -426,11 +427,12 @@ const (
 	repeatRetries        // not taken: retry it
 )
 
-// repeatOutcome is what a due repeat does: it counts when the agent reported the current
-// generation applied, waiting or dismissed (dismissed is never redelivered); it waits on
-// in-progress; anything else (no report for the current generation, including one whose
-// delivery failed for good, failed, or unknown) retries.
-func repeatOutcome(e *effectors.Effect) int {
+// repeatOutcome is what a due repeat at now does: it counts when the agent reported the
+// current generation applied, waiting or dismissed (dismissed is never redelivered); it waits
+// on in-progress, until that report is older than inProgressLimit(repeat); anything else (no
+// report for the current generation, including one whose delivery failed for good, failed,
+// unknown, or a stale in-progress) retries.
+func repeatOutcome(e *effectors.Effect, repeat time.Duration, now time.Time) int {
 	if e.AppliedGeneration == nil || *e.AppliedGeneration != e.Generation || e.AppliedStatus == nil {
 		return repeatRetries
 	}
@@ -438,9 +440,22 @@ func repeatOutcome(e *effectors.Effect) int {
 	case types.EffectStatusApplied, types.EffectStatusWaiting, types.EffectStatusDismissed:
 		return repeatCounts
 	case types.EffectStatusInProgress:
-		return repeatWaits
+		if e.AppliedAt != nil && !now.After(e.AppliedAt.Add(inProgressLimit(repeat))) {
+			return repeatWaits
+		}
 	}
 	return repeatRetries
+}
+
+// minInProgressLimit is the least time an in-progress report holds a due repeat.
+const minInProgressLimit = time.Hour
+
+// inProgressLimit is how long after an in-progress report (its applied_at) a due repeat keeps
+// waiting for the next report: max(repeat, 1h). Plugins are third-party and may crash after
+// reporting in-progress; an older report is taken as failed, so the effect is retried (and
+// gives up at its retry cap) instead of waiting for ever.
+func inProgressLimit(repeat time.Duration) time.Duration {
+	return max(repeat, minInProgressLimit)
 }
 
 // minRetryCap and maxRetryBackoff bound an effect's consecutive retries: at least

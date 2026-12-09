@@ -273,7 +273,8 @@ is due, the API looks at the agent's report of the effect's current generation:
 | Report of the current generation | The due repeat |
 | --- | --- |
 | `applied`, `waiting` or `dismissed` | Counts: delivered as `repeated` (or `finished` at `max_repeats`). A `dismissed` result is never re-applied |
-| `in-progress` | Waits for the next report: nothing is delivered or counted, and the repeat stays due. The API looks again one `repeat` interval later |
+| `in-progress`, reported within `max(repeat, 1h)` | Waits for the next report: nothing is delivered or counted, and the repeat stays due. The API looks again one `repeat` interval later |
+| `in-progress`, reported longer ago than `max(repeat, 1h)` | Taken as `failed` (plugins may crash mid-work): a **retry**, as below, that counts toward giving up |
 | `failed` (a Slack user that doesn't exist), `unknown`, or none yet (including a delivery that failed for good) | A **retry**: a new generation delivered as `redelivered` (the same content), with the repeat count and the state unchanged |
 
 **Retries back off and stop.** Consecutive retries wait longer each time: the n-th waits

@@ -66,26 +66,38 @@ func TestRetryCap(t *testing.T) {
 	assert.Equal(t, 10, retryCap(&effectors.RuleAction{MaxRepeats: 10}))
 }
 
-// A due repeat counts on applied, waiting and dismissed, waits on in-progress, and retries
-// on failed, unknown, or no report for the current generation.
+// A due repeat counts on applied, waiting and dismissed, waits on an in-progress report up to
+// max(repeat, 1h) old, and retries on failed, unknown, a stale in-progress, or no report for
+// the current generation.
 func TestRepeatOutcome(t *testing.T) {
 	gen := func(g int64) *int64 { return &g }
 	status := func(s string) *string { return &s }
+	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
+	inProgress := func(at *time.Time) effectors.Effect {
+		return effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusInProgress), AppliedAt: at}
+	}
 	for _, c := range []struct {
-		name string
-		e    effectors.Effect
-		want int
+		name   string
+		e      effectors.Effect
+		repeat time.Duration
+		want   int
 	}{
-		{"no report", effectors.Effect{Generation: 2}, repeatRetries},
-		{"earlier generation applied", effectors.Effect{Generation: 2, AppliedGeneration: gen(1), AppliedStatus: status(types.EffectStatusApplied)}, repeatRetries},
-		{"undelivered", effectors.Effect{Generation: 2, AppliedGeneration: gen(1), AppliedStatus: status(types.EffectStatusApplied), UndeliveredGeneration: gen(2)}, repeatRetries},
-		{"failed", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusFailed)}, repeatRetries},
-		{"unknown", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusUnknown)}, repeatRetries},
-		{"in-progress", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusInProgress)}, repeatWaits},
-		{"applied", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusApplied)}, repeatCounts},
-		{"waiting", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusWaiting)}, repeatCounts},
-		{"dismissed", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusDismissed)}, repeatCounts},
+		{"no report", effectors.Effect{Generation: 2}, time.Hour, repeatRetries},
+		{"earlier generation applied", effectors.Effect{Generation: 2, AppliedGeneration: gen(1), AppliedStatus: status(types.EffectStatusApplied)}, time.Hour, repeatRetries},
+		{"undelivered", effectors.Effect{Generation: 2, AppliedGeneration: gen(1), AppliedStatus: status(types.EffectStatusApplied), UndeliveredGeneration: gen(2)}, time.Hour, repeatRetries},
+		{"failed", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusFailed)}, time.Hour, repeatRetries},
+		{"unknown", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusUnknown)}, time.Hour, repeatRetries},
+		{"in-progress", inProgress(ago(10 * time.Minute)), time.Hour, repeatWaits},
+		{"in-progress exactly 1h old", inProgress(ago(time.Hour)), 10 * time.Minute, repeatWaits},
+		{"in-progress over 1h old, repeat 10m", inProgress(ago(time.Hour + time.Second)), 10 * time.Minute, repeatRetries},
+		{"in-progress 23h old, repeat 24h", inProgress(ago(23 * time.Hour)), 24 * time.Hour, repeatWaits},
+		{"in-progress over 24h old, repeat 24h", inProgress(ago(25 * time.Hour)), 24 * time.Hour, repeatRetries},
+		{"in-progress without a time", inProgress(nil), time.Hour, repeatRetries},
+		{"applied", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusApplied)}, time.Hour, repeatCounts},
+		{"waiting", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusWaiting)}, time.Hour, repeatCounts},
+		{"dismissed", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusDismissed)}, time.Hour, repeatCounts},
 	} {
-		assert.Equal(t, c.want, repeatOutcome(&c.e), c.name)
+		assert.Equal(t, c.want, repeatOutcome(&c.e, c.repeat, now), c.name)
 	}
 }
