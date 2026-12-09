@@ -776,7 +776,7 @@ User routes take a user JWT.
 | `POST /api/rules/{id}/actions`; `GET`, `PUT`, `DELETE /api/rules/{id}/actions/{actionId}` | Rule actions, with stable IDs ([rule actions are resources](#rule-actions-are-resources)) |
 | `PUT /api/rules/{id}/enabled` | Enable or disable (`{"enabled": true}` or `false`; without `enabled` it's a 422). Disabling clears the rule's effects |
 | Every rule and rule action write | `503` on a server whose rule engine isn't running (effectors off or `CCF_WORKER_ENABLED=false`): the change couldn't be applied to effects, so it isn't saved. Reads and the dry run still work |
-| `GET /api/rules/{id}/effects` | Effects of a rule |
+| `GET /api/rules/{id}/effects` | Effects of a rule, paged; each lists its first 100 subjects with `subjects-total`, like `GET /api/effects/{id}` |
 | `GET /api/effects/{id}`, `.../history`, `.../deliveries` | One effect. `GET` lists its first 100 subjects, oldest match first, with `subjects-total` counting them all; its `document` carries only the entered subjects among those, and `document-subjects-omitted` counts the rest |
 | `GET /api/effects/{id}/subjects?page=&limit=` | All of an effect's subjects, paged (100 a page, at most 500), pending ones included, each with the title, link and document the rule saw |
 | `POST /api/effects/{id}/redeliver` | Re-send. When the latest generation is undelivered, sends that generation again, in any state, without a new one. Otherwise, for an active or finished effect, applies again: a new generation with transition `redelivered` and the same content, so the agent doesn't drop it as already applied; any other effect is a `409` |

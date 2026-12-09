@@ -120,6 +120,17 @@ func (suite *RulesApiIntegrationSuite) TestEffectSubjectsArePaged() {
 	}
 	suite.Equal(int64(5), got.DocumentSubjectsOmitted)
 
+	// The rule's effects list caps each effect's subjects the same way.
+	rec = suite.do("GET", "/api/rules/"+rule.ID.String()+"/effects", nil)
+	suite.Require().Equal(200, rec.Code, rec.Body.String())
+	var list GenericDataListResponse[effectResponse]
+	suite.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &list))
+	suite.Require().Len(list.Data, 1)
+	suite.Equal(int64(105), list.Data[0].SubjectsTotal)
+	suite.Require().Len(list.Data[0].Subjects, 100)
+	suite.Equal(ids[0], list.Data[0].Subjects[0].ID)
+	suite.Equal(ids[99], list.Data[0].Subjects[99].ID)
+
 	page := func(query string) service.ListResponse[types.EffectSubject] {
 		rec := suite.do("GET", "/api/effects/"+effect.ID.String()+"/subjects"+query, nil)
 		suite.Require().Equal(200, rec.Code, rec.Body.String())

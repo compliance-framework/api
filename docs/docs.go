@@ -34801,7 +34801,7 @@ const docTemplate = `{
         },
         "/rules/{id}/effects": {
             "get": {
-                "description": "The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, with their subjects. Most recently changed first, paginated.",
+                "description": "The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, each with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them). Most recently changed first, paginated.",
                 "produces": [
                     "application/json"
                 ],
@@ -44198,7 +44198,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subjects": {
-                    "description": "Subjects are the effect's subjects, oldest match first. GET one and redeliver list\nonly the first 100; GET /effects/{id}/subjects pages through them all.",
+                    "description": "Subjects are the effect's first 100 subjects, oldest match first; GET\n/effects/{id}/subjects pages through them all.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.effectSubjectResponse"

@@ -112,8 +112,8 @@ type effectResponse struct {
 	// Held: the agent still holds this effect: it is in the set `GET /agent/effects` returns,
 	// until a final report for the current generation.
 	Held bool `json:"held"`
-	// Subjects are the effect's subjects, oldest match first. GET one and redeliver list
-	// only the first 100; GET /effects/{id}/subjects pages through them all.
+	// Subjects are the effect's first 100 subjects, oldest match first; GET
+	// /effects/{id}/subjects pages through them all.
 	Subjects []effectSubjectResponse `json:"subjects"`
 	// SubjectsTotal counts all the effect's subjects, listed or not.
 	SubjectsTotal int64     `json:"subjects-total"`
@@ -187,19 +187,42 @@ func renderEffect(e effectors.Effect, subjects []effectors.EffectSubject) effect
 	return out
 }
 
-func (h *EffectsHandler) subjectsByEffect(ctx *echo.Context, ids []uuid.UUID) (map[uuid.UUID][]effectors.EffectSubject, error) {
-	out := map[uuid.UUID][]effectors.EffectSubject{}
+// firstSubjectsByEffect are the first effectSubjectsInline subjects of each effect (the order
+// GET one lists them), and the count of all of each effect's subjects. Each effect's page is
+// a top-N scan of idx_ccf_effect_subjects_order, whatever its number of subjects.
+func (h *EffectsHandler) firstSubjectsByEffect(ctx *echo.Context, ids []uuid.UUID) (map[uuid.UUID][]effectors.EffectSubject, map[uuid.UUID]int64, error) {
+	subjects, totals := map[uuid.UUID][]effectors.EffectSubject{}, map[uuid.UUID]int64{}
 	if len(ids) == 0 {
-		return out, nil
+		return subjects, totals, nil
 	}
+	db := h.db.WithContext(ctx.Request().Context())
 	var rows []effectors.EffectSubject
-	if err := h.db.WithContext(ctx.Request().Context()).Where("effect_id IN ?", ids).Order("matched_since, subject_id").Find(&rows).Error; err != nil {
-		return nil, err
+	if err := db.Raw(`
+		SELECT s.effect_id, s.subject_id, s.matched_since, s.entered_at
+		FROM ccf_effects e
+		CROSS JOIN LATERAL (
+			SELECT effect_id, subject_id, matched_since, entered_at FROM ccf_effect_subjects
+			WHERE effect_id = e.id ORDER BY matched_since, subject_id LIMIT ?
+		) s
+		WHERE e.id IN ?
+		ORDER BY s.effect_id, s.matched_since, s.subject_id`, effectSubjectsInline, ids).Scan(&rows).Error; err != nil {
+		return nil, nil, err
 	}
 	for _, r := range rows {
-		out[r.EffectID] = append(out[r.EffectID], r)
+		subjects[r.EffectID] = append(subjects[r.EffectID], r)
 	}
-	return out, nil
+	var counts []struct {
+		EffectID uuid.UUID
+		N        int64
+	}
+	if err := db.Model(&effectors.EffectSubject{}).Select("effect_id, COUNT(*) AS n").
+		Where("effect_id IN ?", ids).Group("effect_id").Scan(&counts).Error; err != nil {
+		return nil, nil, err
+	}
+	for _, c := range counts {
+		totals[c.EffectID] = c.N
+	}
+	return subjects, totals, nil
 }
 
 // effectSubjectsInline is how many subjects GET one effect and redeliver list.
@@ -230,7 +253,7 @@ var effectStates = []string{effectors.EffectStatePending, effectors.EffectStateA
 // ListForRule godoc
 //
 //	@Summary		List a rule's effects
-//	@Description	The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, with their subjects. Most recently changed first, paginated.
+//	@Description	The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, each with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them). Most recently changed first, paginated.
 //	@Tags			Rules
 //	@Produce		json
 //	@Param			id		path		string	true	"Rule ID"
@@ -272,13 +295,15 @@ func (h *EffectsHandler) ListForRule(ctx *echo.Context) error {
 	for _, e := range list {
 		ids = append(ids, e.ID)
 	}
-	subjects, err := h.subjectsByEffect(ctx, ids)
+	subjects, totals, err := h.firstSubjectsByEffect(ctx, ids)
 	if err != nil {
 		return h.internalError(ctx, "list effect subjects", err)
 	}
 	out := make([]effectResponse, 0, len(list))
 	for _, e := range list {
-		out = append(out, renderEffect(e, subjects[e.ID]))
+		view := renderEffect(e, subjects[e.ID])
+		view.SubjectsTotal = totals[e.ID]
+		out = append(out, view)
 	}
 	return ctx.JSON(http.StatusOK, service.NewListResponse(out, total, page.Page, page.Limit))
 }

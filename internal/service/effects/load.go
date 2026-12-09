@@ -70,14 +70,17 @@ func LoadSubjects(ctx context.Context, db *gorm.DB, effectID uuid.UUID, webBaseU
 	if err := db.Model(&effectors.EffectSubject{}).Where("effect_id = ?", effectID).Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count effect subjects: %w", err)
 	}
+	// The page's rows first (a scan of idx_ccf_effect_subjects_order), then the documents of
+	// that page only: joining before the limit read a document for every skipped row.
 	var rows []subjectRow
 	if err := db.Raw(`
 		SELECT es.subject_id, es.matched_since, es.entered_at, m.document
-		FROM ccf_effect_subjects es
+		FROM (
+			SELECT subject_id, matched_since, entered_at FROM ccf_effect_subjects
+			WHERE effect_id = ? ORDER BY matched_since, subject_id LIMIT ? OFFSET ?
+		) es
 		LEFT JOIN ccf_rule_subject_matches m ON m.rule_id = ? AND m.subject_id = es.subject_id
-		WHERE es.effect_id = ?
-		ORDER BY es.matched_since, es.subject_id
-		LIMIT ? OFFSET ?`, effect.RuleID, effectID, limit, offset).Scan(&rows).Error; err != nil {
+		ORDER BY es.matched_since, es.subject_id`, effectID, limit, offset, effect.RuleID).Scan(&rows).Error; err != nil {
 		return nil, 0, fmt.Errorf("load effect subjects: %w", err)
 	}
 	base := strings.TrimRight(webBaseURL, "/")
