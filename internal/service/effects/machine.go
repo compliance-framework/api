@@ -680,7 +680,8 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 // delivered now: the effect stays finished until Settle delivers that repeat, as repeated
 // (active again, repeat count kept) or as finished when it reaches the new max repeats (or as
 // a redelivered retry, still finished, when its last delivery didn't take). An effect that
-// gave up retrying resumes only when the raise lifts its retry cap above its retries. An
+// gave up retrying resumes here only when the raise lifts its retry cap above its retries
+// (otherwise through ResumeGaveUp, once a redelivery of it is applied). An
 // effect's state changes only together with a delivered generation, which status reports
 // and the agent's held set rely on.
 func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
@@ -702,11 +703,53 @@ func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
 	}
 	repeat := time.Duration(action.RepeatSeconds) * time.Second
 	for _, r := range rows {
-		next := m.now
-		if r.LastRepeatAt != nil && r.LastRepeatAt.Add(repeat).After(m.now) {
-			next = r.LastRepeatAt.Add(repeat)
-		}
-		m.out.tick(r.ID, next)
+		m.out.tick(r.ID, nextRepeatAt(r.LastRepeatAt, repeat, m.now))
+	}
+	return nil
+}
+
+// nextRepeatAt is when a resumed effect's next repeat is due: one repeat after its last one,
+// or now when that has passed.
+func nextRepeatAt(lastRepeatAt *time.Time, repeat time.Duration, now time.Time) time.Time {
+	if lastRepeatAt != nil && lastRepeatAt.Add(repeat).After(now) {
+		return lastRepeatAt.Add(repeat)
+	}
+	return now
+}
+
+// ResumeGaveUp resumes the repeats of an effect that gave up retrying (finished, its retries
+// past its action's retry cap) once the agent reports applied for a generation delivered
+// after it gave up as redelivered: a person's redeliver, or its action's params changed
+// (RedeliverAction). The target works again, so the reminders continue while the condition
+// holds: its retries reset and its next repeat is scheduled one repeat after its last one (at
+// once when that has passed), where it counts as usual (repeated, active again, or finished at
+// max_repeats). Only such a generation resumes it: the finished delivery that gave up being
+// applied doesn't, or a target that keeps failing would retry again and again. e is the
+// effect, locked, with the agent's report recorded.
+func (m *Machine) ResumeGaveUp(e *effectors.Effect) error {
+	if e.State != effectors.EffectStateFinished || e.Transition != TransitionRedelivered ||
+		e.AppliedGeneration == nil || *e.AppliedGeneration != e.Generation ||
+		e.AppliedStatus == nil || *e.AppliedStatus != types.EffectStatusApplied {
+		return nil
+	}
+	var action effectors.RuleAction
+	err := m.tx.Take(&action, "id = ?", e.RuleActionID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load the effect's rule action: %w", err)
+	}
+	if e.RetryCount <= retryCap(&action) {
+		return nil
+	}
+	e.RetryCount = 0
+	if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).
+		Updates(map[string]any{"retry_count": 0, "updated_at": m.now}).Error; err != nil {
+		return fmt.Errorf("reset the effect's retries: %w", err)
+	}
+	if hasRepeatsLeft(e, &action) {
+		m.out.tick(e.ID, nextRepeatAt(e.LastRepeatAt, time.Duration(action.RepeatSeconds)*time.Second, m.now))
 	}
 	return nil
 }

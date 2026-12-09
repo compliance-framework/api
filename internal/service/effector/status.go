@@ -293,7 +293,23 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		if e.UndeliveredGeneration != nil && r.Generation >= *e.UndeliveredGeneration {
 			updates["undelivered_generation"], updates["undelivered_at"], updates["undelivered_reason"] = nil, nil, nil
 		}
-		return tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(updates).Error
+		if err := tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if r.Generation != e.Generation || r.Status != types.EffectStatusApplied {
+			return nil
+		}
+		// An effect that gave up retrying resumes its repeats once a redelivered generation
+		// is applied. Its next repeat's tick is written to the outbox in this transaction,
+		// and the dispatcher (every few seconds) enqueues it.
+		now := s.now().UTC()
+		gen, status := r.Generation, r.Status
+		e.AppliedGeneration, e.AppliedStatus = &gen, &status
+		out := &effects.Outcome{}
+		if err := effects.NewMachine(tx, now, out).ResumeGaveUp(&e); err != nil {
+			return err
+		}
+		return out.Persist(tx, now)
 	})
 }
 

@@ -4,6 +4,7 @@ package effects_test
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/compliance-framework/api/internal/service/effector"
@@ -12,6 +13,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/compliance-framework/api/sdk/types"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 const aliceTarget = "slack-user:UALICE"
@@ -214,4 +216,111 @@ func (s *EngineSuite) TestResumeRetriesAFailedFinishedDelivery() {
 	s.Equal(effects.TransitionRepeated, e.Transition)
 	s.Equal(effectors.EffectStateActive, e.State)
 	s.Equal(3, e.RepeatCount)
+}
+
+// giveUpAlice drives Alice's effect (repeat 1h, max 2, so 3 retries) to give up at 250m: its
+// activation and every retry reported failed, the fourth due repeat delivered as finished
+// (generation 5, retry count 4).
+func (s *EngineSuite) giveUpAlice() effectors.Effect {
+	stream := uuid.New()
+	s.collect(stream, "UALICE", "not-satisfied")
+	s.evaluate(stream)
+	s.at(10 * time.Minute)
+	s.tick(aliceTarget)
+	for _, at := range []time.Duration{70, 130, 190, 250} {
+		s.report(aliceTarget, types.EffectStatusFailed)
+		s.at(at * time.Minute)
+		s.tick(aliceTarget)
+	}
+	e := s.effect(aliceTarget)
+	s.Require().Equal(effectors.EffectStateFinished, e.State)
+	s.Require().Equal(effects.TransitionFinished, e.Transition)
+	s.Require().Equal(4, e.RetryCount)
+	s.Require().Equal(int64(5), e.Generation)
+	return e
+}
+
+// pendingTicks are the effect's tick times written to the outbox and not enqueued yet.
+func (s *EngineSuite) pendingTicks(id uuid.UUID) []time.Time {
+	rows, err := engineJobs(s.DB, false)
+	s.Require().NoError(err)
+	var out []time.Time
+	for _, row := range rows {
+		if row.Kind != effectors.DomainEventEffectTick || row.SubjectID != id {
+			continue
+		}
+		var tp effects.TickPayload
+		s.Require().NoError(json.Unmarshal(row.Payload, &tp))
+		out = append(out, tp.At)
+	}
+	return out
+}
+
+// An effect that gave up resumes its repeats once a redelivered generation (a person's
+// redeliver, or a params change) is reported applied: its retries reset and its next repeat
+// is scheduled one repeat after its last one, where it counts as usual. The finished delivery
+// that gave up being applied doesn't resume it.
+func (s *EngineSuite) TestGaveUpEffectResumesWhenARedeliveryIsApplied() {
+	e := s.giveUpAlice()
+	ctx := context.Background()
+	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil).WithClock(func() time.Time { return s.clock })
+
+	s.at(255 * time.Minute)
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 5, Status: types.EffectStatusApplied}))
+	s.Equal(4, s.effect(aliceTarget).RetryCount, "the finished delivery that gave up doesn't resume it")
+	s.Empty(s.pendingTicks(e.ID))
+
+	// A person redelivers it (the Slack user was fixed) and the agent applies it.
+	s.at(260 * time.Minute)
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		_, err := effects.NewMachine(tx, s.clock, &effects.Outcome{}).Redeliver(e.ID)
+		return err
+	}))
+	s.Require().Equal(int64(6), s.effect(aliceTarget).Generation)
+	s.Equal(4, s.effect(aliceTarget).RetryCount, "a redelivery alone doesn't resume it")
+	s.at(270 * time.Minute)
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 6, Status: types.EffectStatusApplied}))
+	e = s.effect(aliceTarget)
+	s.Equal(0, e.RetryCount, "retries reset")
+	s.Equal(effectors.EffectStateFinished, e.State, "nothing delivered until its next repeat")
+	ticks := s.pendingTicks(e.ID)
+	s.Require().Len(ticks, 1)
+	s.True(ticks[0].Equal(s.t0.Add(310*time.Minute)), "next repeat one repeat after the last (250m): %s", ticks[0])
+
+	// The repeats resume and count: repeated (active again), then finished at max_repeats 2.
+	s.at(310 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(1, e.RepeatCount)
+	s.Equal(0, e.RetryCount)
+	s.Equal(int64(7), e.Generation)
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(370 * time.Minute)))
+	s.applied(aliceTarget)
+	s.at(370 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(2, e.RepeatCount)
+	s.Equal(int64(8), e.Generation)
+}
+
+// A redelivery of an effect that gave up that fails again keeps it given up: no retries.
+func (s *EngineSuite) TestGaveUpEffectStaysWhenARedeliveryFails() {
+	e := s.giveUpAlice()
+	ctx := context.Background()
+	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil).WithClock(func() time.Time { return s.clock })
+	s.at(260 * time.Minute)
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		_, err := effects.NewMachine(tx, s.clock, &effects.Outcome{}).Redeliver(e.ID)
+		return err
+	}))
+	s.Require().NoError(svc.ReportStatus(ctx, *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 6, Status: types.EffectStatusFailed}))
+	s.Equal(4, s.effect(aliceTarget).RetryCount)
+	s.Empty(s.pendingTicks(e.ID))
+	s.at(400 * time.Minute)
+	s.tick(aliceTarget)
+	s.Equal(int64(6), s.effect(aliceTarget).Generation, "still given up")
 }

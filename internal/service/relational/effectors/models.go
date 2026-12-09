@@ -196,7 +196,8 @@ type Effect struct {
 	// RetryCount counts the consecutive due repeats that found the current generation's
 	// delivery not taken (no report, failed or unknown): each was a retry (redelivered), and
 	// the one past the action's retry cap gave the effect up (finished). Reset to 0 by a
-	// counted repeat, an activation, a subject entering and a clear.
+	// counted repeat, an activation, a subject entering, a clear, and, for an effect that
+	// gave up, a redelivered generation reported applied (effects.Machine.ResumeGaveUp).
 	RetryCount   int        `gorm:"not null;default:0"`
 	ActiveSince  *time.Time `gorm:""`
 	LastRepeatAt *time.Time `gorm:""`
