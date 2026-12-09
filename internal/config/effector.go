@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -70,8 +71,8 @@ func DefaultEffectorConfig() *EffectorConfig {
 
 // LoadEffectorConfig reads the CCF_EFFECTOR_* settings, falling back to the default for any
 // value that is unset or not positive. The worker counts and the update debounce are taken as
-// set: Validate rejects a worker count that isn't an integer or isn't positive, and a negative
-// debounce.
+// set: Validate rejects a worker count that isn't an integer or isn't positive, and a debounce
+// that isn't a duration (with a unit: 2s, 500ms) or is negative.
 func LoadEffectorConfig() *EffectorConfig {
 	cfg := DefaultEffectorConfig()
 	cfg.SigningKeyPath = stripQuotes(viper.GetString("effector_signing_key"))
@@ -100,7 +101,13 @@ func LoadEffectorConfig() *EffectorConfig {
 		}
 	}
 	if viper.IsSet("effector_update_debounce") {
-		cfg.UpdateDebounce = viper.GetDuration("effector_update_debounce")
+		// Parsed strictly: viper.GetDuration reads "abc" as 0 (off) and "2" as 2ns.
+		raw := strings.TrimSpace(stripQuotes(viper.GetString("effector_update_debounce")))
+		if d, err := time.ParseDuration(raw); err != nil {
+			errs = append(errs, fmt.Errorf("CCF_EFFECTOR_UPDATE_DEBOUNCE must be a duration such as 2s (0 turns it off), got %q", raw))
+		} else {
+			cfg.UpdateDebounce = d
+		}
 	}
 	cfg.loadErr = errors.Join(errs...)
 	return cfg

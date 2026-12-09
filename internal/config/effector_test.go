@@ -63,6 +63,12 @@ func TestEffectorUpdateDebounce(t *testing.T) {
 
 	viper.Set("effector_update_debounce", "-1s")
 	assert.ErrorContains(t, LoadEffectorConfig().Validate(), "CCF_EFFECTOR_UPDATE_DEBOUNCE")
+
+	// Not a duration: refused, not read as 0 (off), 2ns or 1m.
+	for _, raw := range []string{"abc", "2", "1m30"} {
+		viper.Set("effector_update_debounce", raw)
+		assert.ErrorContains(t, LoadEffectorConfig().Validate(), "CCF_EFFECTOR_UPDATE_DEBOUNCE", raw)
+	}
 }
 
 func TestEffectorConfigRejectsWorkerCountsBelowOne(t *testing.T) {

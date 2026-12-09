@@ -66,7 +66,7 @@ Each queue's workers are per replica:
 
 Each worker setting must be an integer greater than 0; the API refuses to start otherwise.
 
-`CCF_EFFECTOR_UPDATE_DEBOUNCE` (2s; 0 turns it off) coalesces an effect's `updated`
+`CCF_EFFECTOR_UPDATE_DEBOUNCE` (2s; 0 turns it off; a duration with a unit, such as `500ms`, or the API refuses to start) coalesces an effect's `updated`
 deliveries: the first is sent that long after it, as the effect's latest generation, with
 every update meanwhile, so an effect that thousands of subjects enter in a few minutes sends a
 delivery every couple of seconds rather than one per subject (each carries every subject, so
