@@ -51,6 +51,7 @@ func TestLoadEffectorConfigOverrides(t *testing.T) {
 }
 
 func TestEffectorConfigRejectsWorkerCountsBelowOne(t *testing.T) {
+	t.Cleanup(viper.Reset)
 	for key, env := range map[string]string{
 		"effector_rules_workers":    "CCF_EFFECTOR_RULES_WORKERS",
 		"effector_backfill_workers": "CCF_EFFECTOR_BACKFILL_WORKERS",
@@ -62,7 +63,6 @@ func TestEffectorConfigRejectsWorkerCountsBelowOne(t *testing.T) {
 			assert.ErrorContains(t, LoadEffectorConfig().Validate(), env, "%s=%d", env, n)
 		}
 	}
-	viper.Reset()
 }
 
 func TestEffectorConfigNil(t *testing.T) {
