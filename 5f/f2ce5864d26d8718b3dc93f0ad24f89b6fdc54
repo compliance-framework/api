@@ -1,0 +1,3 @@
+lisa-addressed:
+Review of #651 (ccf-review f739d29):
+- PRRT_kwDOKJpq1c7B91jL (effects_changes_integration_test.go:87, CORE-TEST-002): asserts /changes?limit=1000 returns Limit 500 (still 250 items) and /history?limit=1000 returns Limit 100. Checked each fails with its cap raised.
