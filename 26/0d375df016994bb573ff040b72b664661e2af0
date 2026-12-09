@@ -1,0 +1,3 @@
+lisa-addressed:
+- PRRT_kwDOKJpq1c7Bt4DO (wire-interface.md:454): docs now say after dismissed no repeats/retries, but updated on enter/leave, Redeliver and params-change redelivered still go out; their report replaces dismissed (260d375)
+- PRRT_kwDOKJpq1c7Bt4Fl (status.go:299 isFinal nit): not changed; pre-existing, mirrored by agent isFinal, needs coordinated api+agent+wire change
