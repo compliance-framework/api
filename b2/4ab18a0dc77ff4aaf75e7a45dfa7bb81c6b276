@@ -4,3 +4,6 @@ lisa-design:
   2. An `in-progress` report of the current generation holds a due repeat only while now <= applied_at + max(repeat, 1h) (inProgressLimit); older (or without applied_at) is repeatRetries (redelivered, backoff, counts toward the cap). Recheck while waiting stays one repeat later.
   3. `dismissed` -> repeatStops: the due repeat is delivered as `finished` (new generation, not counted, retry_count 0, applied status untouched), ccf_effects.repeats_stopped = true. hasRepeatsLeft is false while set (no ticks, Settle's finished-resume skipped), ResumeAction excludes it, ResumeGaveUp doesn't apply (retry_count 0). Reset on activation (from inactive/pending, or a subject entering a finished effect) and clear. Delivering `finished` (not a silent state flip) keeps the invariant that state changes only with a delivered generation (held set, documents).
   4. x-ccf-depends-on is back to sibling-boolean only (pkg/effector/params as on main); the earlier name=value design note is void.
+
+lisa-addressed:
+- review 2nd pass (maintainer decisions): machine.go:475 hasRepeatsLeft thread -> 0a2e665 (ResumeGaveUp on applied redelivery); machine.go:316 in-progress thread -> a8dfcfd (stale in-progress after max(repeat,1h) retries); dismissed stops repeats -> 567d53a; x-ccf-depends-on name=value removed -> b24ab18.
