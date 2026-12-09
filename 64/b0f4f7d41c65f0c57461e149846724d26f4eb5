@@ -1,0 +1,6 @@
+lisa-design:
+DB pool as startup config (Q6, maintainer decision 2026-12-09; supersedes "GORM pool (50) is not made configurable here")
+- CCF_DB_MAX_OPEN_CONNS (default 50) and CCF_DB_MAX_IDLE_CONNS (default 25) size the GORM pool in service.ConnectSQLDb: defaults = the previous hard-coded values. ConnMaxLifetime/IdleTime stay fixed (5m/3m).
+- Set values are taken as is; Validate (NewConfig fatals) needs open >= 1 and 0 <= idle <= open. Config.DBPool nil (configs built in code) = defaults via OrDefault.
+- River's own pgx pool (10) is unchanged: it only fetches/completes jobs and dispatches the outbox.
+- The worker pool warning now also suggests raising CCF_DB_MAX_OPEN_CONNS.
