@@ -17,12 +17,16 @@ import (
 const aliceTarget = "slack-user:UALICE"
 
 // finishAlice drives Alice's effect (for 10m, repeat 1h, max 2) to finished at 130m:
-// activated, repeated, finished (generation 3, repeat count 2).
+// activated, repeated, finished (generation 3, repeat count 2). The agent applied the first
+// two generations; the finished one is unreported.
 func (s *EngineSuite) finishAlice() effectors.Effect {
 	stream := uuid.New()
 	s.collect(stream, "UALICE", "not-satisfied")
 	s.evaluate(stream)
-	for _, at := range []time.Duration{10 * time.Minute, 70 * time.Minute, 130 * time.Minute} {
+	for i, at := range []time.Duration{10 * time.Minute, 70 * time.Minute, 130 * time.Minute} {
+		if i > 0 {
+			s.applied(aliceTarget)
+		}
 		s.at(at)
 		s.tick(aliceTarget)
 	}
@@ -76,12 +80,14 @@ func (s *EngineSuite) TestRaisingMaxRepeatsResumes() {
 	s.Equal(int64(3), s.effect(aliceTarget).Generation)
 	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(190*time.Minute)), "the next repeat stays scheduled")
 
+	s.applied(aliceTarget)
 	s.at(190 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
 	s.Equal(effects.TransitionRepeated, e.Transition)
 	s.Equal(effectors.EffectStateActive, e.State)
 	s.Equal(3, e.RepeatCount)
+	s.applied(aliceTarget)
 	s.at(250 * time.Minute)
 	s.tick(aliceTarget)
 	e = s.effect(aliceTarget)
@@ -107,6 +113,7 @@ func (s *EngineSuite) TestRepeatChangeAtMax() {
 	s.Equal(effectors.EffectStateFinished, e.State, "still at its max")
 	s.Equal(ticks, s.ticksOf(e.ID))
 
+	s.applied(aliceTarget)
 	s.at(170 * time.Minute)
 	s.changeRepeats(30*time.Minute, 0, true)
 	e = s.effect(aliceTarget)
@@ -140,6 +147,7 @@ func (s *EngineSuite) TestLoweringMaxRepeatsFinishesAtTheNextRepeat() {
 	for _, at := range []time.Duration{10 * time.Minute, 70 * time.Minute} {
 		s.at(at)
 		s.tick(aliceTarget)
+		s.applied(aliceTarget)
 	}
 	s.Equal(1, s.effect(aliceTarget).RepeatCount)
 
@@ -179,4 +187,31 @@ func (s *EngineSuite) TestFinishedReportAfterResume() {
 	s.True(e.Held)
 	h := s.history(e.ID)
 	s.Equal(effectors.EffectStateActive, h[len(h)-1].State, "delivered as active")
+}
+
+// Repeats raised on a finished effect whose finished delivery failed: its next repeat is a
+// retry (redelivered), still finished and with its repeat count kept, until a delivery is
+// applied; the repeat after that counts.
+func (s *EngineSuite) TestResumeRetriesAFailedFinishedDelivery() {
+	e := s.finishAlice()
+	s.report(aliceTarget, types.EffectStatusFailed)
+	s.at(150 * time.Minute)
+	s.changeRepeats(time.Hour, 4, true)
+
+	s.at(190 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionRedelivered, e.Transition)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(2, e.RepeatCount)
+	s.Equal(int64(4), e.Generation)
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(250*time.Minute)), "retried again one interval later")
+
+	s.applied(aliceTarget)
+	s.at(250 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(3, e.RepeatCount)
 }

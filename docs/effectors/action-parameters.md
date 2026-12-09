@@ -34,10 +34,15 @@ a **subset** of JSON Schema:
 | Every field | `title`, `description`, `default` | Label, help text, placeholder |
 | `x-ccf-variables` (on a `template` field) | A list of `{name, description}` | The variables a template can use |
 | `x-ccf-order` (on an object) | Property names, each once | The fields in that order (others after, by name). JSON objects don't keep key order, and the API stores schemas as `jsonb`, so a schema that cares about order says so |
-| `x-ccf-depends-on` (on a non-object field) | The name of a sibling boolean property | The field only while that toggle is on ("Reply text" under "Reply"). Values are still validated either way |
+| `x-ccf-depends-on` (on a non-object field) | The name of a sibling boolean property, or `name=value`: a sibling `string` property with an `enum`, and one of its values | The field only while that toggle is on ("Reply text" under "Reply"), or while that dropdown has that value ("Show labels" under `layout=detailed`). Values are still validated either way |
 
 Anything else (`$ref`, `oneOf`, `pattern`, `format` other than `template`) makes the agent
 refuse the plugin at startup, so a plugin can't register a schema the API and UI can't handle.
+
+The `name=value` form of `x-ccf-depends-on` is newer than the bare one. The agent checks
+schemas with this API's `pkg/effector/params`, so a plugin can only use it once the agent it
+runs in is built against an API version that accepts it (release order: API, agent, plugin);
+an older agent refuses the plugin.
 
 ### Per-transition parameters
 
@@ -78,6 +83,16 @@ language. The convention for Go plugins is `text/template` over this data:
 | `.Subject.Title`, `.Subject.Status`, `.Subject.URL`, `.Subject.Labels`, `.Subject.MatchedSince` | The subject the message is about |
 | `.Target` | The target identity |
 
+The API checks templates when a rule action is saved or previewed (`422` on the field's path,
+`params.on.activated.title`): the template must parse as a Go `text/template` (functions
+aren't checked, since each plugin defines its own), and, when the field declares
+`x-ccf-variables`, every field it reads on the data (`.Subject.Title`, or `$.Rule` anywhere)
+must be a declared variable. Keys of `.Subject.Labels` (`.Subject.Labels.team`,
+`index .Subject.Labels "team"`) are allowed when `.Subject.Labels` is declared. Inside
+`range` and `with` the dot is something else, so fields on it aren't checked there. A saved
+rule action whose template no longer passes (a plugin dropped a variable) turns `degraded`
+like any other params mismatch.
+
 Templates are rule-admin input that the plugin executes. The plugin must expose no functions
 with side effects, cap the output size, and treat a template that fails to render as a
 `failed` result with the error, not fall back silently.
@@ -113,7 +128,7 @@ schema's).
 | --- | --- | --- | --- |
 | The schema uses only the supported subset | Agent | Startup, overlay apply | The agent refuses the plugin |
 | `params.defaults` match the schema; `locked` paths exist | Agent | Startup, overlay apply | The agent refuses the config |
-| A rule action's `params` match the schema and set no locked field | API | Rule save | `422` with the failing field paths |
+| A rule action's `params` match the schema and set no locked field; template fields parse and use only their declared variables | API | Rule save and preview | `422` with the failing field paths |
 | Same checks again | Agent | Each delivery | Locked fields the rule set are reset to the operator's value (not an error). Params that don't match the schema: the delivery is accepted, the plugin isn't called, and the effect is reported `failed` with the field errors (a `422` would be a final rejection the effect never shows) |
 
 The agent registers each action's schema, defaults and locked paths with the API

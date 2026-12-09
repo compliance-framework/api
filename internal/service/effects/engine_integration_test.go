@@ -115,6 +115,17 @@ func (s *EngineSuite) tick(target string) {
 	s.Require().NoError(s.engine.Tick(context.Background(), s.effect(target).ID))
 }
 
+// report records the agent's report of the effect's current generation with status (only an
+// applied one lets a repeat count).
+func (s *EngineSuite) report(target, status string) {
+	e := s.effect(target)
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+		"applied_generation": e.Generation, "applied_status": status, "applied_at": s.clock,
+	}).Error)
+}
+
+func (s *EngineSuite) applied(target string) { s.report(target, types.EffectStatusApplied) }
+
 func (s *EngineSuite) history(id uuid.UUID) []effectors.EffectHistory {
 	var rows []effectors.EffectHistory
 	s.Require().NoError(s.DB.Where("effect_id = ?", id).Order("generation").Find(&rows).Error)
@@ -166,7 +177,8 @@ func (s *EngineSuite) TestLifecycle() {
 	s.evaluate(a)
 	s.Equal(int64(1), s.effect(alice).Generation)
 
-	// A repeat.
+	// A repeat, once the agent applied the activation.
+	s.applied(alice)
 	s.at(70 * time.Minute)
 	s.tick(alice)
 	e = s.effect(alice)
@@ -188,11 +200,13 @@ func (s *EngineSuite) TestLifecycle() {
 
 	// One more repeat, then the second (last, max_repeats 2) repeat is itself delivered
 	// as finished, with repeat-count 2.
+	s.applied(alice)
 	s.at(150 * time.Minute)
 	s.tick(alice)
 	e = s.effect(alice)
 	s.Equal(effects.TransitionRepeated, e.Transition)
 	s.Equal(1, e.RepeatCount)
+	s.applied(alice)
 	s.at(210 * time.Minute)
 	s.tick(alice)
 	e = s.effect(alice)
@@ -249,6 +263,64 @@ func (s *EngineSuite) TestLifecycle() {
 	var matches int64
 	s.Require().NoError(s.DB.Model(&effectors.RuleSubjectMatch{}).Count(&matches).Error)
 	s.Zero(matches)
+}
+
+// A repeat only counts when the agent applied the delivery before it: a failed, undelivered
+// or unreported one is retried (redelivered) at the repeat interval, the repeat count and
+// state unchanged, so failed deliveries don't use up max_repeats.
+func (s *EngineSuite) TestFailedDeliveriesDontUseUpRepeats() {
+	const alice = "slack-user:UALICE"
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	e := s.effect(alice)
+	s.Require().Equal(effects.TransitionActivated, e.Transition)
+
+	// The activation failed (Slack user not found): every repeat is a retry, the effect stays
+	// active with no repeats counted, however many max_repeats (2) intervals pass.
+	for i, at := range []time.Duration{70, 130, 190, 250} {
+		if i%2 == 0 {
+			s.report(alice, types.EffectStatusFailed)
+		} // otherwise not reported at all
+		s.at(at * time.Minute)
+		s.tick(alice)
+		e = s.effect(alice)
+		s.Equal(effectors.EffectStateActive, e.State, "retry %d", i)
+		s.Equal(effects.TransitionRedelivered, e.Transition, "retry %d", i)
+		s.Equal(0, e.RepeatCount, "retry %d", i)
+		s.Equal(int64(i+2), e.Generation, "retry %d", i)
+		s.True(e.LastRepeatAt.Equal(s.clock), "retry %d resets the interval", i)
+		s.True(s.sched.lastTick(e.ID).Equal(s.clock.Add(time.Hour)), "retry %d schedules the next one", i)
+	}
+
+	// A tick before the interval passes delivers nothing.
+	s.at(260 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(5), s.effect(alice).Generation)
+
+	// Once a delivery is applied, the repeats count again and finish at max_repeats.
+	s.applied(alice)
+	s.at(310 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(1, e.RepeatCount)
+	s.applied(alice)
+	s.at(370 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(2, e.RepeatCount)
+	s.Equal(int64(7), e.Generation)
+
+	transitions := []string{}
+	for _, row := range s.history(e.ID) {
+		transitions = append(transitions, row.Transition)
+	}
+	s.Equal([]string{"activated", "redelivered", "redelivered", "redelivered", "redelivered", "repeated", "finished"}, transitions)
 }
 
 func (s *EngineSuite) TestFinishedEffectActsAgainWhenASubjectEnters() {

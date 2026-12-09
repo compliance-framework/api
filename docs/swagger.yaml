@@ -339,11 +339,20 @@ definitions:
     type: object
   effector.EffectorDeliveriesView:
     properties:
+      applied-failed:
+        description: |-
+          AppliedFailed is the number of this agent's effects whose latest report is failed,
+          reported in the last 24 hours: delivered, but the plugin couldn't apply them.
+        type: integer
       attempts:
+        description: Attempts are the webhook calls to the agent.
         type: integer
       delivered:
+        description: Delivered are the webhook calls the agent accepted (2xx/409).
         type: integer
       failed:
+        description: Failed are the webhook calls the agent didn't accept (no answer,
+          or any other status).
         type: integer
     type: object
   effector.EffectorInstanceView:
@@ -3726,6 +3735,9 @@ definitions:
       at:
         type: string
       generation:
+        description: |-
+          Generation is the generation the agent last reported (not necessarily applied
+          successfully: see status).
         type: integer
       links:
         items:
@@ -3737,6 +3749,10 @@ definitions:
         additionalProperties: {}
         type: object
       status:
+        description: |-
+          Status is the status the agent last reported for that generation (not necessarily
+          applied successfully): in-progress, waiting, applied, failed, dismissed, or unknown when
+          deliveries gave up.
         type: string
     type: object
   handler.effectDeliveryFailedResponse:
@@ -3793,7 +3809,9 @@ definitions:
       applied:
         allOf:
         - $ref: '#/definitions/handler.effectAppliedResponse'
-        description: Applied is what the agent last reported.
+        description: |-
+          Applied is what the agent last reported: the generation and status it last reported
+          (not necessarily applied successfully).
       created-at:
         type: string
       delivery-failed:
@@ -3815,6 +3833,9 @@ definitions:
       generation:
         type: integer
       held:
+        description: |-
+          Held: the agent still holds this effect: it is in the set `GET /agent/effects` returns,
+          until a final report for the current generation.
         type: boolean
       id:
         type: string
@@ -37197,12 +37218,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a rule and its actions. Expressions are compiled and type-checked
-        against the source and costed, and every action's agent, effector action,
-        fixed target and params (against the registered parameter schema and the operator's
-        locks) are checked; failures are a 422 with field errors. Saving needs type-level
-        read on the source's resource (403 otherwise). An enabled rule (the default)
-        is evaluated against every current subject in the background.
+      description: Creates a rule and its actions (at least one). The name must be
+        unique among rules (trimmed, ignoring case). Expressions are compiled and
+        type-checked against the source and costed, and every action's agent, effector
+        action, fixed or constant target and params (against the registered parameter
+        schema and the operator's locks; template fields must parse and use only their
+        declared variables) are checked; failures are a 422 with field errors. Saving
+        needs type-level read on the source's resource (403 otherwise). An enabled
+        rule (the default) is evaluated against every current subject in the background.
       parameters:
       - description: Rule
         in: body
@@ -37331,11 +37354,11 @@ paths:
     put:
       consumes:
       - application/json
-      description: 'Changes the rule''s own fields: name, description and trigger
-        (its source can''t change). Actions change through their own routes. A trigger
-        change re-evaluates the rule; effects are diffed by (action, target), so unchanged
-        effects keep their state and generation. Needs type-level read on the source''s
-        resource.'
+      description: 'Changes the rule''s own fields: name (unique among rules, trimmed,
+        ignoring case), description and trigger (its source can''t change). Actions
+        change through their own routes. A trigger change re-evaluates the rule; effects
+        are diffed by (action, target), so unchanged effects keep their state and
+        generation. Needs type-level read on the source''s resource.'
       parameters:
       - description: Rule ID
         in: path
@@ -37450,7 +37473,9 @@ paths:
       - Rules
   /rules/{id}/actions/{actionId}:
     delete:
-      description: Removes an action; its effects are cleared (transition removed).
+      description: 'Removes an action; its effects are cleared (transition removed).
+        A rule''s last action can''t be removed (422): disable or delete the rule
+        instead.'
       parameters:
       - description: Rule ID
         in: path
@@ -37479,6 +37504,10 @@ paths:
             $ref: '#/definitions/api.Error'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
           schema:
             $ref: '#/definitions/api.Error'
         "500":

@@ -5,6 +5,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/compliance-framework/api/internal/api"
@@ -16,8 +17,10 @@ import (
 )
 
 func (suite *RulesApiIntegrationSuite) TestListIsPaginated() {
-	for range 3 {
-		rec := suite.do("POST", "/api/rules", suite.validRule())
+	for i := range 3 {
+		body := suite.validRule()
+		body["name"] = fmt.Sprintf("rule %d", i) // names are unique
+		rec := suite.do("POST", "/api/rules", body)
 		suite.Require().Equal(201, rec.Code, rec.Body.String())
 	}
 	rec := suite.do("GET", "/api/rules?page=1&limit=2", nil)

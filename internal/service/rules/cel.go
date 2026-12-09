@@ -75,6 +75,9 @@ type Compiled struct {
 	Cost    checker.CostEstimate
 	// UsesNow: the expression references `now`, so its result can change without a write.
 	UsesNow bool
+	// UsesSubject: the expression references `subject`. A target expression that uses
+	// neither subject nor now is a constant, checked once on save (ConstantTargetErrors).
+	UsesSubject bool
 	// partial evaluates with `now` unknown (UsesNow only), for DependsOnNow.
 	partial cel.Program
 	// Warnings are non-fatal findings: the expression's unguarded map lookups.
@@ -255,12 +258,13 @@ func (e *Env) compile(kind, expr string) (*Compiled, error) {
 	}
 	native := checked.NativeRep()
 	c := &Compiled{
-		Expr:    expr,
-		Kind:    kind,
-		Program: prg,
-		Cost:    cost,
-		UsesNow: referencesVariable(native, "now"),
-		lookups: unguardedMapLookups(native),
+		Expr:        expr,
+		Kind:        kind,
+		Program:     prg,
+		Cost:        cost,
+		UsesNow:     referencesVariable(native, "now"),
+		UsesSubject: referencesVariable(native, "subject"),
+		lookups:     unguardedMapLookups(native),
 	}
 	for _, l := range c.lookups {
 		c.Warnings = append(c.Warnings, l.issue)

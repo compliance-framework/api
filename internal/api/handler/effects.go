@@ -60,12 +60,17 @@ func (h *EffectsHandler) RegisterRuleEffects(g *echo.Group, ruleGuard middleware
 }
 
 type effectAppliedResponse struct {
-	Generation int64              `json:"generation"`
-	Status     string             `json:"status"`
-	Message    string             `json:"message,omitempty"`
-	Links      []types.EffectLink `json:"links,omitempty"`
-	Refs       map[string]any     `json:"refs,omitempty"`
-	At         *time.Time         `json:"at,omitempty"`
+	// Generation is the generation the agent last reported (not necessarily applied
+	// successfully: see status).
+	Generation int64 `json:"generation"`
+	// Status is the status the agent last reported for that generation (not necessarily
+	// applied successfully): in-progress, waiting, applied, failed, dismissed, or unknown when
+	// deliveries gave up.
+	Status  string             `json:"status"`
+	Message string             `json:"message,omitempty"`
+	Links   []types.EffectLink `json:"links,omitempty"`
+	Refs    map[string]any     `json:"refs,omitempty"`
+	At      *time.Time         `json:"at,omitempty"`
 }
 
 type effectDeliveryFailedResponse struct {
@@ -94,7 +99,8 @@ type effectResponse struct {
 	RepeatCount  int        `json:"repeat-count"`
 	ActiveSince  *time.Time `json:"active-since,omitempty"`
 	LastRepeatAt *time.Time `json:"last-repeat-at,omitempty"`
-	// Applied is what the agent last reported.
+	// Applied is what the agent last reported: the generation and status it last reported
+	// (not necessarily applied successfully).
 	Applied *effectAppliedResponse `json:"applied,omitempty"`
 	// DeliveryFailed: a generation's delivery failed for good: retries ran out after 24h, or
 	// the agent answered without taking it and a retry wouldn't change that (401, 421
@@ -102,10 +108,12 @@ type effectResponse struct {
 	// and 5xx; the reason quotes its answer). The agent applies it when it next fetches its
 	// effects (at its next start), or when a person re-sends it.
 	DeliveryFailed *effectDeliveryFailedResponse `json:"delivery-failed,omitempty"`
-	Held           bool                          `json:"held"`
-	Subjects       []effectSubjectResponse       `json:"subjects"`
-	CreatedAt      time.Time                     `json:"created-at"`
-	UpdatedAt      time.Time                     `json:"updated-at"`
+	// Held: the agent still holds this effect: it is in the set `GET /agent/effects` returns,
+	// until a final report for the current generation.
+	Held      bool                    `json:"held"`
+	Subjects  []effectSubjectResponse `json:"subjects"`
+	CreatedAt time.Time               `json:"created-at"`
+	UpdatedAt time.Time               `json:"updated-at"`
 	// Document is the effect document as it would be delivered now (GET one only).
 	Document *types.EffectorWebhook `json:"document,omitempty"`
 }

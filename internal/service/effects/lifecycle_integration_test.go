@@ -143,9 +143,11 @@ func (s *EngineSuite) TestParamsChangeRedelivers() {
 	s.collect(carol, "UCAROL", "satisfied")
 	s.evaluate(carol)
 	s.tick("slack-user:UCAROL")
-	// Bob's effect finishes (max 2 repeats).
+	// Bob's effect finishes (max 2 repeats), its deliveries applied.
+	s.applied("slack-user:UBOB")
 	s.at(70 * time.Minute)
 	s.tick("slack-user:UBOB")
+	s.applied("slack-user:UBOB")
 	s.at(130 * time.Minute)
 	s.tick("slack-user:UBOB")
 	aliceEffect, bobEffect, carolEffect := s.effect("slack-user:UALICE"), s.effect("slack-user:UBOB"), s.effect("slack-user:UCAROL")

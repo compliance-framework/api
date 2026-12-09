@@ -61,6 +61,28 @@ func EvaluateSubject(when *Compiled, plans []ActionPlan, doc *EvidenceSubject, n
 	return out
 }
 
+// ConstantTargetErrors checks a target expression that depends on neither the subject nor now
+// (!UsesSubject && !UsesNow) against the effector action it targets: its value is the same for
+// every subject, so an identity the action can't accept would drop every effect. It evaluates
+// the expression once, as for a subject (deduplicated, at most MaxTargetsPerAction, each
+// identity checked with CheckTarget), and returns the evaluation error, or one
+// "<identity>: <reason>" per rejected identity. A subject- or now-dependent expression, or a
+// nil one, gives nothing.
+func ConstantTargetErrors(target *Compiled, registered *effectors.EffectorAction) []string {
+	if target == nil || target.UsesSubject || target.UsesNow {
+		return nil
+	}
+	res := evaluateTargets(ActionPlan{Target: target, Registered: registered}, Activation{})
+	if res.Err != nil {
+		return []string{res.Err.Error()}
+	}
+	var out []string
+	for _, inv := range res.Invalid {
+		out = append(out, inv.Identity+": "+inv.Reason)
+	}
+	return out
+}
+
 func evaluateTargets(plan ActionPlan, act Activation) ActionResult {
 	var raw []string
 	switch {

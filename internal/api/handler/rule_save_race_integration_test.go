@@ -129,6 +129,7 @@ func (suite *RulesApiIntegrationSuite) TestSaveRacingRuleEnable() {
 	} {
 		suite.Run(save.name, func() {
 			disabled := suite.validRule()
+			disabled["name"] = save.name // names are unique
 			disabled["enabled"] = false
 			rec := suite.do(http.MethodPost, "/api/rules", disabled)
 			suite.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
@@ -159,6 +160,7 @@ func (suite *RulesApiIntegrationSuite) TestSaveOnDeactivatedAgent() {
 	suite.Require().NoError(suite.DB.Model(&relational.Agent{}).Where("id = ?", *suite.agent.ID).Update("is_active", false).Error)
 
 	byID := suite.validRule()
+	byID["name"] = "by agent ID"
 	byID["actions"] = []any{ruleAction(byID, 1)}
 	rec := suite.do(http.MethodPost, "/api/rules", byID)
 	suite.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
@@ -170,6 +172,7 @@ func (suite *RulesApiIntegrationSuite) TestSaveOnDeactivatedAgent() {
 	suite.Equal("slack-channel:#platform-ops", decodeData[ruleActionResponse](suite, rec).Target.Identity)
 
 	suite.Require().NoError(suite.DB.Delete(&relational.Agent{}, "id = ?", *suite.agent.ID).Error)
+	byID["name"] = "by deleted agent ID"
 	rec = suite.do(http.MethodPost, "/api/rules", byID)
 	suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	suite.Contains(suite.errorsOf(rec)["actions[0].effector.agent"], "no agent with ID "+suite.agent.ID.String())

@@ -60,6 +60,9 @@ func lockedAction(tx *gorm.DB, ruleID, actionID uuid.UUID) (*effectors.RuleActio
 	return &action, nil
 }
 
+// errLastAction refuses to delete a rule's last action: a rule needs at least one.
+var errLastAction = errors.New("a rule needs at least one action: disable or delete the rule instead")
+
 // goneMessage is the 404 message of a save whose rule or rule action was deleted meanwhile,
 // or "".
 func goneMessage(err error) string {
@@ -304,7 +307,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 // DeleteAction godoc
 //
 //	@Summary		Remove a rule action
-//	@Description	Removes an action; its effects are cleared (transition removed).
+//	@Description	Removes an action; its effects are cleared (transition removed). A rule's last action can't be removed (422): disable or delete the rule instead.
 //	@Tags			Rules
 //	@Param			id			path	string	true	"Rule ID"
 //	@Param			actionId	path	string	true	"Rule action ID"
@@ -313,6 +316,7 @@ func (h *RulesHandler) UpdateAction(ctx *echo.Context) error {
 //	@Failure		401	{object}	api.Error
 //	@Failure		403	{object}	api.Error
 //	@Failure		404	{object}	api.Error
+//	@Failure		422	{object}	api.Error
 //	@Failure		500	{object}	api.Error
 //	@Failure		503	{object}	api.Error
 //	@Security		OAuth2Password
@@ -342,6 +346,14 @@ func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
 		if err != nil {
 			return err
 		}
+		// Every action save holds the rule's lock (touchRule), so the count holds until commit.
+		var live int64
+		if err := tx.Model(&effectors.RuleAction{}).Where("rule_id = ?", rule.ID).Count(&live).Error; err != nil {
+			return err
+		}
+		if live <= 1 {
+			return errLastAction
+		}
 		if err := tx.Delete(&effectors.RuleAction{}, "id = ?", stored.ID).Error; err != nil {
 			return err
 		}
@@ -350,6 +362,9 @@ func (h *RulesHandler) DeleteAction(ctx *echo.Context) error {
 	})
 	if msg := goneMessage(err); msg != "" {
 		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
+	if errors.Is(err, errLastAction) {
+		return ctx.JSON(http.StatusUnprocessableEntity, api.Error{Errors: map[string]any{"body": errLastAction.Error()}})
 	}
 	if err != nil {
 		return h.internalError(ctx, "delete rule action", err)

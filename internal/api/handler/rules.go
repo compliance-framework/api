@@ -20,6 +20,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
 	"github.com/compliance-framework/api/internal/service/rules"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -356,6 +357,13 @@ func (h *RulesHandler) validateAction(ctx context.Context, prefix string, req ru
 			for _, w := range compiled.WarningsGiven(condition) {
 				out.warnings = append(out.warnings, prefix+"target.expr: "+w.String())
 			}
+			// A constant target is the same for every subject: one the action can't accept
+			// would silently drop every effect, so it's refused now.
+			if out.registered != nil {
+				for _, msg := range rules.ConstantTargetErrors(compiled, &out.registered.Action) {
+					fail("target.expr", msg)
+				}
+			}
 		}
 	}
 
@@ -481,6 +489,42 @@ func lockRule(tx *gorm.DB, id uuid.UUID) (*effectors.Rule, error) {
 		return nil, fmt.Errorf("lock rule: %w", err)
 	}
 	return &rule, nil
+}
+
+// duplicateNameError fails a rule save whose name another live rule already has (trimmed,
+// case-insensitively; effectors.RuleNameIndex): a 422 on name.
+type duplicateNameError struct{ name string }
+
+func (e *duplicateNameError) Error() string {
+	return fmt.Sprintf("a rule named %q already exists", e.name)
+}
+
+// checkRuleName fails with *duplicateNameError when a live rule other than except (nil on
+// create) has the name. It runs in the save's transaction; two saves racing past it are
+// caught by effectors.RuleNameIndex (asDuplicateName).
+func checkRuleName(tx *gorm.DB, name string, except *uuid.UUID) error {
+	q := tx.Model(&effectors.Rule{}).Where("lower(btrim(name)) = lower(btrim(?))", name)
+	if except != nil {
+		q = q.Where("id <> ?", *except)
+	}
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		return fmt.Errorf("check rule name: %w", err)
+	}
+	if n > 0 {
+		return &duplicateNameError{name: name}
+	}
+	return nil
+}
+
+// asDuplicateName turns a unique violation of effectors.RuleNameIndex (a save that raced
+// checkRuleName) into the *duplicateNameError for name; other errors are returned unchanged.
+func asDuplicateName(err error, name string) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == effectors.RuleNameIndex {
+		return &duplicateNameError{name: name}
+	}
+	return err
 }
 
 func forbiddenSource(ctx *echo.Context, src rules.Source) error {
@@ -725,7 +769,7 @@ func (h *RulesHandler) Get(ctx *echo.Context) error {
 // Create godoc
 //
 //	@Summary		Create a rule
-//	@Description	Creates a rule and its actions. Expressions are compiled and type-checked against the source and costed, and every action's agent, effector action, fixed target and params (against the registered parameter schema and the operator's locks) are checked; failures are a 422 with field errors. Saving needs type-level read on the source's resource (403 otherwise). An enabled rule (the default) is evaluated against every current subject in the background.
+//	@Description	Creates a rule and its actions (at least one). The name must be unique among rules (trimmed, ignoring case). Expressions are compiled and type-checked against the source and costed, and every action's agent, effector action, fixed or constant target and params (against the registered parameter schema and the operator's locks; template fields must parse and use only their declared variables) are checked; failures are a 422 with field errors. Saving needs type-level read on the source's resource (403 otherwise). An enabled rule (the default) is evaluated against every current subject in the background.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json
@@ -755,6 +799,9 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		return forbiddenSource(ctx, trigger.source)
 	}
 	kind := effectors.RuleKindState
+	if len(req.Actions) == 0 {
+		fe.add("actions", "at least one action is required")
+	}
 	var actions []*validatedAction
 	for i, a := range req.Actions {
 		if v := h.validateAction(ctx.Request().Context(), fmt.Sprintf("actions[%d].", i), a, kind, trigger.condition(), fe); v != nil {
@@ -792,8 +839,11 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		if err := lockAgents(tx, agentIDs, nil); err != nil {
 			return err
 		}
-		if err := tx.Create(&rule).Error; err != nil {
+		if err := checkRuleName(tx, rule.Name, nil); err != nil {
 			return err
+		}
+		if err := tx.Create(&rule).Error; err != nil {
+			return asDuplicateName(err, rule.Name)
 		}
 		if !rule.Enabled {
 			return nil
@@ -809,6 +859,9 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 			}
 		}
 		return unprocessable(ctx, fe)
+	}
+	if dup := (*duplicateNameError)(nil); errors.As(err, &dup) {
+		return unprocessable(ctx, fieldErrors{"name": dup.Error()})
 	}
 	if err != nil {
 		return h.internalError(ctx, "create rule", err)

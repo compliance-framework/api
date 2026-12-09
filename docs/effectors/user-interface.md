@@ -95,7 +95,10 @@ rules and the admin has to confirm:
 
 ## Anatomy of a rule
 
-A rule has a **trigger** (when) and one or more **actions** (do). Rules come in two kinds:
+A rule has a **name**, unique among rules (compared trimmed and ignoring case; a deleted
+rule's name can be reused), a **trigger** (when) and one or more **actions** (do): a rule is
+created with at least one, and its last action can't be removed (disable or delete the rule
+instead). Rules come in two kinds:
 a **state rule** uses `when:` and its effects turn on and off; an **event rule** uses `on:`
 and each occurrence fires once. Conditions and targets are [CEL](https://cel.dev)
 expressions over the source's subject and event documents. There are no use-case-specific
@@ -228,6 +231,7 @@ stays active unless:
 | The last repeat (`max_repeats`) is reached | `finished` | Once, instead of that repeat |
 | `when` stops holding | `cleared` | Once |
 | An admin redelivers it, and its latest generation was delivered | `redelivered` | Once per request |
+| `repeat` elapses but the agent hasn't reported the last delivery `applied` | `redelivered` | Once per interval, until a delivery is applied ([below](#repeats-count-applied-deliveries)) |
 
 Every delivery carries a new generation, and the effector drops generations it has already
 applied, so retries and duplicate webhooks can't fire an action twice. If the condition
@@ -260,6 +264,18 @@ stopped reporting. A finished effect:
 
 Lowering `max_repeats` to or below an active effect's repeat count doesn't deliver anything
 either: its next repeat is delivered as `finished`, with the repeat count it reached.
+
+#### Repeats count applied deliveries
+
+A repeat only counts toward `max_repeats` when the delivery before it was **applied**: the
+agent reported the effect's current generation with status `applied`. When the repeat is due
+and that report is `failed` (a Slack user that doesn't exist), the delivery failed for good,
+or there's no report yet, the repeat is a **retry** instead: a new generation delivered as
+`redelivered` (the same content), with the repeat count and the state unchanged. The effect
+stays `active` (or `finished`, for a resumed one) and keeps retrying at the `repeat` interval
+until a delivery is applied; the repeats after that count as usual. So an effect whose every
+delivery fails never ends `finished` with its reminders used up: it shows its failed report
+and keeps trying. An action without `repeat` isn't retried this way.
 
 No source has to define when its subjects are "alive", so this works the same for evidence,
 risks, workflows and every other source.
@@ -295,7 +311,7 @@ by (action ID, target), what happens to them on an edit is well defined:
 | The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted. Subjects still inside `for` (not entered yet) are dropped at once and added back, with the time they started matching, if they still match: until the re-evaluation reaches them, none enters on the old condition |
 | An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way (a target change drops the subjects not entered yet, as for a trigger change). Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
 | An action's agent or effector action | Its effects are cleared on the old agent (transition `removed`), and the action is evaluated from scratch on the new one |
-| Deleting an action | Its effects are cleared (`removed`) |
+| Deleting an action | Its effects are cleared (`removed`). A rule's last action can't be deleted (`422`) |
 
 ### Effector actions: where the "how" lives
 
@@ -471,7 +487,7 @@ example `slack-channel-id:4211`), and the rule builder shows that next to the ta
 
 | Check | Where | When | On failure |
 | --- | --- | --- | --- |
-| `scheme:value` syntax | API | Rule save (fixed identity), each evaluation (expressions) | `422`, or the target is skipped with a warning on the effect |
+| `scheme:value` syntax | API | Rule save (fixed identity, or an expression that depends on neither `subject` nor `now`: a constant, evaluated once), each evaluation (expressions) | `422`, or the target is skipped with a warning on the effect |
 | Value matches the scheme's format | API, using the format the effector registered | Same | Same |
 | Identity matches the effector action's `targets` patterns | API | Same | Same |
 | Same checks again | Agent | Each delivery | `403`, reported |
