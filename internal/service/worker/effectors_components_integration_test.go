@@ -64,7 +64,7 @@ func (s *DomainEventsDispatchSuite) TestComponentsChangedReEvaluatesLinkedStream
 	jobs := s.jobs()
 	s.Require().Len(jobs, 1)
 	s.Equal(rules.JobKindComponentsChanged, jobs[0].Kind)
-	s.Equal(RulesQueue, jobs[0].Queue)
+	s.Equal(RulesBackfillQueue, jobs[0].Queue, "it walks every stream, on the backfill queue")
 	var args rules.ComponentsChangedArgs
 	s.Require().NoError(json.Unmarshal(jobs[0].Args, &args))
 	s.Equal([]uuid.UUID{changed}, args.ComponentIDs)

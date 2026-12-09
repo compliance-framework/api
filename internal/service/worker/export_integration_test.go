@@ -34,7 +34,7 @@ func StartEffectorsForTest(t *testing.T, db *gorm.DB, cfg *config.Config, signer
 		FetchPollInterval: 50 * time.Millisecond,
 		FetchCooldown:     20 * time.Millisecond,
 	}
-	addEffectorQueues(&riverCfg)
+	addEffectorQueues(&riverCfg, cfg.Effector)
 	client, err := river.NewClient(riverpgxv5.New(pool), &riverCfg)
 	require.NoError(t, err)
 	rt.scheduler.client = client

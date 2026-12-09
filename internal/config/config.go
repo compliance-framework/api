@@ -248,6 +248,11 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 
 	authzConfig := LoadAuthzConfig()
 
+	effectorConfig := LoadEffectorConfig()
+	if err := effectorConfig.Validate(); err != nil {
+		logger.Fatalw("Invalid effector config", "error", err)
+	}
+
 	// Worker configuration
 	workerConfig := DefaultWorkerConfig()
 	if viper.IsSet("worker_enabled") {
@@ -311,7 +316,7 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 		Playback:                          LoadPlaybackConfig(),
 		Agents:                            LoadAgentsConfig(),
 		Artifact:                          LoadArtifactConfig(),
-		Effector:                          LoadEffectorConfig(),
+		Effector:                          effectorConfig,
 	}
 
 }

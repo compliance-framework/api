@@ -156,7 +156,7 @@ func (s *EffectorsPipelineSuite) TestEvidenceToDelivery() {
 		FetchPollInterval: 50 * time.Millisecond,
 		FetchCooldown:     20 * time.Millisecond,
 	}
-	addEffectorQueues(&riverCfg)
+	addEffectorQueues(&riverCfg, cfg.Effector)
 	client, err := river.NewClient(riverpgxv5.New(pool), &riverCfg)
 	s.Require().NoError(err)
 	rt.scheduler.client = client

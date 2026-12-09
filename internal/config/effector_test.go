@@ -18,6 +18,10 @@ func TestLoadEffectorConfigDefaults(t *testing.T) {
 	assert.False(t, cfg.Enabled())
 	assert.Equal(t, uint64(100000), cfg.CostLimit())
 	assert.Equal(t, 10*time.Second, cfg.DeliveryTimeout)
+	assert.Equal(t, 20, cfg.RulesQueueWorkers())
+	assert.Equal(t, 2, cfg.BackfillQueueWorkers())
+	assert.Equal(t, 10, cfg.DeliveryQueueWorkers())
+	assert.NoError(t, cfg.Validate())
 }
 
 func TestLoadEffectorConfigOverrides(t *testing.T) {
@@ -28,6 +32,9 @@ func TestLoadEffectorConfigOverrides(t *testing.T) {
 	viper.Set("effector_allow_insecure_webhooks", true)
 	viper.Set("effector_cel_cost_limit", 5000)
 	viper.Set("effector_delivery_timeout", "3s")
+	viper.Set("effector_rules_workers", "40")
+	viper.Set("effector_backfill_workers", 1)
+	viper.Set("effector_delivery_workers", 5)
 
 	cfg := LoadEffectorConfig()
 
@@ -37,10 +44,34 @@ func TestLoadEffectorConfigOverrides(t *testing.T) {
 	assert.True(t, cfg.AllowInsecureWebhooks)
 	assert.Equal(t, uint64(5000), cfg.CostLimit())
 	assert.Equal(t, 3*time.Second, cfg.DeliveryTimeout)
+	assert.Equal(t, 40, cfg.RulesQueueWorkers())
+	assert.Equal(t, 1, cfg.BackfillQueueWorkers())
+	assert.Equal(t, 5, cfg.DeliveryQueueWorkers())
+	assert.NoError(t, cfg.Validate())
+}
+
+func TestEffectorConfigRejectsWorkerCountsBelowOne(t *testing.T) {
+	for key, env := range map[string]string{
+		"effector_rules_workers":    "CCF_EFFECTOR_RULES_WORKERS",
+		"effector_backfill_workers": "CCF_EFFECTOR_BACKFILL_WORKERS",
+		"effector_delivery_workers": "CCF_EFFECTOR_DELIVERY_WORKERS",
+	} {
+		for _, n := range []int{0, -3} {
+			viper.Reset()
+			viper.Set(key, n)
+			assert.ErrorContains(t, LoadEffectorConfig().Validate(), env, "%s=%d", env, n)
+		}
+	}
+	viper.Reset()
 }
 
 func TestEffectorConfigNil(t *testing.T) {
 	var cfg *EffectorConfig
 	assert.False(t, cfg.Enabled())
 	assert.Equal(t, DefaultCELCostLimit, cfg.CostLimit())
+	assert.NoError(t, cfg.Validate())
+	assert.Equal(t, DefaultEffectorRulesWorkers, cfg.RulesQueueWorkers())
+	// A config built in code without worker counts uses the defaults.
+	assert.Equal(t, DefaultEffectorBackfillWorkers, (&EffectorConfig{}).BackfillQueueWorkers())
+	assert.Equal(t, DefaultEffectorDeliveryWorkers, (&EffectorConfig{}).DeliveryQueueWorkers())
 }

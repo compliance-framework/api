@@ -164,7 +164,7 @@ func (s *DomainEventsDispatchSuite) TestDispatchEnqueuesEngineJobs() {
 	s.Equal(effects.DeliverArgs{EffectID: effectID, Generation: 3}, deliver)
 	var backfill rules.BackfillArgs
 	s.Equal(rules.JobKindBackfill, jobs[2].Kind)
-	s.Equal(RulesQueue, jobs[2].Queue)
+	s.Equal(RulesBackfillQueue, jobs[2].Queue)
 	s.Require().NoError(json.Unmarshal(jobs[2].Args, &backfill))
 	s.Equal(ruleID, backfill.RuleID)
 	s.Equal(actionID, *backfill.RuleActionID)
@@ -349,7 +349,7 @@ func (s *DomainEventsDispatchSuite) TestScheduler() {
 			s.Equal(EffectsQueue, j.Queue)
 			s.True(j.ScheduledAt.Equal(at))
 		case rules.JobKindBackfill:
-			s.Equal(RulesQueue, j.Queue)
+			s.Equal(RulesBackfillQueue, j.Queue)
 		default:
 			s.Equal(EffectsQueue, j.Queue)
 		}

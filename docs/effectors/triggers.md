@@ -417,6 +417,10 @@ duplicate webhooks don't repeat the action either.
 - Only the changed subject is evaluated, not the whole source. Backfill on rule creation
   streams through the source's subjects in a background job; a subject that fails to
   evaluate is recorded as the rule's error and the backfill goes on, so it completes.
+- Backfills and `rules.components-changed` (both walk every stream) run on their own queue,
+  `rules-backfill`, so evaluations of changed subjects never wait behind them. They lock the
+  rule, then the subject, as live evaluations do. Queue sizes are settings
+  ([operations](operations.md#throughput-and-sizing)).
 - Expensive data is behind member functions (`matches_filter`) or derived fields computed
   by their own jobs (SSP posture), so expressions only pay for what they use. The cost
   estimate accounts for them.
