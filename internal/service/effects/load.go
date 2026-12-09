@@ -102,24 +102,33 @@ func LoadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, web
 	return in, &effect, nil
 }
 
-// actedOn are the applied statuses that mean the plugin acted on a generation, so it has that
-// generation's changes. in-progress, failed and unknown don't: the agent may drop that
-// generation for a newer one before the plugin applies it.
-var actedOn = map[string]bool{types.EffectStatusApplied: true, types.EffectStatusWaiting: true, types.EffectStatusDismissed: true}
+// ActedOn reports whether an applied status means the plugin acted on its generation, so it
+// has that generation's changes: applied, waiting or dismissed. in-progress, failed and
+// unknown don't: the agent may drop that generation for a newer one before the plugin applies
+// it, or the plugin failed to.
+func ActedOn(status string) bool {
+	return status == types.EffectStatusApplied || status == types.EffectStatusWaiting || status == types.EffectStatusDismissed
+}
 
 // changesSince are the document's changes: the subjects that entered or left since the
-// generation the agent last reported acting on (applied, waiting or dismissed), or within
-// the history kept (Retention) when it reported none, not just with the current generation.
-// Deliveries skip generations (an updated generation is superseded, or coalesced with the
-// next ones; the agent keeps only the newest generation it holds), so a plugin acting on
-// changes would otherwise miss the subjects of the generations it never saw. entered lists
-// only current subjects, and left none of them: a subject that left and entered again
-// counts as entered, one that entered and left in between as left. A document of a generation
-// the agent already acted on carries that generation's own changes.
+// effect's ChangesFrom generation, the latest the agent reported acting on (applied, waiting
+// or dismissed) since the effect last activated, or since that activation while it reported
+// none; not just with the current generation. Deliveries skip generations (an updated
+// generation is superseded, or coalesced with the next ones; the agent keeps only the newest
+// generation it holds), and a delivery may fail, so a plugin acting on changes would otherwise
+// miss the subjects of the generations it never acted on. entered lists only current
+// subjects, and left none of them: a subject that left and entered again counts as entered,
+// one that entered and left in between as left. A document of a generation the agent already
+// acted on carries that generation's own changes. History is kept for Retention, so older
+// generations' changes are no longer there.
 func changesSince(db *gorm.DB, effect *effectors.Effect) (entered, left []string, err error) {
 	from := int64(0)
-	if g := effect.AppliedGeneration; g != nil && effect.AppliedStatus != nil && actedOn[*effect.AppliedStatus] {
-		from = *g
+	switch {
+	case effect.ChangesFrom != nil:
+		from = *effect.ChangesFrom
+	case effect.AppliedGeneration != nil && effect.AppliedStatus != nil && ActedOn(*effect.AppliedStatus):
+		// An effect from before ChangesFrom: its latest report, if it acted on it.
+		from = *effect.AppliedGeneration
 	}
 	if from >= effect.Generation {
 		from = effect.Generation - 1

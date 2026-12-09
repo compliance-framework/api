@@ -407,10 +407,17 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 			return err
 		}
 	}
+	if transition == TransitionActivated {
+		// A new activation: its documents' changes count from it until the agent reports
+		// acting on one of its generations (effector.ReportStatus moves ChangesFrom on).
+		from := e.Generation - 1
+		e.ChangesFrom = &from
+	}
 	if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
 		"state": e.State, "generation": e.Generation, "transition": e.Transition,
 		"repeat_count": e.RepeatCount, "retry_count": e.RetryCount, "repeats_stopped": e.RepeatsStopped,
-		"active_since": e.ActiveSince, "last_repeat_at": e.LastRepeatAt, "held": e.Held, "updated_at": m.now,
+		"active_since": e.ActiveSince, "last_repeat_at": e.LastRepeatAt, "held": e.Held,
+		"changes_from": e.ChangesFrom, "updated_at": m.now,
 	}).Error; err != nil {
 		return fmt.Errorf("save effect: %w", err)
 	}

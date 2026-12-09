@@ -146,10 +146,10 @@ func (s *LoadSuite) TestChangesSinceTheGenerationTheAgentActedOn() {
 		s.Require().NoError(s.DB.Create(&effectors.EffectSubject{EffectID: effect.ID, SubjectID: uuid.MustParse(id), MatchedSince: t0, EnteredAt: &at}).Error)
 	}
 	enter(b)
-	report := func(g int64, status string) {
-		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).Updates(map[string]any{
-			"applied_generation": g, "applied_status": status,
-		}).Error)
+	// from sets where the changes start, as the activation and the agent's reports do
+	// (Machine.Settle, effector.ReportStatus).
+	from := func(g int64) {
+		s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).Update("changes_from", g).Error)
 	}
 	changes := func() *types.EffectChanges {
 		hook, _, err := effects.LoadWebhook(ctx, s.DB, effect.ID, "")
@@ -157,27 +157,40 @@ func (s *LoadSuite) TestChangesSinceTheGenerationTheAgentActedOn() {
 		return hook.Effect.Trigger.Changes
 	}
 
-	report(1, types.EffectStatusApplied)
+	from(1)
 	got := changes()
 	s.Equal([]string{b}, got.Entered, "c entered and left since: not entered")
 	s.ElementsMatch([]string{a, c}, got.Left, "a left, and c, which the plugin may never have seen")
 
-	report(2, types.EffectStatusFailed)
+	from(2)
 	got = changes()
-	s.Equal([]string{b}, got.Entered, "a failed generation wasn't acted on: every change kept")
+	s.Equal([]string{}, got.Entered, "b entered with generation 2, which the agent acted on")
 	s.ElementsMatch([]string{a, c}, got.Left)
 
-	report(4, types.EffectStatusApplied)
+	from(4)
 	got = changes()
-	s.Equal([]string{}, got.Entered, "a generation the agent applied carries its own changes")
+	s.Equal([]string{}, got.Entered, "a generation the agent acted on carries its own changes")
 	s.Equal([]string{c}, got.Left)
 
 	// A comes back with generation 5: since generation 2, it left and entered again.
 	generation(5, []string{a}, nil)
 	enter(a)
 	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).Update("generation", 5).Error)
-	report(2, types.EffectStatusWaiting)
+	from(2)
 	got = changes()
 	s.Equal([]string{a}, got.Entered, "left and entered again: entered")
 	s.Equal([]string{c}, got.Left)
+
+	// An effect from before changes_from counts from its latest report if it acted on it,
+	// else from the oldest history kept.
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).Updates(map[string]any{
+		"changes_from": nil, "applied_generation": 4, "applied_status": types.EffectStatusApplied,
+	}).Error)
+	got = changes()
+	s.Equal([]string{a}, got.Entered)
+	s.Equal([]string{}, got.Left, "c left with generation 4, which the agent applied")
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", effect.ID).Update("applied_status", types.EffectStatusFailed).Error)
+	got = changes()
+	s.ElementsMatch([]string{a, b}, got.Entered, "the latest report failed: from the oldest history kept")
+	s.ElementsMatch([]string{c}, got.Left)
 }

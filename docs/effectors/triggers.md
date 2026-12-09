@@ -402,8 +402,10 @@ Only `updated` deliveries wait. Every other transition is delivered at once, and
 update is then dropped: the newer document has the current subjects and every change since
 the generation the agent last acted on. History keeps every
 generation with the subjects that entered or left with it. A delivered document's
-`trigger.changes` covers every generation since the one the agent last acted on, so nothing a
-plugin acts on is lost when generations are skipped ([the effect document](wire-interface.md#the-effect-document)).
+`trigger.changes` covers every generation since the one the agent last acted on (`applied`,
+`waiting` or `dismissed`) in the current activation, or since the activation if it acted on
+none, so nothing a plugin acts on is lost when generations are skipped or a delivery fails
+([the effect document](wire-interface.md#the-effect-document)).
 
 - **State rules:** one effect per (rule action, target). The effect lists every subject
   that has entered it for that target, and clears only when none match. Each subject is

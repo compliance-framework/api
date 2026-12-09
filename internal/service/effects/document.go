@@ -64,7 +64,8 @@ type DocumentInput struct {
 	// Subjects that have entered the effect.
 	Subjects []SubjectEntry
 	// Entered and Left are the subject IDs that entered or left since the generation the agent
-	// last acted on (changesSince).
+	// last acted on in the effect's current activation, or since that activation
+	// (changesSince).
 	Entered, Left []string
 	// WebBaseURL builds links to the UI; empty leaves them out.
 	WebBaseURL string
