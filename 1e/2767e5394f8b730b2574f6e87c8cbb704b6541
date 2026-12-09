@@ -1,0 +1,3 @@
+lisa-addressed:
+Review of #650 (ccf-review 6a6783c):
+- PRRT_kwDOKJpq1c7B91W5 (effects_integration_test.go:156, CORE-TEST-002): asserts page("?limit=1000").Limit == 500 (and still 105 items). Checked it fails with MaxLimit raised to 5000.
