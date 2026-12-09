@@ -1,0 +1,5 @@
+lisa-design:
+- Rules queue FetchCooldown 10ms (River default 100ms): throughput cap is workers/cooldown; ~20ms jobs → 10ms keeps a freed worker idle ~5ms on average; cost ≤100 fetch queries/s while busy.
+- Worker counts: env set → taken as-is and Validate() rejects ≤0 (NewConfig fatals, like the AI config); code-built configs with 0 use defaults via *QueueWorkers() accessors (tests build configs directly).
+- rules.backfill and rules.components-changed moved to rules-backfill queue; River uniqueness is not per queue, and workers are per kind, so legacy jobs on rules still run and still dedupe.
+- GORM pool (50) is not made configurable here; the runtime warns when rules+backfill+1 >= MaxOpenConnections, operations.md documents the budget.

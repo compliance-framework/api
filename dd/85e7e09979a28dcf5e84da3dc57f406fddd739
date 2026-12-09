@@ -1,0 +1,2 @@
+lisa-addressed:
+Self-review pass 1: should-fix CORE-BLAST-001 UPDATE ... RETURNING made the order of subjects entering together unspecified (history/documents listed them by ID) -> slices.Sort (7f487d3).
