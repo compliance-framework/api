@@ -1,0 +1,2 @@
+lisa-addressed:
+- review 6258967444 (third pass): machine.go:319 dismissed delivers nothing (repeats_stopped, state kept, no generation, no repeat tick; entry into an active effect resets) -> 974f5c1; machine.go:766 ResumeGaveUp on applied or waiting (effects.TookEffect shared with repeatOutcome and the ReportStatus guard) -> 00e90f8; resume_integration_test.go:198 ineffassign -> ca37abd (:69 pre-existing, left).
