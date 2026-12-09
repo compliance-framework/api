@@ -9,3 +9,6 @@ lisa-design:
 - Repeat accounting: in Settle, a due repeat whose current generation is not reported "applied" (status applied for applied_generation == generation) bumps a new generation with transition "redelivered", LastRepeatAt=now, RepeatCount and state unchanged. Same rule on a resumed finished effect. Statuses other than applied (in-progress, waiting, dismissed) also count as not applied, per spec.
 - applied-failed counts ccf_effects of the agent with applied_status='failed' AND applied_at >= now-24h (applied_at may be the agent's observed-at).
 - The spec's "applied-generation/applied-status" fields don't exist as such: the effect response nests them as applied.generation / applied.status; those got the descriptions.
+
+lisa-selfreview:
+- pass 1 [should-fix CORE-DOC-001 e3165b2d2c44] docs/effectors/action-parameters.md: agent row said 'Same checks again' after the API row gained template checks; the agent only re-checks schema and locks.
