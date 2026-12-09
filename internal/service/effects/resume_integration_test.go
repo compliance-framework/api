@@ -195,14 +195,14 @@ func (s *EngineSuite) TestFinishedReportAfterResume() {
 // retry (redelivered), still finished and with its repeat count kept, until a delivery is
 // applied; the repeat after that counts.
 func (s *EngineSuite) TestResumeRetriesAFailedFinishedDelivery() {
-	e := s.finishAlice()
+	s.finishAlice()
 	s.report(aliceTarget, types.EffectStatusFailed)
 	s.at(150 * time.Minute)
 	s.changeRepeats(time.Hour, 4, true)
 
 	s.at(190 * time.Minute)
 	s.tick(aliceTarget)
-	e = s.effect(aliceTarget)
+	e := s.effect(aliceTarget)
 	s.Equal(effects.TransitionRedelivered, e.Transition)
 	s.Equal(effectors.EffectStateFinished, e.State)
 	s.Equal(2, e.RepeatCount)
@@ -477,13 +477,13 @@ func (s *EngineSuite) TestDismissedStopResetsWhenASubjectEnters() {
 // by raising its repeats: the due repeat stops it instead, without a delivery, and it stays
 // finished. A subject entering it activates it again, repeats counted afresh.
 func (s *EngineSuite) TestDismissedStopsAResumedFinishedEffect() {
-	e := s.finishAlice()
+	s.finishAlice()
 	s.report(aliceTarget, types.EffectStatusDismissed)
 	s.at(150 * time.Minute)
 	s.changeRepeats(time.Hour, 4, true)
 	s.at(190 * time.Minute)
 	s.tick(aliceTarget)
-	e = s.effect(aliceTarget)
+	e := s.effect(aliceTarget)
 	s.Equal(effectors.EffectStateFinished, e.State)
 	s.Equal(effects.TransitionFinished, e.Transition)
 	s.Equal(int64(3), e.Generation, "nothing delivered")
