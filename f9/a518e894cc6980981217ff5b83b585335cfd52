@@ -1,0 +1,15 @@
+lisa-design:
+Paginating effect subjects (PR4)
+- GET /api/effects/{id}: subjects capped at 100 (order matched_since, subject_id, as before), additive subjects-total. Old UIs keep working; they show 100 for bigger effects until they read subjects-total.
+- The document stays (UI shows it and joins subject titles from document.trigger.subjects) but carries only the entered subjects among the listed page; document-subjects-omitted (omitempty) counts the rest. trigger.changes is not capped (IDs only).
+- GET /api/effects/{id}/subjects returns service.ListResponse[types.EffectSubject] (same shape as document subjects: id, title, matched-since, entered-at, url, document), pending subjects included, default 100 / max 500, rule:read guard.
+- Redeliver response lists the same first 100 with subjects-total.
+- GET /api/rules/{id}/effects unchanged (subjects-total = len): capping it is a separate question.
+- New index (effect_id, matched_since, subject_id) so the first page is a top-N index scan.
+- changesSince filters against current entered subjects in SQL so a partial subject list doesn't affect changes.
+
+lisa-selfreview:
+Self-review pass 1, open Questions (not fixed, need a human decision):
+- GET /api/rules/{id}/effects still embeds every subject of up to 100 effects (subjects-total = len). Cap it like GET one?
+- GET /api/effects/{id}/history returns every entered/left id of 24h unpaged; trigger.changes in GET one isn't capped either.
+- Mixed versions: an old replica that fetches effects.deliver-latest fails it as an unknown kind and River retries it with backoff until a new replica runs it (rollout-only delay).

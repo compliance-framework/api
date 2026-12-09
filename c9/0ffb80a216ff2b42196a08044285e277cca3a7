@@ -1,0 +1,2 @@
+lisa-addressed:
+Self-review pass 1: should-fix CORE-SPEC-001 DocumentInput.Entered/Left and sdk types.EffectChanges comments still said "with this generation" -> updated (93f1015). Checked Persist/Flush order incl. Updates (persistedAt indices), redeliver never yields Updates, running-duplicate rows kept.

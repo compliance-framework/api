@@ -1,0 +1,6 @@
+lisa-design:
+trigger.changes start (Q5, maintainer decision 2026-12-09; supersedes "else the whole retained history" in the PR3 note)
+- New nullable column ccf_effects.changes_from (AutoMigrate via effectors.Models, both migrators). Settle sets it to generation-1 on every `activated` (from inactive/pending, or a subject entering a finished effect). effector.ReportStatus moves it to the reported generation when the status is acted-on (effects.ActedOn: applied/waiting/dismissed) and the generation is > changes_from, so a late report of a generation from before the activation doesn't move it back.
+- changesSince counts from changes_from (clamped to generation-1 as before). failed/in-progress/unknown never move it: the failed delivery's changes are re-sent.
+- No 24h window fallback. Only an effect from before the column (nil, effectors unreleased) uses its latest report if acted on, else from generation 0; history retention (24h) still bounds what any start can see.
+- One column, not acted+activated pair: reports are monotonic per effect and the activation generation is always > any earlier report, so max(activation-1, last acted) is the same thing.
