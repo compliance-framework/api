@@ -66,7 +66,7 @@ func TestRetryCap(t *testing.T) {
 	assert.Equal(t, 10, retryCap(&effectors.RuleAction{MaxRepeats: 10}))
 }
 
-// A due repeat counts on applied, waiting and dismissed, waits on an in-progress report up to
+// A due repeat counts on applied and waiting, stops the repeats on dismissed, waits on an in-progress report up to
 // max(repeat, 1h) old, and retries on failed, unknown, a stale in-progress, or no report for
 // the current generation.
 func TestRepeatOutcome(t *testing.T) {
@@ -96,7 +96,8 @@ func TestRepeatOutcome(t *testing.T) {
 		{"in-progress without a time", inProgress(nil), time.Hour, repeatRetries},
 		{"applied", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusApplied)}, time.Hour, repeatCounts},
 		{"waiting", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusWaiting)}, time.Hour, repeatCounts},
-		{"dismissed", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusDismissed)}, time.Hour, repeatCounts},
+		{"dismissed", effectors.Effect{Generation: 2, AppliedGeneration: gen(2), AppliedStatus: status(types.EffectStatusDismissed)}, time.Hour, repeatStops},
+		{"earlier generation dismissed", effectors.Effect{Generation: 2, AppliedGeneration: gen(1), AppliedStatus: status(types.EffectStatusDismissed)}, time.Hour, repeatRetries},
 	} {
 		assert.Equal(t, c.want, repeatOutcome(&c.e, c.repeat, now), c.name)
 	}

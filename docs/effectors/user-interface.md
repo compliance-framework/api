@@ -272,7 +272,8 @@ is due, the API looks at the agent's report of the effect's current generation:
 
 | Report of the current generation | The due repeat |
 | --- | --- |
-| `applied`, `waiting` or `dismissed` | Counts: delivered as `repeated` (or `finished` at `max_repeats`). A `dismissed` result is never re-applied |
+| `applied` or `waiting` | Counts: delivered as `repeated` (or `finished` at `max_repeats`) |
+| `dismissed` (a person rejected the result in the provider) | **Stops the repeats**: delivered as `finished` without counting, and the effect stays finished with its `dismissed` report. It is never repeated or retried again (raising the action's repeats or an applied redelivery doesn't resume it) until the condition clears and fires again, or a new subject enters it: that new activation repeats as usual |
 | `in-progress`, reported within `max(repeat, 1h)` | Waits for the next report: nothing is delivered or counted, and the repeat stays due. The API looks again one `repeat` interval later |
 | `in-progress`, reported longer ago than `max(repeat, 1h)` | Taken as `failed` (plugins may crash mid-work): a **retry**, as below, that counts toward giving up |
 | `failed` (a Slack user that doesn't exist), `unknown`, or none yet (including a delivery that failed for good) | A **retry**: a new generation delivered as `redelivered` (the same content), with the repeat count and the state unchanged |
@@ -283,7 +284,7 @@ that's 10m, 20m, 40m, then 1h; with `repeat: 24h` every retry waits 24h. After
 `max(max_repeats, 3)` consecutive retries (3 when `max_repeats` is unset), the effect
 **gives up**: instead of another retry it's delivered as `finished` and stays finished, its
 failed report kept, so the UI shows a finished effect whose last delivery failed. Any
-counted repeat, a new activation, a subject entering or a clear resets the retries. A
+counted repeat, a dismissed report, a new activation, a subject entering or a clear resets the retries. A
 finished effect that gave up resumes when the agent reports a redelivery of it `applied` (an
 admin's redeliver, or the one a params change sends, once the target is fixed): its retries
 reset and its next repeat comes one `repeat` after the last one (at once if that time has

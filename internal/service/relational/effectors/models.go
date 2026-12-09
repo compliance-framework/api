@@ -199,9 +199,14 @@ type Effect struct {
 	// cap gave the effect up (finished). Reset to 0 by a counted repeat, an activation, a
 	// subject entering, a clear, and, for an effect that gave up, a redelivered generation
 	// reported applied (effects.Machine.ResumeGaveUp).
-	RetryCount   int        `gorm:"not null;default:0"`
-	ActiveSince  *time.Time `gorm:""`
-	LastRepeatAt *time.Time `gorm:""`
+	RetryCount int `gorm:"not null;default:0"`
+	// RepeatsStopped is set when a due repeat found the current generation reported dismissed
+	// (a person rejected the plugin's result in the provider): the effect was delivered as
+	// finished and repeats no more, whatever its action's repeats, until a new activation (a
+	// subject entering) or a clear resets it.
+	RepeatsStopped bool       `gorm:"not null;default:false"`
+	ActiveSince    *time.Time `gorm:""`
+	LastRepeatAt   *time.Time `gorm:""`
 
 	// Applied* are what the agent last reported, and only that.
 	AppliedGeneration *int64         `gorm:""`

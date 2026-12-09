@@ -408,23 +408,24 @@ func (s *EngineSuite) TestAppliedReportResetsRetries() {
 	s.Equal(1, e.RepeatCount)
 }
 
-// What a due repeat does depends on the current generation's report: applied, waiting and
-// dismissed count it (a dismissed result is never redelivered); in-progress waits for the
-// next report without delivering or counting, checking again one interval later; failed and
-// no report retry it.
+// What a due repeat does depends on the current generation's report: applied and waiting
+// count it; dismissed stops the repeats (delivered as finished, not counted); in-progress
+// waits for the next report without delivering or counting, checking again one interval
+// later; failed and no report retry it.
 func (s *EngineSuite) TestRepeatByReportedStatus() {
 	cases := []struct {
 		owner, status string
+		state         string
 		transition    string
 		repeats       int
 		generation    int64
 	}{
-		{"UAPPLIED", types.EffectStatusApplied, effects.TransitionRepeated, 1, 2},
-		{"UWAITING", types.EffectStatusWaiting, effects.TransitionRepeated, 1, 2},
-		{"UDISMISSED", types.EffectStatusDismissed, effects.TransitionRepeated, 1, 2},
-		{"UINPROGRESS", types.EffectStatusInProgress, effects.TransitionActivated, 0, 1},
-		{"UFAILED", types.EffectStatusFailed, effects.TransitionRedelivered, 0, 2},
-		{"UNOREPORT", "", effects.TransitionRedelivered, 0, 2},
+		{"UAPPLIED", types.EffectStatusApplied, effectors.EffectStateActive, effects.TransitionRepeated, 1, 2},
+		{"UWAITING", types.EffectStatusWaiting, effectors.EffectStateActive, effects.TransitionRepeated, 1, 2},
+		{"UDISMISSED", types.EffectStatusDismissed, effectors.EffectStateFinished, effects.TransitionFinished, 0, 2},
+		{"UINPROGRESS", types.EffectStatusInProgress, effectors.EffectStateActive, effects.TransitionActivated, 0, 1},
+		{"UFAILED", types.EffectStatusFailed, effectors.EffectStateActive, effects.TransitionRedelivered, 0, 2},
+		{"UNOREPORT", "", effectors.EffectStateActive, effects.TransitionRedelivered, 0, 2},
 	}
 	for _, c := range cases {
 		stream := uuid.New()
@@ -443,7 +444,7 @@ func (s *EngineSuite) TestRepeatByReportedStatus() {
 		target := "slack-user:" + c.owner
 		s.tick(target)
 		e := s.effect(target)
-		s.Equal(effectors.EffectStateActive, e.State, c.owner)
+		s.Equal(c.state, e.State, c.owner)
 		s.Equal(c.transition, e.Transition, c.owner)
 		s.Equal(c.repeats, e.RepeatCount, c.owner)
 		s.Equal(c.generation, e.Generation, c.owner)

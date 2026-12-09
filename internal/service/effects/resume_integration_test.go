@@ -324,3 +324,107 @@ func (s *EngineSuite) TestGaveUpEffectStaysWhenARedeliveryFails() {
 	s.tick(aliceTarget)
 	s.Equal(int64(6), s.effect(aliceTarget).Generation, "still given up")
 }
+
+// A dismissed report (a person rejected the plugin's result) stops the repeats: the due
+// repeat is delivered as finished without counting, and nothing is repeated or retried
+// after it: not on later ticks, not when the action's repeats are raised, not after an
+// applied redelivery. The effect keeps its dismissed report. Once the condition clears and
+// fires again, the new activation repeats as usual.
+func (s *EngineSuite) TestDismissedStopsRepeats() {
+	stream := uuid.New()
+	s.collect(stream, "UALICE", "not-satisfied")
+	s.evaluate(stream)
+	s.at(10 * time.Minute)
+	s.tick(aliceTarget)
+	s.report(aliceTarget, types.EffectStatusDismissed)
+
+	s.at(70 * time.Minute)
+	s.tick(aliceTarget)
+	e := s.effect(aliceTarget)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(0, e.RepeatCount, "a dismissed delivery doesn't count")
+	s.Equal(int64(2), e.Generation)
+	s.True(e.RepeatsStopped)
+	s.Require().NotNil(e.AppliedStatus)
+	s.Equal(types.EffectStatusDismissed, *e.AppliedStatus, "the dismissed report stays")
+	ticks := s.ticksOf(e.ID)
+
+	s.at(130 * time.Minute)
+	s.tick(aliceTarget)
+	s.Equal(int64(2), s.effect(aliceTarget).Generation, "no repeat or retry")
+	s.Equal(ticks, s.ticksOf(e.ID), "nothing scheduled")
+
+	// Raising the repeats doesn't resume it.
+	s.at(140 * time.Minute)
+	s.changeRepeats(time.Hour, 5, true)
+	s.Equal(ticks, s.ticksOf(e.ID), "not resumed by a raise")
+	s.at(200 * time.Minute)
+	s.tick(aliceTarget)
+	s.Equal(int64(2), s.effect(aliceTarget).Generation)
+
+	// Neither does an admin's redelivery the agent applies.
+	s.Require().NoError(s.DB.Transaction(func(tx *gorm.DB) error {
+		_, err := effects.NewMachine(tx, s.clock, &effects.Outcome{}).Redeliver(e.ID)
+		return err
+	}))
+	svc := effector.NewService(s.DB, nil, nil, nil, nil, nil).WithClock(func() time.Time { return s.clock })
+	s.Require().NoError(svc.ReportStatus(context.Background(), *s.agent.ID, e.ID, types.EffectStatusReport{Generation: 3, Status: types.EffectStatusApplied}))
+	s.Empty(s.pendingTicks(e.ID))
+	s.at(300 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(int64(3), e.Generation, "only the redelivery")
+	s.True(e.RepeatsStopped)
+
+	// The condition clears, then fires again: a new activation, repeating as usual.
+	s.at(310 * time.Minute)
+	s.collect(stream, "UALICE", "satisfied")
+	s.evaluate(stream)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionCleared, e.Transition)
+	s.False(e.RepeatsStopped)
+	s.at(320 * time.Minute)
+	s.collect(stream, "UALICE", "not-satisfied")
+	s.evaluate(stream)
+	s.at(330 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Require().Equal(effects.TransitionActivated, e.Transition)
+	s.applied(aliceTarget)
+	s.at(390 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.Equal(1, e.RepeatCount)
+}
+
+// A subject entering an effect whose repeats a dismissed report stopped activates it again,
+// and its repeats count as usual.
+func (s *EngineSuite) TestDismissedStopResetsWhenASubjectEnters() {
+	a, b := uuid.New(), uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(aliceTarget)
+	s.report(aliceTarget, types.EffectStatusDismissed)
+	s.at(70 * time.Minute)
+	s.tick(aliceTarget)
+	s.Require().True(s.effect(aliceTarget).RepeatsStopped)
+
+	s.collect(b, "UALICE", "not-satisfied")
+	s.evaluate(b)
+	s.at(80 * time.Minute)
+	s.tick(aliceTarget)
+	e := s.effect(aliceTarget)
+	s.Equal(effects.TransitionActivated, e.Transition, "a new subject entered the finished effect")
+	s.Equal(effectors.EffectStateActive, e.State)
+	s.False(e.RepeatsStopped)
+	s.applied(aliceTarget)
+	s.at(140 * time.Minute)
+	s.tick(aliceTarget)
+	e = s.effect(aliceTarget)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(1, e.RepeatCount)
+}
