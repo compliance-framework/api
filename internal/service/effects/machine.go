@@ -518,7 +518,8 @@ func hasRepeatsLeft(e *effectors.Effect, action *effectors.RuleAction) bool {
 		e.RetryCount <= retryCap(action) && !e.RepeatsStopped
 }
 
-// bump records a delivered transition: generation + 1, a history row and a delivery job.
+// bump records a delivered transition: generation + 1, a history row and a delivery job (for
+// an updated generation, one that may be coalesced with the effect's next updates).
 // Every delivered generation is in the agent's held set until the agent reports it final
 // (wire-interface.md "What the agent holds").
 func (m *Machine) bump(e *effectors.Effect, transition string, entered, left []string) error {
@@ -535,7 +536,11 @@ func (m *Machine) bump(e *effectors.Effect, transition string, entered, left []s
 	if err := m.tx.Create(&history).Error; err != nil {
 		return fmt.Errorf("record effect history: %w", err)
 	}
-	m.out.deliver(e.ID, e.Generation)
+	if transition == TransitionUpdated {
+		m.out.update(e.ID, e.Generation)
+	} else {
+		m.out.deliver(e.ID, e.Generation)
+	}
 	return nil
 }
 

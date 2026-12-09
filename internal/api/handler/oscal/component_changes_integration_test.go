@@ -48,6 +48,7 @@ type noScheduler struct{}
 
 func (noScheduler) EnqueueTick(context.Context, uuid.UUID, time.Time) error   { return nil }
 func (noScheduler) EnqueueDeliver(context.Context, effects.DeliverArgs) error { return nil }
+func (noScheduler) EnqueueUpdate(context.Context, effects.DeliverArgs) error  { return nil }
 func (noScheduler) EnqueueBackfill(context.Context, uuid.UUID, *uuid.UUID, int64) error {
 	return nil
 }

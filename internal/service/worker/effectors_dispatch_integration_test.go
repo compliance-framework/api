@@ -50,6 +50,7 @@ func (s *DomainEventsDispatchSuite) newWorker() *DomainEventsDispatchWorker {
 	river.AddWorker(workers, &RulesComponentsChangedWorker{})
 	river.AddWorker(workers, &EffectsTickWorker{})
 	river.AddWorker(workers, &EffectsDeliverWorker{})
+	river.AddWorker(workers, &EffectsDeliverLatestWorker{})
 	pool, client := newTestRiver(s.T(), s.DB, workers)
 	s.Require().NoError(s.DB.Exec(`DELETE FROM river_job`).Error)
 	w := NewDomainEventsDispatchWorker(pool, nil)

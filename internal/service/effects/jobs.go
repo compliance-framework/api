@@ -16,8 +16,9 @@ import (
 // Job kinds of the effect engine. Their args are stable: the delivery job's are
 // {effect_id, generation}, plus resend for a person's re-send of an undelivered generation.
 const (
-	JobKindTick    = "effects.tick"
-	JobKindDeliver = "effects.deliver"
+	JobKindTick          = "effects.tick"
+	JobKindDeliver       = "effects.deliver"
+	JobKindDeliverLatest = "effects.deliver-latest"
 )
 
 // TickArgs re-runs the state machine for one effect at a scheduled time (a subject's
@@ -44,12 +45,28 @@ type DeliverArgs struct {
 // Kind implements river.JobArgs.
 func (DeliverArgs) Kind() string { return JobKindDeliver }
 
+// DeliverLatestArgs delivers an effect's latest generation, when it's an updated one: updated
+// generations are coalesced per effect (Scheduler.EnqueueUpdate), so a burst of subjects
+// entering or leaving is one delivery of the newest generation rather than one per change.
+type DeliverLatestArgs struct {
+	EffectID uuid.UUID `json:"effect_id"`
+}
+
+// Kind implements river.JobArgs.
+func (DeliverLatestArgs) Kind() string { return JobKindDeliverLatest }
+
 // Scheduler enqueues the engine's jobs. It's called after the transaction that decided them
 // commits; that transaction also wrote them to the outbox (Outcome.Persist), so a failure
 // here only delays them until the dispatcher runs.
 type Scheduler interface {
 	EnqueueTick(ctx context.Context, effectID uuid.UUID, at time.Time) error
 	EnqueueDeliver(ctx context.Context, d DeliverArgs) error
+	// EnqueueUpdate enqueues the delivery of an updated generation. Updates may be coalesced
+	// per effect (a delivery of its latest generation a short window later, which later
+	// updates join); otherwise it's EnqueueDeliver. It returns ErrEnqueueLater when the
+	// effect's coalesced delivery is running and may have read the effect before this change:
+	// the outbox row stays for the dispatcher.
+	EnqueueUpdate(ctx context.Context, d DeliverArgs) error
 	// EnqueueBackfill enqueues rules.backfill; eventID is the outbox row that asked for it
 	// (one job per row).
 	EnqueueBackfill(ctx context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error
@@ -67,8 +84,10 @@ var ErrEnqueueLater = errors.New("enqueue later")
 type Outcome struct {
 	Ticks      []TickArgs
 	Deliveries []DeliverArgs
-	Backfills  []BackfillRequest
-	Expiries   []rules.EvaluateExpiryArgs
+	// Updates are deliveries of updated generations (Scheduler.EnqueueUpdate).
+	Updates   []DeliverArgs
+	Backfills []BackfillRequest
+	Expiries  []rules.EvaluateExpiryArgs
 
 	// persisted are the outbox rows Persist wrote.
 	persisted []int64
@@ -76,14 +95,14 @@ type Outcome struct {
 
 // outcomeMark is how many jobs of each kind an Outcome held at a point (mark), so the jobs
 // decided after it can be dropped (rewind) with the changes a savepoint rollback undid.
-type outcomeMark struct{ ticks, deliveries, backfills, expiries int }
+type outcomeMark struct{ ticks, deliveries, updates, backfills, expiries int }
 
 func (o *Outcome) mark() outcomeMark {
-	return outcomeMark{len(o.Ticks), len(o.Deliveries), len(o.Backfills), len(o.Expiries)}
+	return outcomeMark{len(o.Ticks), len(o.Deliveries), len(o.Updates), len(o.Backfills), len(o.Expiries)}
 }
 
 func (o *Outcome) rewind(m outcomeMark) {
-	o.Ticks, o.Deliveries = o.Ticks[:m.ticks], o.Deliveries[:m.deliveries]
+	o.Ticks, o.Deliveries, o.Updates = o.Ticks[:m.ticks], o.Deliveries[:m.deliveries], o.Updates[:m.updates]
 	o.Backfills, o.Expiries = o.Backfills[:m.backfills], o.Expiries[:m.expiries]
 }
 
@@ -99,10 +118,13 @@ type (
 	TickPayload struct {
 		At time.Time `json:"at"`
 	}
-	// DeliverPayload is the payload of an effect.deliver row.
+	// DeliverPayload is the payload of an effect.deliver row. Update marks an updated
+	// generation, which may be coalesced (Scheduler.EnqueueUpdate); an API that doesn't know
+	// the field delivers it at once, as before.
 	DeliverPayload struct {
 		Generation int64 `json:"generation"`
 		Resend     int64 `json:"resend,omitempty"`
+		Update     bool  `json:"update,omitempty"`
 	}
 	// BackfillPayload is the payload of a rule.backfill row.
 	BackfillPayload struct {
@@ -139,6 +161,11 @@ func (o *Outcome) deliver(effectID uuid.UUID, generation int64) {
 	o.Deliveries = append(o.Deliveries, DeliverArgs{EffectID: effectID, Generation: generation})
 }
 
+// update delivers an updated generation, possibly coalesced with the effect's next ones.
+func (o *Outcome) update(effectID uuid.UUID, generation int64) {
+	o.Updates = append(o.Updates, DeliverArgs{EffectID: effectID, Generation: generation})
+}
+
 // resend delivers a generation again at a person's request (DeliverArgs.Resend).
 func (o *Outcome) resend(effectID uuid.UUID, generation int64, at time.Time) {
 	o.Deliveries = append(o.Deliveries, DeliverArgs{EffectID: effectID, Generation: generation, Resend: at.UnixNano()})
@@ -167,7 +194,7 @@ func (o *Outcome) earliestTicks() []TickArgs {
 
 // Empty reports whether there is nothing to enqueue.
 func (o *Outcome) Empty() bool {
-	return o == nil || len(o.Ticks)+len(o.Deliveries)+len(o.Backfills)+len(o.Expiries) == 0
+	return o == nil || len(o.Ticks)+len(o.Deliveries)+len(o.Updates)+len(o.Backfills)+len(o.Expiries) == 0
 }
 
 // Persist writes every job to the outbox inside tx (the transaction that decided them), so
@@ -193,6 +220,11 @@ func (o *Outcome) Persist(tx *gorm.DB, now time.Time) error {
 	}
 	for _, d := range o.Deliveries {
 		if err := write(effectors.DomainEventEffectDeliver, d.EffectID, DeliverPayload{Generation: d.Generation, Resend: d.Resend}); err != nil {
+			return err
+		}
+	}
+	for _, d := range o.Updates {
+		if err := write(effectors.DomainEventEffectDeliver, d.EffectID, DeliverPayload{Generation: d.Generation, Update: true}); err != nil {
 			return err
 		}
 	}
@@ -223,6 +255,9 @@ func (o *Outcome) Flush(ctx context.Context, db *gorm.DB, s Scheduler) error {
 	}
 	for _, d := range o.Deliveries {
 		enqueues = append(enqueues, func() error { return s.EnqueueDeliver(ctx, d) })
+	}
+	for _, d := range o.Updates {
+		enqueues = append(enqueues, func() error { return s.EnqueueUpdate(ctx, d) })
 	}
 	for _, b := range o.Backfills {
 		eventID := o.persistedAt(len(enqueues))

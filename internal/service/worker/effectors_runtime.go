@@ -125,7 +125,7 @@ type effectorRuntime struct {
 // (storable). signer nil loads CCF_EFFECTOR_SIGNING_KEY. Set scheduler.client once the River
 // client exists.
 func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool, cfg *config.Config, signer *effector.Signer, logger *zap.SugaredLogger) (*effectorRuntime, error) {
-	scheduler := &riverEffectScheduler{}
+	scheduler := &riverEffectScheduler{updateDebounce: cfg.Effector.UpdateDebounce}
 	engine, err := newEffectsEngine(db, cfg, scheduler, logger)
 	if err != nil {
 		return nil, fmt.Errorf("effects engine: %w", err)
@@ -137,7 +137,9 @@ func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool,
 	}
 	warnIfPoolTooSmall(db, cfg.Effector, logger)
 	deliverer := effector.NewDeliverer(db, effector.NewClient(signer, cfg.Effector.DeliveryTimeout), cfg.WebBaseURL, logger)
-	addEffectorWorker(workers, NewDomainEventsDispatchWorker(pool, logger))
+	dispatch := NewDomainEventsDispatchWorker(pool, logger)
+	dispatch.updateDebounce = scheduler.updateDebounce
+	addEffectorWorker(workers, dispatch)
 	addEffectorWorker(workers, NewEffectsPruneWorker(db, logger))
 	addEffectorWorker(workers, &RulesSweepWorker{engine: engine, db: db, logger: logger})
 	addEffectorWorker(workers, &RulesEvaluateSubjectWorker{engine: engine})
@@ -146,6 +148,7 @@ func newEffectorRuntime(workers *river.Workers, db *gorm.DB, pool *pgxpool.Pool,
 	addEffectorWorker(workers, &RulesComponentsChangedWorker{engine: engine, logger: logger})
 	addEffectorWorker(workers, &EffectsTickWorker{engine: engine})
 	addEffectorWorker(workers, &EffectsDeliverWorker{deliverer: deliverer})
+	addEffectorWorker(workers, &EffectsDeliverLatestWorker{db: db, scheduler: scheduler})
 	addEffectorWorker(workers, &EffectorVerifyWorker{deliverer: deliverer})
 	return &effectorRuntime{engine: engine, periodic: effectorPeriodicJobs(), scheduler: scheduler}, nil
 }

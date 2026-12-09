@@ -62,9 +62,16 @@ Each queue's workers are per replica:
 | `rules` | Evaluations of changed subjects (`rules.evaluate-subject`), expiries, outbox dispatch | 20 | `CCF_EFFECTOR_RULES_WORKERS` |
 | `rules-backfill` | Backfills of new or changed rules and rule actions (`rules.backfill`), component changes (`rules.components-changed`): each walks every evidence stream | 2 | `CCF_EFFECTOR_BACKFILL_WORKERS` |
 | `rules-sweep` | The now sweep (`rules.sweep`), every minute | 1 | none |
-| `effects` | Deliveries, ticks, verifications | 10 | `CCF_EFFECTOR_DELIVERY_WORKERS` |
+| `effects` | Deliveries (`effects.deliver`, and `effects.deliver-latest`, which ends an effect's update debounce), ticks, verifications | 10 | `CCF_EFFECTOR_DELIVERY_WORKERS` |
 
 Each worker setting must be an integer greater than 0; the API refuses to start otherwise.
+
+`CCF_EFFECTOR_UPDATE_DEBOUNCE` (2s; 0 turns it off) coalesces an effect's `updated`
+deliveries: the first is sent that long after it, as the effect's latest generation, with
+every update meanwhile, so an effect that thousands of subjects enter in a few minutes sends a
+delivery every couple of seconds rather than one per subject (each carries every subject, so
+those deliveries were large and kept agents busy). Every other transition is sent at once.
+History keeps every generation.
 
 - **Live evaluation throughput.** An evaluation takes about 20ms whatever the number of rules.
   A River queue fetches at most as many jobs as it has free workers per fetch, and waits a
@@ -154,7 +161,7 @@ Following the repository's conventions (`AGENTS.md`):
 | Producers writing domain events | evidence ingest, risk service, workflow services, catalog handlers |
 | Shared config model: `effector` block, plugin `type`, `actions`, and their remote config classification | `pkg/agentconfig` (public: the agent imports it; backwards compatible, rc tag, then bump the agent) |
 | Delivery signing key settings `CCF_EFFECTOR_SIGNING_KEY` and `CCF_EFFECTOR_SIGNING_KEY_NEXT` (one key pair for the API), and `CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS` for local development | `internal/config/`, listed in `.env.example` |
-| Rule engine queue sizes `CCF_EFFECTOR_RULES_WORKERS`, `CCF_EFFECTOR_BACKFILL_WORKERS` and `CCF_EFFECTOR_DELIVERY_WORKERS`, and the database pool they draw on, `CCF_DB_MAX_OPEN_CONNS` and `CCF_DB_MAX_IDLE_CONNS` ([throughput and sizing](#throughput-and-sizing)) | `internal/config/effector.go`, `internal/config/db_pool.go`, `internal/service/worker/effectors_runtime.go`, `internal/service/connector.go`, listed in `.env.example` |
+| Rule engine queue sizes `CCF_EFFECTOR_RULES_WORKERS`, `CCF_EFFECTOR_BACKFILL_WORKERS` and `CCF_EFFECTOR_DELIVERY_WORKERS`, the database pool they draw on, `CCF_DB_MAX_OPEN_CONNS` and `CCF_DB_MAX_IDLE_CONNS`, and the update debounce `CCF_EFFECTOR_UPDATE_DEBOUNCE` ([throughput and sizing](#throughput-and-sizing)) | `internal/config/effector.go`, `internal/config/db_pool.go`, `internal/service/worker/effectors_runtime.go`, `internal/service/connector.go`, listed in `.env.example` |
 | Every replica that serves rule writes runs the rule engine: effectors on (`CCF_EFFECTOR_SIGNING_KEY`) and `CCF_WORKER_ENABLED`. Elsewhere, rule and rule action writes, and an agent delete that would delete rules, answer `503`; reads and previews still work | `internal/api/handler/rules.go` (`requireEngine`), `agents.go` |
 | Heartbeat: an `effector` block in the request and a response body (today it answers `201` with none) | `internal/api/handler/heartbeat.go` |
 | Go client for the effector routes, and a new heartbeat method that returns the response (the existing `Create` keeps discarding it) | `sdk/` (public, so backwards compatible) |

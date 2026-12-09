@@ -2,6 +2,7 @@ package effects
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,13 +95,60 @@ func LoadDocumentInput(ctx context.Context, db *gorm.DB, effectID uuid.UUID, web
 		in.Subjects = append(in.Subjects, entry)
 	}
 
-	var history effectors.EffectHistory
-	err = db.Where("effect_id = ? AND generation = ?", effect.ID, effect.Generation).Order("id DESC").First(&history).Error
-	switch {
-	case err == nil:
-		in.Entered, in.Left = []string(history.Entered), []string(history.Left)
-	case !errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, nil, fmt.Errorf("load effect history: %w", err)
+	in.Entered, in.Left, err = changesSince(db, &effect)
+	if err != nil {
+		return nil, nil, err
 	}
 	return in, &effect, nil
+}
+
+// actedOn are the applied statuses that mean the plugin acted on a generation, so it has that
+// generation's changes. in-progress, failed and unknown don't: the agent may drop that
+// generation for a newer one before the plugin applies it.
+var actedOn = map[string]bool{types.EffectStatusApplied: true, types.EffectStatusWaiting: true, types.EffectStatusDismissed: true}
+
+// changesSince are the document's changes: the subjects that entered or left since the
+// generation the agent last reported acting on (applied, waiting or dismissed), or within
+// the history kept (Retention) when it reported none, not just with the current generation.
+// Deliveries skip generations (an updated generation is superseded, or coalesced with the
+// next ones; the agent keeps only the newest generation it holds), so a plugin acting on
+// changes would otherwise miss the subjects of the generations it never saw. entered lists
+// only current subjects, and left none of them: a subject that left and entered again
+// counts as entered, one that entered and left in between as left. A document of a generation
+// the agent already acted on carries that generation's own changes.
+func changesSince(db *gorm.DB, effect *effectors.Effect) (entered, left []string, err error) {
+	from := int64(0)
+	if g := effect.AppliedGeneration; g != nil && effect.AppliedStatus != nil && actedOn[*effect.AppliedStatus] {
+		from = *g
+	}
+	if from >= effect.Generation {
+		from = effect.Generation - 1
+	}
+	// A subject that entered counts if it's in the effect now, one that left if it isn't.
+	var rows []struct {
+		Gone bool
+		ID   string
+	}
+	if err := db.Raw(`
+		WITH changed AS (
+			SELECT false AS gone, x.id FROM ccf_effect_history h, jsonb_array_elements_text(CASE jsonb_typeof(h.entered) WHEN 'array' THEN h.entered ELSE '[]' END) AS x(id)
+			WHERE h.effect_id = @effect AND h.generation > @from AND h.generation <= @to
+			UNION
+			SELECT true, x.id FROM ccf_effect_history h, jsonb_array_elements_text(CASE jsonb_typeof(h."left") WHEN 'array' THEN h."left" ELSE '[]' END) AS x(id)
+			WHERE h.effect_id = @effect AND h.generation > @from AND h.generation <= @to
+		)
+		SELECT c.gone, c.id FROM changed c
+		WHERE c.gone <> EXISTS (
+			SELECT 1 FROM ccf_effect_subjects s WHERE s.effect_id = @effect AND s.subject_id = c.id::uuid AND s.entered_at IS NOT NULL)
+		ORDER BY c.id`, sql.Named("effect", effect.ID), sql.Named("from", from), sql.Named("to", effect.Generation)).Scan(&rows).Error; err != nil {
+		return nil, nil, fmt.Errorf("load effect changes: %w", err)
+	}
+	for _, r := range rows {
+		if r.Gone {
+			left = append(left, r.ID)
+		} else {
+			entered = append(entered, r.ID)
+		}
+	}
+	return entered, left, nil
 }

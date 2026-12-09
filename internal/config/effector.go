@@ -33,6 +33,11 @@ type EffectorConfig struct {
 	// DeliveryWorkers is how many effect deliveries, ticks and verifications a replica runs at
 	// once: the effects queue's workers. CCF_EFFECTOR_DELIVERY_WORKERS, default 10.
 	DeliveryWorkers int `json:"deliveryWorkers"`
+	// UpdateDebounce coalesces the deliveries of an effect's updated generations: the first
+	// update is delivered this long after it, together with every update meanwhile, as one
+	// delivery of the latest generation. Other transitions are delivered at once. 0 delivers
+	// every update at once. CCF_EFFECTOR_UPDATE_DEBOUNCE, default 2s.
+	UpdateDebounce time.Duration `json:"updateDebounce"`
 
 	// loadErr is a setting LoadEffectorConfig couldn't parse; Validate returns it.
 	loadErr error
@@ -45,6 +50,9 @@ const (
 	DefaultEffectorDeliveryWorkers = 10
 )
 
+// DefaultEffectorUpdateDebounce is the default CCF_EFFECTOR_UPDATE_DEBOUNCE.
+const DefaultEffectorUpdateDebounce = 2 * time.Second
+
 // DefaultCELCostLimit is the default CCF_EFFECTOR_CEL_COST_LIMIT.
 const DefaultCELCostLimit uint64 = 100000
 
@@ -56,12 +64,14 @@ func DefaultEffectorConfig() *EffectorConfig {
 		RulesWorkers:    DefaultEffectorRulesWorkers,
 		BackfillWorkers: DefaultEffectorBackfillWorkers,
 		DeliveryWorkers: DefaultEffectorDeliveryWorkers,
+		UpdateDebounce:  DefaultEffectorUpdateDebounce,
 	}
 }
 
 // LoadEffectorConfig reads the CCF_EFFECTOR_* settings, falling back to the default for any
-// value that is unset or not positive. The worker counts are taken as set: Validate rejects
-// one that isn't an integer or isn't positive.
+// value that is unset or not positive. The worker counts and the update debounce are taken as
+// set: Validate rejects a worker count that isn't an integer or isn't positive, and a negative
+// debounce.
 func LoadEffectorConfig() *EffectorConfig {
 	cfg := DefaultEffectorConfig()
 	cfg.SigningKeyPath = stripQuotes(viper.GetString("effector_signing_key"))
@@ -89,18 +99,24 @@ func LoadEffectorConfig() *EffectorConfig {
 			*w.n = n
 		}
 	}
+	if viper.IsSet("effector_update_debounce") {
+		cfg.UpdateDebounce = viper.GetDuration("effector_update_debounce")
+	}
 	cfg.loadErr = errors.Join(errs...)
 	return cfg
 }
 
-// Validate rejects worker counts that aren't integers (as set) or aren't positive: a queue
-// needs at least one worker.
+// Validate rejects worker counts that aren't integers (as set) or aren't positive (a queue
+// needs at least one worker), and a negative update debounce.
 func (c *EffectorConfig) Validate() error {
 	if c == nil {
 		return nil
 	}
 	if c.loadErr != nil {
 		return c.loadErr
+	}
+	if c.UpdateDebounce < 0 {
+		return fmt.Errorf("CCF_EFFECTOR_UPDATE_DEBOUNCE must be 0 (off) or more, got %s", c.UpdateDebounce)
 	}
 	for name, n := range map[string]int{
 		"CCF_EFFECTOR_RULES_WORKERS":    c.RulesWorkers,

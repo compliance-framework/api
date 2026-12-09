@@ -80,6 +80,7 @@ func bindEnvironmentVariables() {
 	viper.MustBindEnv("effector_rules_workers")
 	viper.MustBindEnv("effector_backfill_workers")
 	viper.MustBindEnv("effector_delivery_workers")
+	viper.MustBindEnv("effector_update_debounce")
 	viper.MustBindEnv("manual_evidence_require_subject")
 	viper.MustBindEnv("digest_enabled")
 	viper.MustBindEnv("digest_schedule")

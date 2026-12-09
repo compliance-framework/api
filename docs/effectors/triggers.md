@@ -386,7 +386,7 @@ cause deliveries; transitions do:
 | Transition | Happens when | Delivered |
 | --- | --- | --- |
 | `activated` | The first subject **entered**: it matched for `for`, plus the rule action's `delay` | Once |
-| `updated` | A subject entered or left, or the exceptions changed, while active; or a subject left a finished effect while others still match (it stays finished) | Once per change. A subject entering resets the repeat count |
+| `updated` | A subject entered or left, or the exceptions changed, while active; or a subject left a finished effect while others still match (it stays finished) | A generation per change; deliveries coalesced per effect: the first update is delivered `CCF_EFFECTOR_UPDATE_DEBOUNCE` (2s) after it, as the latest generation, with every update meanwhile ([operations](operations.md#throughput-and-sizing)). A subject entering resets the repeat count |
 | `repeated` | The rule action's `repeat` interval passed since the last entry or repeat, and the agent reported the last delivery `applied` or `waiting` | Once per interval, before the last repeat |
 | `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats`. Also delivered when the effect gives up retrying (`max(max_repeats, 3)` retries in a row; it resumes once a redelivery of it is reported `applied` or `waiting`). Not delivered while a `dismissed` report has stopped the repeats: the due repeat delivers nothing, and the API sends no further repeats or retries for that instance until the condition clears and fires again (its `dismissed` status stays visible). It still delivers `updated` when a subject enters or leaves (an entering subject also resumes the repeats), a person's Redeliver, and the `redelivered` a params change sends; once such a delivery is reported, its status replaces `dismissed` ([repeats count applied deliveries](user-interface.md#repeats-count-applied-deliveries)) | Once. Raising the action's repeats resumes a finished effect: its next repeat is delivered as `repeated` (active again), or `finished` if it reaches the new `max_repeats` ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
 | `redelivered` | An admin asked to apply it again, and its latest generation was delivered (an undelivered one is re-sent as is, [recovery](wire-interface.md#recovery)); or a repeat was due while the last delivery didn't take (reported `failed`, undelivered, or unreported, or an `in-progress` report older than `max(repeat, 1h)`; a newer `in-progress` waits instead): a retry that doesn't count toward `max_repeats` ([repeats count applied deliveries](user-interface.md#repeats-count-applied-deliveries)) | Once per request. Retries back off (`min(repeat × 2^(n-1), max(repeat, 1h))`), at most `max(max_repeats, 3)` in a row, then the effect gives up as `finished` |
@@ -397,6 +397,13 @@ A rule whose condition keeps holding produces one `activated` delivery, plus one
 delivery per interval if it has `repeat`. It never produces a second `activated` while the
 effect is active. The effector drops any generation it has already applied, so retries and
 duplicate webhooks don't repeat the action either.
+
+Only `updated` deliveries wait. Every other transition is delivered at once, and a waiting
+update is then dropped: the newer document has the current subjects and every change since
+the generation the agent last acted on. History keeps every
+generation with the subjects that entered or left with it. A delivered document's
+`trigger.changes` covers every generation since the one the agent last acted on, so nothing a
+plugin acts on is lost when generations are skipped ([the effect document](wire-interface.md#the-effect-document)).
 
 - **State rules:** one effect per (rule action, target). The effect lists every subject
   that has entered it for that target, and clears only when none match. Each subject is
