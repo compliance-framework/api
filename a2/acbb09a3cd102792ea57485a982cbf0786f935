@@ -1,0 +1,3 @@
+lisa-design:
+- Settle no longer loads subjects: UPDATE ... RETURNING enters due pending subjects; one SELECT reads EXISTS(entered) and MIN(matched_since) of pending (partial indexes idx_ccf_effect_subjects_pending / _entered in EnsureIndexes, which both migrators run — no model change).
+- "pending" (any subject not entered) replaces len(subjects)>0 in the enteredCount==0 branch: equivalent, since with no entered subject every subject is pending.
