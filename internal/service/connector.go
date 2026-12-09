@@ -47,8 +47,10 @@ func ConnectSQLDb(ctx context.Context, config *config.Config, sugar *zap.Sugared
 		// Connection pool tuning — the defaults (MaxIdleConns=2) are far too
 		// conservative and become the throughput bottleneck under load because
 		// Go constantly creates/destroys TCP connections to Postgres.
-		pdb.SetMaxOpenConns(50)
-		pdb.SetMaxIdleConns(25)
+		// CCF_DB_MAX_OPEN_CONNS and CCF_DB_MAX_IDLE_CONNS size it (50 and 25).
+		pool := config.DBPool.OrDefault()
+		pdb.SetMaxOpenConns(pool.MaxOpenConns)
+		pdb.SetMaxIdleConns(pool.MaxIdleConns)
 		pdb.SetConnMaxLifetime(5 * time.Minute)
 		pdb.SetConnMaxIdleTime(3 * time.Minute)
 		defer cancel()

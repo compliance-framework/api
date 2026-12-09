@@ -76,10 +76,14 @@ Each worker setting must be greater than 0; the API refuses to start otherwise.
   behind each other, not in front of a failing stream's evaluation. Backfill jobs enqueued on
   the `rules` queue by an older API still run there after an upgrade.
 - **Database connections.** Each running evaluation, backfill and sweep holds one connection
-  of the API's database pool (50 per replica) for its transaction; HTTP requests and the
-  other queues share that pool. Keep `CCF_EFFECTOR_RULES_WORKERS` +
-  `CCF_EFFECTOR_BACKFILL_WORKERS` + 1 well below it (the defaults use 23); the worker
-  service logs a warning at start when they could take the whole pool. Deliveries hold a
+  of the API's database pool for its transaction; HTTP requests and the other queues share
+  that pool. It opens at most `CCF_DB_MAX_OPEN_CONNS` connections per replica (default 50)
+  and keeps up to `CCF_DB_MAX_IDLE_CONNS` idle for reuse (default 25). Keep
+  `CCF_EFFECTOR_RULES_WORKERS` + `CCF_EFFECTOR_BACKFILL_WORKERS` + 1 well below
+  `CCF_DB_MAX_OPEN_CONNS` (the defaults use 23 of 50): raising the workers usually means
+  raising the pool too, within what Postgres allows (`max_connections` across every
+  replica). The worker service logs a warning at start when the workers could take the whole
+  pool. Deliveries hold a
   connection only for their short queries, not while waiting for the agent. River's own pool
   (10 connections) fetches and completes jobs and runs the outbox dispatch.
 
@@ -148,7 +152,7 @@ Following the repository's conventions (`AGENTS.md`):
 | Producers writing domain events | evidence ingest, risk service, workflow services, catalog handlers |
 | Shared config model: `effector` block, plugin `type`, `actions`, and their remote config classification | `pkg/agentconfig` (public: the agent imports it; backwards compatible, rc tag, then bump the agent) |
 | Delivery signing key settings `CCF_EFFECTOR_SIGNING_KEY` and `CCF_EFFECTOR_SIGNING_KEY_NEXT` (one key pair for the API), and `CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS` for local development | `internal/config/`, listed in `.env.example` |
-| Rule engine queue sizes `CCF_EFFECTOR_RULES_WORKERS`, `CCF_EFFECTOR_BACKFILL_WORKERS` and `CCF_EFFECTOR_DELIVERY_WORKERS` ([throughput and sizing](#throughput-and-sizing)) | `internal/config/effector.go`, `internal/service/worker/effectors_runtime.go`, listed in `.env.example` |
+| Rule engine queue sizes `CCF_EFFECTOR_RULES_WORKERS`, `CCF_EFFECTOR_BACKFILL_WORKERS` and `CCF_EFFECTOR_DELIVERY_WORKERS`, and the database pool they draw on, `CCF_DB_MAX_OPEN_CONNS` and `CCF_DB_MAX_IDLE_CONNS` ([throughput and sizing](#throughput-and-sizing)) | `internal/config/effector.go`, `internal/config/db_pool.go`, `internal/service/worker/effectors_runtime.go`, `internal/service/connector.go`, listed in `.env.example` |
 | Every replica that serves rule writes runs the rule engine: effectors on (`CCF_EFFECTOR_SIGNING_KEY`) and `CCF_WORKER_ENABLED`. Elsewhere, rule and rule action writes, and an agent delete that would delete rules, answer `503`; reads and previews still work | `internal/api/handler/rules.go` (`requireEngine`), `agents.go` |
 | Heartbeat: an `effector` block in the request and a response body (today it answers `201` with none) | `internal/api/handler/heartbeat.go` |
 | Go client for the effector routes, and a new heartbeat method that returns the response (the existing `Create` keeps discarding it) | `sdk/` (public, so backwards compatible) |

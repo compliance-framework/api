@@ -39,6 +39,13 @@ func TestBindEnvironmentVariables_ConfigLoadersReadEnv(t *testing.T) {
 	require.Equal(t, &config.SSPTemplateConfig{DiscoverySchedule: "0 7 * * * *", StaleAfter: 48 * time.Hour}, template)
 }
 
+func TestBindEnvironmentVariables_DBPoolConfigReadsEnv(t *testing.T) {
+	t.Setenv("CCF_DB_MAX_OPEN_CONNS", "80")
+	t.Setenv("CCF_DB_MAX_IDLE_CONNS", "40")
+
+	require.Equal(t, &config.DBPoolConfig{MaxOpenConns: 80, MaxIdleConns: 40}, config.LoadDBPoolConfig())
+}
+
 func TestBindEnvironmentVariables_EffectorConfigReadsEnv(t *testing.T) {
 	t.Setenv("CCF_EFFECTOR_SIGNING_KEY", "/keys/current.pem")
 	t.Setenv("CCF_EFFECTOR_SIGNING_KEY_NEXT", "/keys/next.pem")

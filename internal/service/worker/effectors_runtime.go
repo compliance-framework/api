@@ -107,7 +107,7 @@ func warnIfPoolTooSmall(db *gorm.DB, cfg *config.EffectorConfig, logger *zap.Sug
 	pool := sqlDB.Stats().MaxOpenConnections
 	need := cfg.RulesQueueWorkers() + cfg.BackfillQueueWorkers() + 1
 	if pool > 0 && need >= pool {
-		logger.Warnw("The rule engine's workers can hold as many database connections as the pool has; they and API requests will wait for connections. Lower CCF_EFFECTOR_RULES_WORKERS or CCF_EFFECTOR_BACKFILL_WORKERS",
+		logger.Warnw("The rule engine's workers can hold as many database connections as the pool has; they and API requests will wait for connections. Raise CCF_DB_MAX_OPEN_CONNS, or lower CCF_EFFECTOR_RULES_WORKERS or CCF_EFFECTOR_BACKFILL_WORKERS",
 			"rules_workers", cfg.RulesQueueWorkers(), "backfill_workers", cfg.BackfillQueueWorkers(), "pool_max_open", pool)
 	}
 }

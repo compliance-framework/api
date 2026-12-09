@@ -55,6 +55,8 @@ func bindEnvironmentVariables() {
 	viper.MustBindEnv("environment")
 	viper.MustBindEnv("db_connection")
 	viper.MustBindEnv("db_debug")
+	viper.MustBindEnv("db_max_open_conns")
+	viper.MustBindEnv("db_max_idle_conns")
 	viper.MustBindEnv("jwt_secret")
 	viper.MustBindEnv("jwt_private_key")
 	viper.MustBindEnv("jwt_public_key")
