@@ -1,0 +1,5 @@
+lisa-design:
+Rule effects capped, subjects paged before the join (Q1 + slow deep pages, maintainer 2026-12-09; supersedes "GET /api/rules/{id}/effects unchanged")
+- GET /rules/{id}/effects: each effect lists its first 100 subjects (same order as GET one) via ccf_effects CROSS JOIN LATERAL (... ORDER BY matched_since, subject_id LIMIT 100) over the page's effect ids, plus one GROUP BY count for subjects-total. No document in the list (unchanged).
+- LoadSubjects pages ccf_effect_subjects in a subquery (idx_ccf_effect_subjects_order), then LEFT JOINs ccf_rule_subject_matches (PK rule_id, subject_id) for the page only.
+- Measured on postgres:17.5, 5000 subjects with ~1.8KB documents, page 50 (offset 4900): old join-then-limit 6-9ms with an external merge sort (9MB temp on disk), new 1-1.3ms in memory (100 PK lookups). The 1.57s seen on local-dev is the old plan's sort spilling under load; behaviour tests only, no statement-count tests.
