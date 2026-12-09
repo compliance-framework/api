@@ -34,15 +34,10 @@ a **subset** of JSON Schema:
 | Every field | `title`, `description`, `default` | Label, help text, placeholder |
 | `x-ccf-variables` (on a `template` field) | A list of `{name, description}` | The variables a template can use |
 | `x-ccf-order` (on an object) | Property names, each once | The fields in that order (others after, by name). JSON objects don't keep key order, and the API stores schemas as `jsonb`, so a schema that cares about order says so |
-| `x-ccf-depends-on` (on a non-object field) | The name of a sibling boolean property, or `name=value`: a sibling `string` property with an `enum`, and one of its values | The field only while that toggle is on ("Reply text" under "Reply"), or while that dropdown has that value ("Show labels" under `layout=detailed`). Values are still validated either way |
+| `x-ccf-depends-on` (on a non-object field) | The name of a sibling boolean property | The field only while that toggle is on ("Reply text" under "Reply"). Values are still validated either way |
 
 Anything else (`$ref`, `oneOf`, `pattern`, `format` other than `template`) makes the agent
 refuse the plugin at startup, so a plugin can't register a schema the API and UI can't handle.
-
-The `name=value` form of `x-ccf-depends-on` is newer than the bare one. The agent checks
-schemas with this API's `pkg/effector/params`, so a plugin can only use it once the agent it
-runs in is built against an API version that accepts it (release order: API, agent, plugin);
-an older agent refuses the plugin.
 
 ### Per-transition parameters
 

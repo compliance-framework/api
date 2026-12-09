@@ -35,10 +35,8 @@ const (
 	// Properties it doesn't list come after, by name. JSON objects (and jsonb) don't keep
 	// key order, so a schema that cares says it here.
 	OrderKeyword = "x-ccf-order"
-	// DependsOnKeyword, on a field, makes it conditional on a sibling property: either the
-	// name of a sibling boolean (a form shows the field only while that property is true),
-	// or `name=value` with a sibling enum string property and one of its enum values (shown
-	// only while that property's value is value). Values are still validated either way.
+	// DependsOnKeyword, on a field, names a sibling boolean property: a form shows the
+	// field only while that property is true. Values are still validated either way.
 	DependsOnKeyword = "x-ccf-depends-on"
 )
 
@@ -102,13 +100,9 @@ type Schema struct {
 	// Array: Items is a string node with an enum.
 	Items *Schema
 
-	// Form hints: Order (objects) and DependsOn (any field but an object). DependsOn is the
-	// raw `x-ccf-depends-on` value; DependsOnName is the sibling it names and DependsOnValue
-	// the enum value it must have ("" for the boolean form: the sibling must be true).
-	Order          []string
-	DependsOn      string
-	DependsOnName  string
-	DependsOnValue string
+	// Form hints: Order (objects) and DependsOn (any field but an object).
+	Order     []string
+	DependsOn string
 }
 
 // IsEmpty reports whether raw holds no schema (absent or JSON null): the action declares no
@@ -191,15 +185,11 @@ func parseNode(path string, m map[string]any, depth int, root bool) (*Schema, er
 	s := &Schema{Type: typ}
 	var err error
 	if raw, ok := m[DependsOnKeyword]; ok {
-		cond, ok := raw.(string)
-		if !ok || cond == "" {
-			return fail("%q must name a sibling boolean property, or be name=value with a sibling enum string property", DependsOnKeyword)
+		name, ok := raw.(string)
+		if !ok || name == "" {
+			return fail("%q must be the name of a sibling boolean property", DependsOnKeyword)
 		}
-		name, value, isValue := strings.Cut(cond, "=")
-		if name == "" || (isValue && value == "") {
-			return fail("%q %q: name=value needs both a property name and a value", DependsOnKeyword, cond)
-		}
-		s.DependsOn, s.DependsOnName, s.DependsOnValue = cond, name, value
+		s.DependsOn = name
 	}
 	if s.Title, err = optString(m, "title"); err != nil {
 		return fail("%s", err)
@@ -239,8 +229,13 @@ func parseNode(path string, m map[string]any, depth int, root bool) (*Schema, er
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(s.Properties)) {
-			if err := s.checkDependsOn(path, name); err != nil {
-				return nil, err
+			child := s.Properties[name]
+			if child.DependsOn == "" {
+				continue
+			}
+			dep, ok := s.Properties[child.DependsOn]
+			if !ok || dep.Type != TypeBoolean || child.DependsOn == name {
+				return nil, &SchemaError{Path: join(path, name), Message: fmt.Sprintf("%q must name a sibling boolean property", DependsOnKeyword)}
 			}
 		}
 		if raw, ok := m[OrderKeyword]; ok {
@@ -353,39 +348,6 @@ func parseNode(path string, m map[string]any, depth int, root bool) (*Schema, er
 		s.Default, s.HasDefault = def, true
 	}
 	return s, nil
-}
-
-// checkDependsOn checks the `x-ccf-depends-on` of the object's property name: it names
-// another property of the same object, a boolean for the bare form, or an enum string whose
-// enum lists the value for the name=value form.
-func (s *Schema) checkDependsOn(path, name string) error {
-	child := s.Properties[name]
-	if child.DependsOn == "" {
-		return nil
-	}
-	fail := func(format string, args ...any) error {
-		return &SchemaError{Path: join(path, name), Message: fmt.Sprintf("%q %q: ", DependsOnKeyword, child.DependsOn) + fmt.Sprintf(format, args...)}
-	}
-	if child.DependsOnName == name {
-		return fail("a field can't depend on itself")
-	}
-	dep, ok := s.Properties[child.DependsOnName]
-	if !ok {
-		return fail("no sibling property %q", child.DependsOnName)
-	}
-	if child.DependsOnValue == "" {
-		if dep.Type != TypeBoolean {
-			return fail("%q is a %s: the bare form names a sibling boolean property (use name=value for an enum string)", child.DependsOnName, dep.Type)
-		}
-		return nil
-	}
-	if dep.Type != TypeString || len(dep.Enum) == 0 {
-		return fail("name=value names a sibling string property with an enum, and %q isn't one", child.DependsOnName)
-	}
-	if !slices.Contains(dep.Enum, child.DependsOnValue) {
-		return fail("%q is not one of %s", child.DependsOnValue, strings.Join(dep.Enum, ", "))
-	}
-	return nil
 }
 
 func optString(m map[string]any, key string) (string, error) {
