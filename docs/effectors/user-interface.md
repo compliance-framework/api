@@ -231,7 +231,7 @@ stays active unless:
 | The last repeat (`max_repeats`) is reached | `finished` | Once, instead of that repeat |
 | `when` stops holding | `cleared` | Once |
 | An admin redelivers it, and its latest generation was delivered | `redelivered` | Once per request |
-| `repeat` elapses but the agent hasn't reported the last delivery `applied` | `redelivered` | Once per interval, until a delivery is applied ([below](#repeats-count-applied-deliveries)) |
+| `repeat` elapses but the last delivery didn't take (`failed`, or no report) | `redelivered` | Backing off, at most `max(max_repeats, 3)` times in a row; then `finished` ([below](#repeats-count-applied-deliveries)) |
 
 Every delivery carries a new generation, and the effector drops generations it has already
 applied, so retries and duplicate webhooks can't fire an action twice. If the condition
@@ -267,15 +267,30 @@ either: its next repeat is delivered as `finished`, with the repeat count it rea
 
 #### Repeats count applied deliveries
 
-A repeat only counts toward `max_repeats` when the delivery before it was **applied**: the
-agent reported the effect's current generation with status `applied`. When the repeat is due
-and that report is `failed` (a Slack user that doesn't exist), the delivery failed for good,
-or there's no report yet, the repeat is a **retry** instead: a new generation delivered as
-`redelivered` (the same content), with the repeat count and the state unchanged. The effect
-stays `active` (or `finished`, for a resumed one) and keeps retrying at the `repeat` interval
-until a delivery is applied; the repeats after that count as usual. So an effect whose every
-delivery fails never ends `finished` with its reminders used up: it shows its failed report
-and keeps trying. An action without `repeat` isn't retried this way.
+A repeat only counts toward `max_repeats` when the delivery before it **took**. When a repeat
+is due, the API looks at the agent's report of the effect's current generation:
+
+| Report of the current generation | The due repeat |
+| --- | --- |
+| `applied`, `waiting` or `dismissed` | Counts: delivered as `repeated` (or `finished` at `max_repeats`). A `dismissed` result is never re-applied |
+| `in-progress` | Waits for the next report: nothing is delivered or counted, and the repeat stays due. The API looks again one `repeat` interval later |
+| `failed` (a Slack user that doesn't exist), `unknown`, or none yet (including a delivery that failed for good) | A **retry**: a new generation delivered as `redelivered` (the same content), with the repeat count and the state unchanged |
+
+**Retries back off and stop.** Consecutive retries wait longer each time: the n-th waits
+`min(repeat × 2^(n-1), max(repeat, 1h))` after the delivery before it. With `repeat: 10m`
+that's 10m, 20m, 40m, then 1h; with `repeat: 24h` every retry waits 24h. After
+`max(max_repeats, 3)` consecutive retries (3 when `max_repeats` is unset), the effect
+**gives up**: instead of another retry it's delivered as `finished` and stays finished, its
+failed report kept, so the UI shows a finished effect whose last delivery failed. Any
+counted repeat, a new activation, a subject entering or a clear resets the retries. A
+finished effect that gave up resumes only if its action's `max_repeats` is raised above its
+retries ([above](#how-often-an-action-fires)), or a new subject enters it.
+
+The effect stays `active` (or `finished`, for a resumed one) while it retries; the repeats
+after a delivery that took count as usual. So a failing effect doesn't end `finished` with its
+reminders used up while it never reached anyone, and a target that fails for good (a deleted
+user, an archived repository) stops costing deliveries. An action without `repeat` isn't
+retried this way.
 
 No source has to define when its subjects are "alive", so this works the same for evidence,
 risks, workflows and every other source.

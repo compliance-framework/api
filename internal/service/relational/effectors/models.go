@@ -192,7 +192,12 @@ type Effect struct {
 	Generation int64  `gorm:"not null;default:0"`
 	Transition string `gorm:"type:text"`
 	// RepeatCount counts repeats since the last entry; reset to 0 when a subject enters.
-	RepeatCount  int        `gorm:"not null;default:0"`
+	RepeatCount int `gorm:"not null;default:0"`
+	// RetryCount counts the consecutive due repeats that found the current generation's
+	// delivery not taken (no report, failed or unknown): each was a retry (redelivered), and
+	// the one past the action's retry cap gave the effect up (finished). Reset to 0 by a
+	// counted repeat, an activation, a subject entering and a clear.
+	RetryCount   int        `gorm:"not null;default:0"`
 	ActiveSince  *time.Time `gorm:""`
 	LastRepeatAt *time.Time `gorm:""`
 

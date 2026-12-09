@@ -299,19 +299,42 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	prev := e.State
 	repeat := time.Duration(action.RepeatSeconds) * time.Second
 	repeatDue := repeat > 0 && e.LastRepeatAt != nil && !m.now.Before(e.LastRepeatAt.Add(repeat))
-	// nextRepeat delivers the effect's next repeat: repeated (active), or finished when it
-	// reaches max repeats. The Nth (last) repeat is itself delivered as finished, with
-	// repeat-count N. Only a repeat after an applied delivery counts: when the agent hasn't
-	// reported the current generation applied (it failed, its delivery failed, or no report
-	// yet), the repeat is a retry instead, delivered as redelivered with the state and repeat
-	// count unchanged, and the effect keeps retrying at the repeat interval.
+	// recheck is when a due repeat that delivered nothing (waiting for a report, or for its
+	// retry's backoff) is looked at again.
+	var recheck *time.Time
+	// nextRepeat handles a due repeat. The Nth (last) counted repeat is itself delivered as
+	// finished, with repeat-count N. Only a repeat after a delivery that took counts
+	// (repeatOutcome): the current generation reported applied, waiting or dismissed. One
+	// reported in-progress waits for the next report: nothing is delivered, and the repeat
+	// stays due and is checked again one repeat interval later. Otherwise (no report for the
+	// current generation, failed or unknown) the repeat is a retry, delivered as redelivered
+	// with the state and repeat count unchanged; consecutive retries back off (retryWait), and
+	// the one past the action's retry cap (retryCap) is not sent: the effect gives up, finished,
+	// with its failed report kept.
 	nextRepeat := func() {
-		now := m.now
-		e.LastRepeatAt = &now
-		if !currentApplied(e) {
+		switch repeatOutcome(e) {
+		case repeatWaits:
+			r := m.now.Add(repeat)
+			recheck = &r
+			return
+		case repeatRetries:
+			due := e.LastRepeatAt.Add(retryWait(repeat, e.RetryCount+1))
+			if m.now.Before(due) {
+				recheck = &due
+				return
+			}
+			now := m.now
+			e.LastRepeatAt = &now
+			e.RetryCount++
 			transition = TransitionRedelivered
+			if e.RetryCount > retryCap(action) {
+				transition, e.State = TransitionFinished, effectors.EffectStateFinished
+			}
 			return
 		}
+		now := m.now
+		e.LastRepeatAt = &now
+		e.RetryCount = 0
 		e.RepeatCount++
 		transition, e.State = TransitionRepeated, effectors.EffectStateActive
 		if action.MaxRepeats > 0 && e.RepeatCount >= action.MaxRepeats {
@@ -323,7 +346,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		if prev == effectors.EffectStateActive || prev == effectors.EffectStateFinished {
 			transition = TransitionCleared
 			e.State = effectors.EffectStateInactive
-			e.ActiveSince, e.LastRepeatAt, e.RepeatCount = nil, nil, 0
+			e.ActiveSince, e.LastRepeatAt, e.RepeatCount, e.RetryCount = nil, nil, 0, 0
 		} else if len(subjects) > 0 {
 			e.State = effectors.EffectStatePending
 		} else {
@@ -333,7 +356,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		transition = TransitionActivated
 		e.State = effectors.EffectStateActive
 		now := m.now
-		e.ActiveSince, e.LastRepeatAt, e.RepeatCount = &now, &now, 0
+		e.ActiveSince, e.LastRepeatAt, e.RepeatCount, e.RetryCount = &now, &now, 0, 0
 	case prev == effectors.EffectStateFinished:
 		switch {
 		case len(entered) > 0:
@@ -341,7 +364,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 			transition = TransitionActivated
 			e.State = effectors.EffectStateActive
 			now := m.now
-			e.LastRepeatAt, e.RepeatCount = &now, 0
+			e.LastRepeatAt, e.RepeatCount, e.RetryCount = &now, 0, 0
 		case len(left) > 0:
 			// Subjects left but others still hold: delivered as updated so the plugin can act
 			// on the ones that left (resolve their messages). It stays finished.
@@ -349,7 +372,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		case repeatDue && hasRepeatsLeft(e, action):
 			// The action's repeats were raised (ResumeAction): the effect resumes at its next
 			// repeat, its repeat count kept. Until then it stayed finished, so its state
-			// changes only with a delivered generation. If its last delivery isn't applied,
+			// changes only with a delivered generation. If its last delivery didn't take,
 			// that repeat is a retry (redelivered) and it stays finished.
 			nextRepeat()
 		}
@@ -359,7 +382,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 			transition = TransitionUpdated
 			if len(entered) > 0 {
 				now := m.now
-				e.LastRepeatAt, e.RepeatCount = &now, 0
+				e.LastRepeatAt, e.RepeatCount, e.RetryCount = &now, 0, 0
 			}
 		case repeatDue:
 			nextRepeat()
@@ -373,8 +396,8 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	}
 	if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
 		"state": e.State, "generation": e.Generation, "transition": e.Transition,
-		"repeat_count": e.RepeatCount, "active_since": e.ActiveSince, "last_repeat_at": e.LastRepeatAt,
-		"held": e.Held, "updated_at": m.now,
+		"repeat_count": e.RepeatCount, "retry_count": e.RetryCount, "active_since": e.ActiveSince,
+		"last_repeat_at": e.LastRepeatAt, "held": e.Held, "updated_at": m.now,
 	}).Error; err != nil {
 		return fmt.Errorf("save effect: %w", err)
 	}
@@ -383,6 +406,9 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	resumes := e.State == effectors.EffectStateFinished && hasRepeatsLeft(e, action)
 	if (e.State == effectors.EffectStateActive || resumes) && repeat > 0 && e.LastRepeatAt != nil {
 		r := e.LastRepeatAt.Add(repeat)
+		if recheck != nil {
+			r = *recheck
+		}
 		if next == nil || r.Before(*next) {
 			next = &r
 		}
@@ -393,15 +419,60 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 	return nil
 }
 
-// currentApplied reports whether the agent reported the effect's current generation applied.
-func currentApplied(e *effectors.Effect) bool {
-	return e.AppliedGeneration != nil && *e.AppliedGeneration == e.Generation &&
-		e.AppliedStatus != nil && *e.AppliedStatus == types.EffectStatusApplied
+// What a due repeat does, from the agent's report of the effect's current generation.
+const (
+	repeatCounts  = iota // the delivery took: the repeat counts
+	repeatWaits          // in-progress: wait for the next report
+	repeatRetries        // not taken: retry it
+)
+
+// repeatOutcome is what a due repeat does: it counts when the agent reported the current
+// generation applied, waiting or dismissed (dismissed is never redelivered); it waits on
+// in-progress; anything else (no report for the current generation, including one whose
+// delivery failed for good, failed, or unknown) retries.
+func repeatOutcome(e *effectors.Effect) int {
+	if e.AppliedGeneration == nil || *e.AppliedGeneration != e.Generation || e.AppliedStatus == nil {
+		return repeatRetries
+	}
+	switch *e.AppliedStatus {
+	case types.EffectStatusApplied, types.EffectStatusWaiting, types.EffectStatusDismissed:
+		return repeatCounts
+	case types.EffectStatusInProgress:
+		return repeatWaits
+	}
+	return repeatRetries
 }
 
-// hasRepeatsLeft reports whether the action repeats and the effect is below its max repeats.
+// minRetryCap and maxRetryBackoff bound an effect's consecutive retries: at least
+// minRetryCap of them (max_repeats when higher), each waiting at most an hour (or repeat,
+// when longer) after the last.
+const (
+	minRetryCap     = 3
+	maxRetryBackoff = time.Hour
+)
+
+// retryCap is how many consecutive retries an effect gets before it gives up:
+// max(max_repeats, 3), 3 when max_repeats is unset.
+func retryCap(action *effectors.RuleAction) int {
+	return max(action.MaxRepeats, minRetryCap)
+}
+
+// retryWait is how long the n-th consecutive retry (n >= 1) waits after the previous delivery:
+// min(repeat * 2^(n-1), max(repeat, 1h)).
+func retryWait(repeat time.Duration, n int) time.Duration {
+	limit := max(repeat, maxRetryBackoff)
+	wait := repeat
+	for i := 1; i < n && wait < limit; i++ {
+		wait *= 2
+	}
+	return min(wait, limit)
+}
+
+// hasRepeatsLeft reports whether the action repeats, the effect is below its max repeats and
+// it hasn't given up retrying (retryCap).
 func hasRepeatsLeft(e *effectors.Effect, action *effectors.RuleAction) bool {
-	return action.RepeatSeconds > 0 && (action.MaxRepeats <= 0 || e.RepeatCount < action.MaxRepeats)
+	return action.RepeatSeconds > 0 && (action.MaxRepeats <= 0 || e.RepeatCount < action.MaxRepeats) &&
+		e.RetryCount <= retryCap(action)
 }
 
 // bump records a delivered transition: generation + 1, a history row and a delivery job.
@@ -450,7 +521,7 @@ func (m *Machine) Clear(effectIDs []uuid.UUID, transition string) error {
 		}
 		delivered := e.State == effectors.EffectStateActive || e.State == effectors.EffectStateFinished
 		e.State = effectors.EffectStateInactive
-		e.ActiveSince, e.LastRepeatAt, e.RepeatCount = nil, nil, 0
+		e.ActiveSince, e.LastRepeatAt, e.RepeatCount, e.RetryCount = nil, nil, 0, 0
 		if delivered {
 			if err := m.bump(e, transition, nil, left); err != nil {
 				return err
@@ -458,7 +529,7 @@ func (m *Machine) Clear(effectIDs []uuid.UUID, transition string) error {
 		}
 		if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
 			"state": e.State, "generation": e.Generation, "transition": e.Transition,
-			"repeat_count": 0, "active_since": nil, "last_repeat_at": nil, "held": e.Held, "updated_at": m.now,
+			"repeat_count": 0, "retry_count": 0, "active_since": nil, "last_repeat_at": nil, "held": e.Held, "updated_at": m.now,
 		}).Error; err != nil {
 			return fmt.Errorf("save effect: %w", err)
 		}
@@ -604,11 +675,12 @@ func (m *Machine) RedeliverAction(action *effectors.RuleAction) error {
 
 // ResumeAction resumes the reminders of a rule action whose repeat or max repeats changed:
 // every finished effect on its current agent and effector action that has repeats left
-// (repeat set, and max repeats unset or above its repeat count) gets a tick at its next
-// repeat, last repeat + repeat (at once when that has passed). Nothing changes or is
+// (repeat set, max repeats unset or above its repeat count, and retries left) gets a tick at
+// its next repeat, last repeat + repeat (at once when that has passed). Nothing changes or is
 // delivered now: the effect stays finished until Settle delivers that repeat, as repeated
 // (active again, repeat count kept) or as finished when it reaches the new max repeats (or as
-// a redelivered retry, still finished, when its last delivery isn't applied). An
+// a redelivered retry, still finished, when its last delivery didn't take). An effect that
+// gave up retrying resumes only when the raise lifts its retry cap above its retries. An
 // effect's state changes only together with a delivered generation, which status reports
 // and the agent's held set rely on.
 func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
@@ -620,6 +692,7 @@ func (m *Machine) ResumeAction(action *effectors.RuleAction) error {
 	if action.MaxRepeats > 0 {
 		q = q.Where("repeat_count < ?", action.MaxRepeats)
 	}
+	q = q.Where("retry_count <= ?", retryCap(action))
 	var rows []struct {
 		ID           uuid.UUID
 		LastRepeatAt *time.Time

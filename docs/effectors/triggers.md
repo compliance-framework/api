@@ -40,7 +40,7 @@ stateDiagram-v2
     pending --> inactive: no subject matches any more
     pending --> active: a subject entered (matched for for + delay)
     active --> active: a subject entered or left, exceptions changed, or repeat elapsed
-    active --> finished: last repeat (max_repeats)
+    active --> finished: last repeat (max_repeats), or gave up retrying
     finished --> active: a new subject entered (repeat count reset)
     finished --> active: next repeat after repeats raised (repeated, repeat count kept)
     finished --> finished: a subject left, others still match (updated, no repeats)
@@ -386,9 +386,9 @@ cause deliveries; transitions do:
 | --- | --- | --- |
 | `activated` | The first subject **entered**: it matched for `for`, plus the rule action's `delay` | Once |
 | `updated` | A subject entered or left, or the exceptions changed, while active; or a subject left a finished effect while others still match (it stays finished) | Once per change. A subject entering resets the repeat count |
-| `repeated` | The rule action's `repeat` interval passed since the last entry or repeat, and the agent reported the last delivery `applied` | Once per interval, before the last repeat |
-| `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats` | Once. Raising the action's repeats resumes a finished effect: its next repeat is delivered as `repeated` (active again), or `finished` if it reaches the new `max_repeats` ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
-| `redelivered` | An admin asked to apply it again, and its latest generation was delivered (an undelivered one is re-sent as is, [recovery](wire-interface.md#recovery)); or a repeat was due while the last delivery isn't reported `applied` (failed, undelivered, or unreported): a retry that doesn't count toward `max_repeats` ([repeats count applied deliveries](user-interface.md#repeats-count-applied-deliveries)) | Once per request; once per `repeat` interval until a delivery is applied |
+| `repeated` | The rule action's `repeat` interval passed since the last entry or repeat, and the agent reported the last delivery `applied`, `waiting` or `dismissed` | Once per interval, before the last repeat |
+| `finished` | The last repeat: the `max_repeats`th interval passed and the condition still holds. Delivered instead of that `repeated`, with `repeat-count` = `max_repeats`. Also delivered when the effect gives up retrying (`max(max_repeats, 3)` retries in a row, [repeats count applied deliveries](user-interface.md#repeats-count-applied-deliveries)) | Once. Raising the action's repeats resumes a finished effect: its next repeat is delivered as `repeated` (active again), or `finished` if it reaches the new `max_repeats` ([how often an action fires](user-interface.md#how-often-an-action-fires)) |
+| `redelivered` | An admin asked to apply it again, and its latest generation was delivered (an undelivered one is re-sent as is, [recovery](wire-interface.md#recovery)); or a repeat was due while the last delivery didn't take (reported `failed`, undelivered, or unreported; `in-progress` waits instead): a retry that doesn't count toward `max_repeats` ([repeats count applied deliveries](user-interface.md#repeats-count-applied-deliveries)) | Once per request. Retries back off (`min(repeat × 2^(n-1), max(repeat, 1h))`), at most `max(max_repeats, 3)` in a row, then the effect gives up as `finished` |
 | `cleared` | No subject holds any more | Once |
 | `disabled` | The rule was disabled | Once (as `effect.clear`) |
 
