@@ -274,6 +274,7 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 		RETURNING subject_id`, m.now, e.ID, m.now.Add(-entryDelay)).Scan(&entered).Error; err != nil {
 		return fmt.Errorf("enter subjects: %w", err)
 	}
+	slices.Sort(entered) // RETURNING has no order; history lists them by ID
 	var held struct {
 		Entered     bool
 		NextPending *time.Time
