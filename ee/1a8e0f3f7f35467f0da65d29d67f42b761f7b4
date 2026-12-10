@@ -1,0 +1,6 @@
+lisa-design:
+- precheckRuleName is advisory, run with the request's context on h.db outside the transaction; the in-transaction checkRuleName + asDuplicateName (RuleNameIndex) stay the source of truth for races. Don't drop either.
+- The pre-check skips an empty (trimmed) name and any name fe already rejects (required, NUL) so it never adds a second name error or queries with a NUL byte; non-duplicate DB errors are a 500 via h.internalError.
+- Update always pre-checks with except = the rule's own ID, matching the in-transaction check (which also always runs with &locked.ID), so a rule's own name (any case) is never a false duplicate.
+- Preview does not check names (unchanged). Message text stays "a rule named %q already exists".
+- TestCreateWithParams' invalid-params body got its own name: it reused the created rule's name and now (correctly) also gets the name error.
