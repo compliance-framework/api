@@ -527,6 +527,22 @@ func asDuplicateName(err error, name string) error {
 	return err
 }
 
+// precheckRuleName reports a taken name in fe, so a save gets it in the same 422 as its other
+// field errors instead of only once they are fixed. It skips an empty name or one fe already
+// rejects, and returns only errors other than the duplicate. It is advisory: the save's
+// transaction runs checkRuleName again and effectors.RuleNameIndex settles races.
+func (h *RulesHandler) precheckRuleName(ctx context.Context, fe fieldErrors, name string, except *uuid.UUID) error {
+	if _, bad := fe["name"]; bad || name == "" {
+		return nil
+	}
+	err := checkRuleName(h.db.WithContext(ctx), name, except)
+	if dup := (*duplicateNameError)(nil); errors.As(err, &dup) {
+		fe.add("name", dup.Error())
+		return nil
+	}
+	return err
+}
+
 func forbiddenSource(ctx *echo.Context, src rules.Source) error {
 	return ctx.JSON(http.StatusForbidden, api.Error{Errors: map[string]any{
 		"body": fmt.Sprintf("saving a rule over %s needs read on every %s (type-level %s:read)", src.Name, src.AuthzResource, src.AuthzResource),
@@ -807,6 +823,9 @@ func (h *RulesHandler) Create(ctx *echo.Context) error {
 		if v := h.validateAction(ctx.Request().Context(), fmt.Sprintf("actions[%d].", i), a, kind, trigger.condition(), fe); v != nil {
 			actions = append(actions, v)
 		}
+	}
+	if err := h.precheckRuleName(ctx.Request().Context(), fe, strings.TrimSpace(req.Name), nil); err != nil {
+		return h.internalError(ctx, "create rule", err)
 	}
 	if len(fe) > 0 {
 		return unprocessable(ctx, fe)
