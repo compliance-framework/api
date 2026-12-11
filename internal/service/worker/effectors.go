@@ -21,12 +21,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// Queues of the effector rule engine. The now sweep has its own queue, so a long sweep
-// doesn't hold up evaluations of changed subjects.
+// Queues of the effector rule engine. The now sweep, and backfills and component changes
+// (which walk every evidence stream), have their own queues, so they don't hold up
+// evaluations of changed subjects.
 const (
-	RulesQueue      = "rules"
-	EffectsQueue    = "effects"
-	RulesSweepQueue = "rules-sweep"
+	RulesQueue         = "rules"
+	EffectsQueue       = "effects"
+	RulesSweepQueue    = "rules-sweep"
+	RulesBackfillQueue = "rules-backfill"
 )
 
 // Job kinds of the outbox.
@@ -111,12 +113,14 @@ func deliverInsertOpts() *river.InsertOpts {
 }
 
 // backfillInsertOpts are the insert options of a rules.backfill job (and of a
-// rules.components-changed one, which pages through the streams as a backfill does): unique
-// by its args when an outbox row asked for it (eventID set), so the row's job enqueued after
-// commit and again by the dispatcher is one backfill. River's default unique states include completed,
-// so a quick backfill that already finished isn't run again either.
+// rules.components-changed one, which pages through the streams as a backfill does), on the
+// backfill queue: unique by its args when an outbox row asked for it (eventID set), so the
+// row's job enqueued after commit and again by the dispatcher is one backfill. River's default
+// unique states include completed, so a quick backfill that already finished isn't run again
+// either. Uniqueness isn't by queue, so a job an older API enqueued on the rules queue (where
+// it still runs: workers are registered by kind) is that backfill too.
 func backfillInsertOpts(eventID int64) *river.InsertOpts {
-	opts := &river.InsertOpts{Queue: RulesQueue, MaxAttempts: 5}
+	opts := &river.InsertOpts{Queue: RulesBackfillQueue, MaxAttempts: 5}
 	if eventID != 0 {
 		opts.UniqueOpts = river.UniqueOpts{ByArgs: true}
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compliance-framework/api/internal/config"
 	"github.com/compliance-framework/api/internal/service/effector"
 	"github.com/compliance-framework/api/internal/service/effects"
 	"github.com/compliance-framework/api/internal/service/outbox"
@@ -17,6 +18,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// The rule engine's queues are sized by the effector settings (defaults when unset), and the
+// rules queue fetches more often than River's default so its workers don't idle between
+// fetches.
+func TestAddEffectorQueues(t *testing.T) {
+	cfg := river.Config{Queues: map[string]river.QueueConfig{"email": {MaxWorkers: 3}}}
+	addEffectorQueues(&cfg, nil)
+	assert.Equal(t, river.QueueConfig{MaxWorkers: config.DefaultEffectorRulesWorkers, FetchCooldown: rulesFetchCooldown}, cfg.Queues[RulesQueue])
+	assert.Equal(t, config.DefaultEffectorBackfillWorkers, cfg.Queues[RulesBackfillQueue].MaxWorkers)
+	assert.Equal(t, config.DefaultEffectorDeliveryWorkers, cfg.Queues[EffectsQueue].MaxWorkers)
+	assert.Equal(t, 1, cfg.Queues[RulesSweepQueue].MaxWorkers)
+	assert.Equal(t, 3, cfg.Queues["email"].MaxWorkers, "other queues are kept")
+	assert.Less(t, rulesFetchCooldown, river.FetchCooldownDefault)
+
+	addEffectorQueues(&cfg, &config.EffectorConfig{RulesWorkers: 40, BackfillWorkers: 1, DeliveryWorkers: 4})
+	assert.Equal(t, 40, cfg.Queues[RulesQueue].MaxWorkers)
+	assert.Equal(t, 1, cfg.Queues[RulesBackfillQueue].MaxWorkers)
+	assert.Equal(t, 4, cfg.Queues[EffectsQueue].MaxWorkers)
+}
 
 func TestTickWait(t *testing.T) {
 	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
@@ -73,7 +93,7 @@ func TestEngineJobParams(t *testing.T) {
 	assert.ErrorContains(t, err, "unknown engine job")
 	p, err := engineJobParams(outbox.Job{Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
 	require.NoError(t, err, "a backfill of the whole rule has no payload")
-	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	assert.Equal(t, RulesBackfillQueue, p.InsertOpts.Queue, "backfills don't hold up live evaluations")
 	p, err = engineJobParams(outbox.Job{EventID: 42, Kind: effectors.DomainEventRuleBackfill, SubjectID: effectID})
 	require.NoError(t, err)
 	assert.Equal(t, rules.BackfillArgs{RuleID: effectID, EventID: 42}, p.Args, "the outbox row's ID")
@@ -95,7 +115,7 @@ func TestEngineJobParams(t *testing.T) {
 	p, err = engineJobParams(outbox.Job{EventID: 7, Kind: effectors.DomainEventComponentsChanged, SubjectID: effectID, Payload: []byte(`{"component_ids":["` + component.String() + `"]}`)})
 	require.NoError(t, err)
 	assert.Equal(t, rules.ComponentsChangedArgs{ComponentIDs: []uuid.UUID{component}, EventID: 7}, p.Args)
-	assert.Equal(t, RulesQueue, p.InsertOpts.Queue)
+	assert.Equal(t, RulesBackfillQueue, p.InsertOpts.Queue, "it walks every stream as a backfill does")
 	assert.True(t, p.InsertOpts.UniqueOpts.ByArgs, "one run per outbox row")
 }
 

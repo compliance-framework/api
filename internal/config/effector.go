@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/spf13/viper"
@@ -21,7 +23,27 @@ type EffectorConfig struct {
 	CELCostLimit uint64 `json:"celCostLimit"`
 	// DeliveryTimeout bounds one webhook delivery. CCF_EFFECTOR_DELIVERY_TIMEOUT, default 10s.
 	DeliveryTimeout time.Duration `json:"deliveryTimeout"`
+	// RulesWorkers is how many evaluations of changed subjects (and expiries) a replica runs at
+	// once: the rules queue's workers. CCF_EFFECTOR_RULES_WORKERS, default 20.
+	RulesWorkers int `json:"rulesWorkers"`
+	// BackfillWorkers is how many backfills (a rule against every subject) and component
+	// re-evaluations a replica runs at once, on their own queue so live evaluations never wait
+	// behind them. CCF_EFFECTOR_BACKFILL_WORKERS, default 2.
+	BackfillWorkers int `json:"backfillWorkers"`
+	// DeliveryWorkers is how many effect deliveries, ticks and verifications a replica runs at
+	// once: the effects queue's workers. CCF_EFFECTOR_DELIVERY_WORKERS, default 10.
+	DeliveryWorkers int `json:"deliveryWorkers"`
+
+	// loadErr is a setting LoadEffectorConfig couldn't parse; Validate returns it.
+	loadErr error
 }
+
+// Default queue workers of the rule engine, per replica.
+const (
+	DefaultEffectorRulesWorkers    = 20
+	DefaultEffectorBackfillWorkers = 2
+	DefaultEffectorDeliveryWorkers = 10
+)
 
 // DefaultCELCostLimit is the default CCF_EFFECTOR_CEL_COST_LIMIT.
 const DefaultCELCostLimit uint64 = 100000
@@ -31,11 +53,15 @@ func DefaultEffectorConfig() *EffectorConfig {
 	return &EffectorConfig{
 		CELCostLimit:    DefaultCELCostLimit,
 		DeliveryTimeout: 10 * time.Second,
+		RulesWorkers:    DefaultEffectorRulesWorkers,
+		BackfillWorkers: DefaultEffectorBackfillWorkers,
+		DeliveryWorkers: DefaultEffectorDeliveryWorkers,
 	}
 }
 
 // LoadEffectorConfig reads the CCF_EFFECTOR_* settings, falling back to the default for any
-// value that is unset or not positive.
+// value that is unset or not positive. The worker counts are taken as set: Validate rejects
+// one that isn't an integer or isn't positive.
 func LoadEffectorConfig() *EffectorConfig {
 	cfg := DefaultEffectorConfig()
 	cfg.SigningKeyPath = stripQuotes(viper.GetString("effector_signing_key"))
@@ -47,7 +73,76 @@ func LoadEffectorConfig() *EffectorConfig {
 	if d := viper.GetDuration("effector_delivery_timeout"); d > 0 {
 		cfg.DeliveryTimeout = d
 	}
+	var errs []error
+	for _, w := range []struct {
+		key, env string
+		n        *int
+	}{
+		{"effector_rules_workers", "CCF_EFFECTOR_RULES_WORKERS", &cfg.RulesWorkers},
+		{"effector_backfill_workers", "CCF_EFFECTOR_BACKFILL_WORKERS", &cfg.BackfillWorkers},
+		{"effector_delivery_workers", "CCF_EFFECTOR_DELIVERY_WORKERS", &cfg.DeliveryWorkers},
+	} {
+		n, set, err := intSetting(w.key, w.env)
+		if err != nil {
+			errs = append(errs, err)
+		} else if set {
+			*w.n = n
+		}
+	}
+	cfg.loadErr = errors.Join(errs...)
 	return cfg
+}
+
+// Validate rejects worker counts that aren't integers (as set) or aren't positive: a queue
+// needs at least one worker.
+func (c *EffectorConfig) Validate() error {
+	if c == nil {
+		return nil
+	}
+	if c.loadErr != nil {
+		return c.loadErr
+	}
+	for name, n := range map[string]int{
+		"CCF_EFFECTOR_RULES_WORKERS":    c.RulesWorkers,
+		"CCF_EFFECTOR_BACKFILL_WORKERS": c.BackfillWorkers,
+		"CCF_EFFECTOR_DELIVERY_WORKERS": c.DeliveryWorkers,
+	} {
+		if n <= 0 {
+			return fmt.Errorf("%s must be greater than 0, got %d", name, n)
+		}
+	}
+	return nil
+}
+
+// RulesQueueWorkers is RulesWorkers, defaulted when the config is nil or the value unset.
+func (c *EffectorConfig) RulesQueueWorkers() int {
+	if c == nil {
+		return DefaultEffectorRulesWorkers
+	}
+	return positiveOr(c.RulesWorkers, DefaultEffectorRulesWorkers)
+}
+
+// BackfillQueueWorkers is BackfillWorkers, defaulted when the config is nil or the value unset.
+func (c *EffectorConfig) BackfillQueueWorkers() int {
+	if c == nil {
+		return DefaultEffectorBackfillWorkers
+	}
+	return positiveOr(c.BackfillWorkers, DefaultEffectorBackfillWorkers)
+}
+
+// DeliveryQueueWorkers is DeliveryWorkers, defaulted when the config is nil or the value unset.
+func (c *EffectorConfig) DeliveryQueueWorkers() int {
+	if c == nil {
+		return DefaultEffectorDeliveryWorkers
+	}
+	return positiveOr(c.DeliveryWorkers, DefaultEffectorDeliveryWorkers)
+}
+
+func positiveOr(n, def int) int {
+	if n <= 0 {
+		return def
+	}
+	return n
 }
 
 // Enabled reports whether effectors are on: a signing key is configured. Without one the

@@ -24,6 +24,7 @@ type Config struct {
 	DBDriver                          string
 	DBConnectionString                string
 	DBDebug                           bool
+	DBPool                            *DBPoolConfig
 	JWTSecret                         string
 	JWTPrivateKey                     *rsa.PrivateKey
 	JWTPublicKey                      *rsa.PublicKey
@@ -248,6 +249,19 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 
 	authzConfig := LoadAuthzConfig()
 
+	dbPoolConfig, err := LoadDBPoolConfig()
+	if err == nil {
+		err = dbPoolConfig.Validate()
+	}
+	if err != nil {
+		logger.Fatalw("Invalid database pool config", "error", err)
+	}
+
+	effectorConfig := LoadEffectorConfig()
+	if err := effectorConfig.Validate(); err != nil {
+		logger.Fatalw("Invalid effector config", "error", err)
+	}
+
 	// Worker configuration
 	workerConfig := DefaultWorkerConfig()
 	if viper.IsSet("worker_enabled") {
@@ -281,6 +295,7 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 		DBDriver:                          dbDriver,
 		DBConnectionString:                stripQuotes(viper.GetString("db_connection")),
 		DBDebug:                           viper.GetBool("db_debug"),
+		DBPool:                            dbPoolConfig,
 		JWTSecret:                         stripQuotes(viper.GetString("jwt_secret")),
 		JWTPrivateKey:                     jwtPrivateKey,
 		JWTPublicKey:                      jwtPublicKey,
@@ -311,7 +326,7 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 		Playback:                          LoadPlaybackConfig(),
 		Agents:                            LoadAgentsConfig(),
 		Artifact:                          LoadArtifactConfig(),
-		Effector:                          LoadEffectorConfig(),
+		Effector:                          effectorConfig,
 	}
 
 }

@@ -375,7 +375,7 @@ func NewServiceWithDigest(
 	// Create River client with pgxv5 driver
 	riverConfig := buildRiverConfig(cfg, workers, periodicJobs, aiConfigFromConfig(digestCfg), evidenceBatchConfigFromConfig(digestCfg))
 	if effectorRT != nil {
-		addEffectorQueues(&riverConfig)
+		addEffectorQueues(&riverConfig, digestCfg.Effector)
 	}
 
 	// Create the client
