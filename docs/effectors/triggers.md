@@ -437,6 +437,10 @@ none, so nothing a plugin acts on is lost when generations are skipped or a deli
   state machine updates only the pending subjects that are due and reads whether any subject
   has entered and the earliest pending match from indexes, without loading the effect's
   subjects.
+- Viewing an effect doesn't load all its subjects: `GET /api/effects/{id}` and each effect of
+  `GET /api/rules/{id}/effects` list the first 100, and `GET /api/effects/{id}/subjects` pages
+  through the rest, reading the documents of that page only. Deliveries and the agent's
+  routes always carry every subject.
 - Dispatch is debounced per (rule, subject): bursts for the same subject fold into one
   evaluation.
 - `POST /api/rules/preview` reports how many subjects match and how long evaluation took.

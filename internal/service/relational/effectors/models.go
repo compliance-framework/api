@@ -417,6 +417,8 @@ func EnsureIndexes(db *gorm.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_ccf_rule_errors_key ON ccf_rule_errors (rule_id, COALESCE(rule_action_id, '00000000-0000-0000-0000-000000000000'::uuid), subject_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_ccf_effect_subjects_pending ON ccf_effect_subjects (effect_id, matched_since) WHERE entered_at IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_ccf_effect_subjects_entered ON ccf_effect_subjects (effect_id, entered_at, subject_id) WHERE entered_at IS NOT NULL`,
+		// An effect's subjects in the order its views page them.
+		`CREATE INDEX IF NOT EXISTS idx_ccf_effect_subjects_order ON ccf_effect_subjects (effect_id, matched_since, subject_id)`,
 	}
 	for _, stmt := range stmts {
 		if err := db.Exec(stmt).Error; err != nil {

@@ -5373,7 +5373,7 @@ const docTemplate = `{
         },
         "/effects/{id}": {
             "get": {
-                "description": "One effect, with its subjects and the effect document as it would be delivered now.",
+                "description": "One effect, with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them) and the effect document as it would be delivered now, carrying only the entered subjects among those listed (document-subjects-omitted counts the rest).",
                 "produces": [
                     "application/json"
                 ],
@@ -5615,6 +5615,82 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/effects/{id}/subjects": {
+            "get": {
+                "description": "Every subject of an effect, oldest match first, pending ones (inside for or delay: no entered-at) included, each with the title, link and document the rule saw. Paginated.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Rules"
+                ],
+                "summary": "List an effect's subjects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Effect ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (from 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 100, max 500)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ListResponse-types_EffectSubject"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
@@ -34725,7 +34801,7 @@ const docTemplate = `{
         },
         "/rules/{id}/effects": {
             "get": {
-                "description": "The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, with their subjects. Most recently changed first, paginated.",
+                "description": "The effects of a rule, one per (rule action, target): pending (inside for or delay), active, finished, or inactive, each with its first 100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages through them). Most recently changed first, paginated.",
                 "produces": [
                     "application/json"
                 ],
@@ -44081,12 +44157,16 @@ const docTemplate = `{
                     ]
                 },
                 "document": {
-                    "description": "Document is the effect document as it would be delivered now (GET one only).",
+                    "description": "Document is the effect document as it would be delivered now (GET one only), except\nthat its trigger carries only the entered subjects among those listed in subjects.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.EffectorWebhook"
                         }
                     ]
+                },
+                "document-subjects-omitted": {
+                    "description": "DocumentSubjectsOmitted counts the entered subjects the document leaves out (GET one only).",
+                    "type": "integer"
                 },
                 "effector-action": {
                     "type": "string"
@@ -44118,10 +44198,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subjects": {
+                    "description": "Subjects are the effect's first 100 subjects, oldest match first; GET\n/effects/{id}/subjects pages through them all.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.effectSubjectResponse"
                     }
+                },
+                "subjects-total": {
+                    "description": "SubjectsTotal counts all the effect's subjects, listed or not.",
+                    "type": "integer"
                 },
                 "target": {
                     "type": "string"
@@ -56729,6 +56814,29 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/templates.subjectTemplateResponse"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "totalPages": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.ListResponse-types_EffectSubject": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EffectSubject"
                     }
                 },
                 "limit": {

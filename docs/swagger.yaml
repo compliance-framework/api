@@ -3826,8 +3826,13 @@ definitions:
       document:
         allOf:
         - $ref: '#/definitions/types.EffectorWebhook'
-        description: Document is the effect document as it would be delivered now
-          (GET one only).
+        description: |-
+          Document is the effect document as it would be delivered now (GET one only), except
+          that its trigger carries only the entered subjects among those listed in subjects.
+      document-subjects-omitted:
+        description: DocumentSubjectsOmitted counts the entered subjects the document
+          leaves out (GET one only).
+        type: integer
       effector-action:
         type: string
       generation:
@@ -3851,9 +3856,15 @@ definitions:
         description: State is pending (inside for/delay), active, finished or inactive.
         type: string
       subjects:
+        description: |-
+          Subjects are the effect's first 100 subjects, oldest match first; GET
+          /effects/{id}/subjects pages through them all.
         items:
           $ref: '#/definitions/handler.effectSubjectResponse'
         type: array
+      subjects-total:
+        description: SubjectsTotal counts all the effect's subjects, listed or not.
+        type: integer
       target:
         type: string
       transition:
@@ -12388,6 +12399,21 @@ definitions:
       totalPages:
         type: integer
     type: object
+  service.ListResponse-types_EffectSubject:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/types.EffectSubject'
+        type: array
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
   service.ListResponse-uuid_UUID:
     properties:
       data:
@@ -18180,8 +18206,10 @@ paths:
       - Rules
   /effects/{id}:
     get:
-      description: One effect, with its subjects and the effect document as it would
-        be delivered now.
+      description: One effect, with its first 100 subjects (subjects-total counts
+        them all; GET /effects/{id}/subjects pages through them) and the effect document
+        as it would be delivered now, carrying only the entered subjects among those
+        listed (document-subjects-omitted counts the rest).
       parameters:
       - description: Effect ID
         in: path
@@ -18348,6 +18376,57 @@ paths:
       security:
       - OAuth2Password: []
       summary: Redeliver an effect
+      tags:
+      - Rules
+  /effects/{id}/subjects:
+    get:
+      description: 'Every subject of an effect, oldest match first, pending ones (inside
+        for or delay: no entered-at) included, each with the title, link and document
+        the rule saw. Paginated.'
+      parameters:
+      - description: Effect ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page number (from 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 100, max 500)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.ListResponse-types_EffectSubject'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: List an effect's subjects
       tags:
       - Rules
   /evidence:
@@ -37641,8 +37720,9 @@ paths:
   /rules/{id}/effects:
     get:
       description: 'The effects of a rule, one per (rule action, target): pending
-        (inside for or delay), active, finished, or inactive, with their subjects.
-        Most recently changed first, paginated.'
+        (inside for or delay), active, finished, or inactive, each with its first
+        100 subjects (subjects-total counts them all; GET /effects/{id}/subjects pages
+        through them). Most recently changed first, paginated.'
       parameters:
       - description: Rule ID
         in: path
