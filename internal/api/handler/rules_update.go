@@ -63,6 +63,9 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 	if ok && !h.canReadSource(ctx, trigger.source) {
 		return forbiddenSource(ctx, trigger.source)
 	}
+	if err := h.precheckRuleName(ctx.Request().Context(), fe, strings.TrimSpace(req.Name), &rule.ID); err != nil {
+		return h.internalError(ctx, "update rule", err)
+	}
 	if len(fe) > 0 {
 		return unprocessable(ctx, fe)
 	}

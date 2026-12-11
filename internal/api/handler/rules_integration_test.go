@@ -430,6 +430,7 @@ func (suite *RulesApiIntegrationSuite) TestCreateWithParams() {
 
 	// Invalid params: 422 with a field per failing path.
 	bad := suite.validRule()
+	bad["name"] = "Invalid params"
 	ruleAction(bad, 0)["params"] = map[string]any{
 		"layout": "detailed", "colour": "red", "mention": "yes",
 		"on": map[string]any{"repeated": map[string]any{"text": strings.Repeat("x", 51)}},
@@ -526,6 +527,62 @@ func (suite *RulesApiIntegrationSuite) TestRuleNamesAreUnique() {
 	err := suite.DB.Create(&dup).Error
 	suite.Require().Error(err)
 	suite.Contains(err.Error(), effectors.RuleNameIndex)
+}
+
+// A taken name is reported in the same 422 as the save's other field errors, on create and
+// update; a rule's own name is never reported as taken.
+func (suite *RulesApiIntegrationSuite) TestDuplicateNameWithOtherFieldErrors() {
+	first := suite.createRule()
+	taken := fmt.Sprintf("a rule named %q already exists", first.Name)
+
+	body := suite.validRule()
+	ruleAction(body, 0)["params"] = map[string]any{"on": map[string]any{"activated": map[string]any{"title": "{{.Nope}}"}}}
+	rec := suite.do("POST", "/api/rules", body)
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	errs := suite.errorsOf(rec)
+	suite.Equal(taken, errs["name"])
+	suite.Contains(errs["actions[0].params.on.activated.title"], "unknown variable .Nope")
+	suite.Len(errs, 2, "both errors in one response")
+
+	rec = suite.do("POST", "/api/rules", suite.validRule())
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	suite.Equal(map[string]any{"name": taken}, suite.errorsOf(rec), "a valid save with a taken name gets only the name error")
+
+	other := suite.validRule()
+	other["name"] = "Another rule"
+	rec = suite.do("POST", "/api/rules", other)
+	suite.Require().Equal(201, rec.Code, rec.Body.String())
+	second := decodeData[ruleResponse](suite, rec)
+
+	rename := suite.validRule()
+	rename["trigger"].(map[string]any)["when"] = `subject.staus == "x"`
+	rec = suite.do("PUT", "/api/rules/"+second.ID.String(), rename)
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	errs = suite.errorsOf(rec)
+	suite.Equal(taken, errs["name"])
+	suite.Contains(errs["trigger.when"], "undefined field 'staus'")
+	suite.Len(errs, 2, "both errors in one response")
+
+	rec = suite.do("PUT", "/api/rules/"+second.ID.String(), suite.validRule())
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	suite.Equal(map[string]any{"name": taken}, suite.errorsOf(rec), "a valid update to a taken name gets only the name error")
+
+	own := suite.validRule()
+	own["name"] = "ANOTHER RULE"
+	own["trigger"].(map[string]any)["when"] = `subject.staus == "x"`
+	rec = suite.do("PUT", "/api/rules/"+second.ID.String(), own)
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	errs = suite.errorsOf(rec)
+	suite.NotContains(errs, "name", "a rule's own name isn't taken")
+	suite.Contains(errs["trigger.when"], "undefined field 'staus'")
+
+	// A name that is already a field error isn't looked up.
+	blank := suite.validRule()
+	blank["name"] = "  "
+	ruleAction(blank, 0)["params"] = map[string]any{"on": map[string]any{"activated": map[string]any{"title": "{{.Nope}}"}}}
+	rec = suite.do("POST", "/api/rules", blank)
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	suite.Equal("required", suite.errorsOf(rec)["name"])
 }
 
 // A rule is created with at least one action, and keeps at least one; a preview needs none.
