@@ -6,3 +6,6 @@ lisa-design:
 - No format assertion is enabled: same compiler settings as go-oscal, so "valid" means what go-oscal's validator says.
 - CCF_OSCAL_IMPORT_VALIDATION: unknown values are fatal at startup (same as other enum configs), empty means warn. Not wired yet (phase 5).
 - Benchmark uses the repository's existing testdata/sp800_53_catalog.json (10 MB 800-53 rev5): ~92 ms/op on an M4 Pro.
+
+lisa-selfreview:
+- pass 1: approve, no findings (checked core/go/repo-api rules: config in .env.example, tests for every branch of Validate, schema shared read-only after sync.Once, no route changes so swag unchanged). make lint reports 6 pre-existing issues in files this PR does not touch (workflows reflect.Ptr inline, deprecated SSP ProfileID in worker tests).
