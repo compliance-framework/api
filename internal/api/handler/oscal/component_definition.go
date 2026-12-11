@@ -18,6 +18,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/relational"
 )
 
@@ -39,6 +40,7 @@ func (h *ComponentDefinitionHandler) Register(api *echo.Group, guard middleware.
 	api.GET("/:id", h.Get, guard.Read())                                                                                                               // integration tested
 	api.PUT("/:id", h.Update, guard.Update())                                                                                                          // integration tested
 	api.GET("/:id/full", h.Full, guard.Read())                                                                                                         // manually tested
+	api.GET("/:id/export", h.Export, guard.Read())                                                                                                     // integration tested
 	api.GET("/:id/import-component-definitions", h.GetImportComponentDefinitions, guard.Read())                                                        // manually tested
 	api.POST("/:id/import-component-definitions", h.CreateImportComponentDefinitions, guard.Create())                                                  // integration tested
 	api.PUT("/:id/import-component-definitions", h.UpdateImportComponentDefinitions, guard.Update())                                                   // to test
@@ -2266,4 +2268,22 @@ func (h *ComponentDefinitionHandler) UpdateCapability(ctx *echo.Context) error {
 	}
 
 	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.Capability]{Data: oscalCapability})
+}
+
+// Export godoc
+//
+//	@Summary		Export a Component Definition as OSCAL
+//	@Description	Returns the component definition as a complete OSCAL 1.1.3 component-definition document that passes schema validation, as a file download. The body is the bare OSCAL document ({"component-definition": {...}}), not wrapped in the usual data envelope. The whole metadata tree, back-matter and the parties of every responsible role are included, required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC.
+//	@Tags			Component Definitions
+//	@Produce		json
+//	@Param			id	path		string	true	"Component Definition ID"
+//	@Success		200	{object}	ComponentDefinitionDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/component-definitions/{id}/export [get]
+func (h *ComponentDefinitionHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypeComponentDefinition, export.ComponentDefinition)
 }

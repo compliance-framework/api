@@ -15403,6 +15403,64 @@ const docTemplate = `{
                 ]
             }
         },
+        "/oscal/component-definitions/{id}/export": {
+            "get": {
+                "description": "Returns the component definition as a complete OSCAL 1.1.3 component-definition document that passes schema validation, as a file download. The body is the bare OSCAL document ({\"component-definition\": {...}}), not wrapped in the usual data envelope. The whole metadata tree, back-matter and the parties of every responsible role are included, required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Component Definitions"
+                ],
+                "summary": "Export a Component Definition as OSCAL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Component Definition ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ComponentDefinitionDocument"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/component-definitions/{id}/full": {
             "get": {
                 "description": "Retrieves a complete Component Definition by its ID, including all metadata and revisions.",
@@ -18243,6 +18301,64 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handler.GenericDataResponse-oscal_ProfileComplianceProgress"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/oscal/profiles/{id}/export": {
+            "get": {
+                "description": "Returns the profile as a complete OSCAL 1.1.3 profile document that passes schema validation, as a file download. The body is the bare OSCAL document ({\"profile\": {...}}), not wrapped in the usual data envelope. The whole metadata tree and back-matter are included, required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. A profile with no imports gets one import of a back-matter resource marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profile"
+                ],
+                "summary": "Export a Profile as OSCAL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ProfileDocument"
                         }
                     },
                     "400": {
@@ -46800,6 +46916,14 @@ const docTemplate = `{
                 }
             }
         },
+        "oscal.ComponentDefinitionDocument": {
+            "type": "object",
+            "properties": {
+                "component-definition": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.ComponentDefinition"
+                }
+            }
+        },
         "oscal.ControlExportOffer": {
             "type": "object",
             "properties": {
@@ -47160,6 +47284,14 @@ const docTemplate = `{
                 },
                 "unknown": {
                     "type": "integer"
+                }
+            }
+        },
+        "oscal.ProfileDocument": {
+            "type": "object",
+            "properties": {
+                "profile": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.Profile"
                 }
             }
         },

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -195,4 +196,39 @@ func TestBuildCatalogTree(t *testing.T) {
 	assert.Equal(t, []string{"g2"}, cids(topGroups[1].Controls))
 	require.Equal(t, []string{"c1.1"}, cids(topControls[0].Controls))
 	assert.Equal(t, []string{"c1.1.1"}, cids(topControls[0].Controls[0].Controls))
+}
+
+func TestFillProfileImports(t *testing.T) {
+	id := uuid.MustParse("0b8c0d0e-9a39-4c62-8f0a-5b1a5c6b2f11")
+
+	t.Run("a profile that imports nothing gets a placeholder import", func(t *testing.T) {
+		existing := oscalTypes_1_1_3.Resource{UUID: "1f3a3f0a-2b57-4a0b-8d4b-2c3e0a1b9c55", Title: "Kept"}
+		doc := &oscalTypes_1_1_3.Profile{BackMatter: &oscalTypes_1_1_3.BackMatter{Resources: &[]oscalTypes_1_1_3.Resource{existing}}}
+		fillProfileImports(doc, id)
+
+		require.Len(t, doc.Imports, 1)
+		require.NotNil(t, doc.Imports[0].IncludeAll)
+		resources := *doc.BackMatter.Resources
+		require.Len(t, resources, 2)
+		assert.Equal(t, existing, resources[0])
+		placeholder := resources[1]
+		assert.Equal(t, "#"+placeholder.UUID, doc.Imports[0].Href)
+		assert.Equal(t, &[]oscalTypes_1_1_3.Property{PlaceholderProp()}, placeholder.Props)
+
+		again := &oscalTypes_1_1_3.Profile{}
+		fillProfileImports(again, id)
+		assert.Equal(t, doc.Imports, again.Imports, "the same profile always gets the same placeholder")
+		assert.NotEqual(t, doc.Imports, func() []oscalTypes_1_1_3.Import {
+			other := &oscalTypes_1_1_3.Profile{}
+			fillProfileImports(other, uuid.New())
+			return other.Imports
+		}(), "another profile gets another one")
+	})
+
+	t.Run("a profile with imports is left alone", func(t *testing.T) {
+		doc := &oscalTypes_1_1_3.Profile{Imports: []oscalTypes_1_1_3.Import{{Href: "#x"}}}
+		fillProfileImports(doc, id)
+		assert.Equal(t, []oscalTypes_1_1_3.Import{{Href: "#x"}}, doc.Imports)
+		assert.Nil(t, doc.BackMatter)
+	})
 }

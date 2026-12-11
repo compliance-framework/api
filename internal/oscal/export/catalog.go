@@ -2,7 +2,6 @@ package export
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -12,50 +11,12 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational"
 )
 
-// documentPreloads load a document's whole metadata tree and its back-matter. Only the SSP's
-// /full handler loads the metadata tree today; every other /full drops roles, parties,
-// locations and responsible parties.
-var documentPreloads = []string{
-	"Metadata",
-	"Metadata.Revisions",
-	"Metadata.Roles",
-	"Metadata.Parties",
-	"Metadata.Parties.Locations",
-	"Metadata.Parties.MemberOfOrganizations",
-	"Metadata.ResponsibleParties",
-	"Metadata.ResponsibleParties.Parties",
-	"Metadata.Locations",
-	"Metadata.Actions",
-	"Metadata.Actions.ResponsibleParties",
-	"Metadata.Actions.ResponsibleParties.Parties",
-	"BackMatter",
-}
-
-// preload adds paths, then back-matter resources in the order they were inserted.
-func preload(db *gorm.DB, paths []string) *gorm.DB {
-	for _, p := range paths {
-		db = db.Preload(p)
-	}
-	return db.Preload("BackMatter.Resources", func(db *gorm.DB) *gorm.DB { return db.Order(relational.InsertOrderColumn) })
-}
-
-// first loads one document root by ID, translating a missing row into ErrNotFound.
-func first(db *gorm.DB, dest any, typ string, id uuid.UUID) error {
-	if err := db.First(dest, "id = ?", id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("%s %s: %w", typ, id, ErrNotFound)
-		}
-		return fmt.Errorf("load %s %s: %w", typ, id, err)
-	}
-	return nil
-}
-
 // Catalog exports the catalog id as a complete OSCAL catalog document.
 func Catalog(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error) {
 	db = db.WithContext(ctx)
 
 	var catalog relational.Catalog
-	if err := first(preload(db, documentPreloads), &catalog, TypeCatalog, id); err != nil {
+	if err := first(preloadDocument(db, nil, nil), &catalog, TypeCatalog, id); err != nil {
 		return nil, err
 	}
 	groups, controls, err := loadCatalogTree(db, id)
@@ -75,11 +36,11 @@ func Catalog(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error) {
 // siblings by id.
 func loadCatalogTree(db *gorm.DB, catalogID uuid.UUID) ([]relational.Group, []relational.Control, error) {
 	var groups []relational.Group
-	if err := db.Where("catalog_id = ?", catalogID).Order(relational.InsertOrderColumn).Find(&groups).Error; err != nil {
+	if err := db.Where("catalog_id = ?", catalogID).Scopes(inInsertOrder).Find(&groups).Error; err != nil {
 		return nil, nil, fmt.Errorf("load groups of catalog %s: %w", catalogID, err)
 	}
 	var controls []relational.Control
-	if err := db.Where("catalog_id = ?", catalogID).Order(relational.InsertOrderColumn).Find(&controls).Error; err != nil {
+	if err := db.Where("catalog_id = ?", catalogID).Scopes(inInsertOrder).Find(&controls).Error; err != nil {
 		return nil, nil, fmt.Errorf("load controls of catalog %s: %w", catalogID, err)
 	}
 	return groups, controls, nil

@@ -22,6 +22,18 @@ type CatalogDocument struct {
 	Catalog oscalTypes_1_1_3.Catalog `json:"catalog"`
 }
 
+// ProfileDocument is the body of GET /oscal/profiles/{id}/export: a bare OSCAL profile
+// document, without the data envelope.
+type ProfileDocument struct {
+	Profile oscalTypes_1_1_3.Profile `json:"profile"`
+}
+
+// ComponentDefinitionDocument is the body of GET /oscal/component-definitions/{id}/export:
+// a bare OSCAL component definition document, without the data envelope.
+type ComponentDefinitionDocument struct {
+	ComponentDefinition oscalTypes_1_1_3.ComponentDefinition `json:"component-definition"`
+}
+
 type exporter func(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error)
 
 // serveExport answers an /export route. It returns the bare OSCAL document as an

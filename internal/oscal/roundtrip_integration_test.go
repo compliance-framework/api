@@ -94,10 +94,11 @@ func (s *RoundTripSuite) importDocument(name string, doc []byte) {
 	s.Require().True(resp.Data.Results[0].Success, resp.Data.Results[0].Message)
 }
 
-// create posts a JSON body to one of the UI's create routes and expects a 201.
+// create posts a JSON body to one of the UI's create routes and expects it to succeed
+// (most answer 201, some 200).
 func (s *RoundTripSuite) create(path string, body string) {
 	rec := s.do(http.MethodPost, path, []byte(body), echo.MIMEApplicationJSON)
-	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+	s.Require().Contains([]int{http.StatusOK, http.StatusCreated}, rec.Code, rec.Body.String())
 }
 
 // export fetches GET /api/oscal/{collection}/{id}/export, checks the response is a valid
@@ -343,4 +344,149 @@ func (s *RoundTripSuite) TestExportErrors() {
 		s.server.E().ServeHTTP(rec, req)
 		s.Equal(http.StatusUnauthorized, rec.Code)
 	})
+}
+
+// sp80053CatalogUUID is the catalog the FedRAMP profile fixtures import through their
+// back-matter's application/ccf+oscal+json link.
+const sp80053CatalogUUID = "9b0c9c43-2722-4bbb-b132-13d34fb94d45"
+
+func (s *RoundTripSuite) TestProfileRoundTrip() {
+	for _, name := range []string{
+		"profile_fedramp_low.json",
+		"profile_fedramp_low_impact_saas.json",
+		"profile_fedramp_high.json",
+	} {
+		s.Run(name, func() {
+			s.SetupTest()
+			doc := s.fixture(name)
+			problems, err := validation.Validate(doc)
+			s.Require().NoError(err)
+			s.Require().Empty(problems, "the fixture must be valid OSCAL 1.1.3")
+
+			// Profile import resolves controls against the imported catalog, so it needs
+			// the catalog first.
+			s.importDocument("sp800_53_catalog.json", s.fixture("sp800_53_catalog.json"))
+			s.importDocument(name, doc)
+			s.assertSameDocument(doc, s.export("profiles", export.TypeProfile, rootUUID(doc, export.TypeProfile)))
+		})
+	}
+}
+
+// profileDraft is what the UI's profile form posts.
+func profileDraft(id string) string {
+	return fmt.Sprintf(`{
+		"uuid": %q,
+		"metadata": {"title": "Draft profile"},
+		"merge": {"as-is": true},
+		"imports": [],
+		"modify": {"set-parameters": [], "alters": []},
+		"back-matter": {"resources": []}
+	}`, id)
+}
+
+// TestProfileDraft: a profile with no imports exports with one import of a back-matter
+// resource marked as a placeholder, and nothing else made up. Once it imports a catalog,
+// the placeholder goes.
+func (s *RoundTripSuite) TestProfileDraft() {
+	id := uuid.NewString()
+	s.create("/api/oscal/profiles", profileDraft(id))
+
+	first := s.export("profiles", export.TypeProfile, id)
+	s.Equal(first, s.export("profiles", export.TypeProfile, id), "the placeholder is the same on every export")
+
+	var got struct {
+		Profile struct {
+			Metadata struct {
+				Version string `json:"version"`
+			} `json:"metadata"`
+			Imports []struct {
+				Href       string          `json:"href"`
+				IncludeAll json.RawMessage `json:"include-all"`
+			} `json:"imports"`
+			Merge      map[string]any `json:"merge"`
+			BackMatter struct {
+				Resources []struct {
+					UUID  string           `json:"uuid"`
+					Props []map[string]any `json:"props"`
+				} `json:"resources"`
+			} `json:"back-matter"`
+		} `json:"profile"`
+	}
+	s.Require().NoError(json.Unmarshal(first, &got))
+	s.Equal(export.DefaultVersion, got.Profile.Metadata.Version)
+	s.Equal(map[string]any{"as-is": true}, got.Profile.Merge)
+	s.Require().Len(got.Profile.Imports, 1)
+	s.JSONEq(`{}`, string(got.Profile.Imports[0].IncludeAll))
+	s.Require().Len(got.Profile.BackMatter.Resources, 1)
+	resource := got.Profile.BackMatter.Resources[0]
+	s.Equal("#"+resource.UUID, got.Profile.Imports[0].Href)
+	s.Equal([]map[string]any{{"name": export.PlaceholderName, "ns": export.PlaceholderNS, "value": export.PlaceholderValue}}, resource.Props)
+	s.Equal(1, bytes.Count(first, []byte(export.PlaceholderNS)), "the resource is the only placeholder")
+
+	s.importDocument("catalog.json", s.fixture("basic-catalog.json"))
+	rec := s.do(http.MethodPost, "/api/oscal/profiles/"+id+"/imports/add", []byte(`{"type":"catalog","uuid":"74c8ba1e-5cd4-4ad1-bbfd-d888e2f6c724"}`), echo.MIMEApplicationJSON)
+	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+	s.False(hasPlaceholder(s.export("profiles", export.TypeProfile, id)))
+}
+
+// TestProfileStableReexport: a profile built in the UI, exported, imported under a new
+// UUID and exported again gives the same document apart from the UUID. (A profile that
+// still has the placeholder import can't be re-imported until the importer removes
+// placeholders, phase 5 of the plan.)
+func (s *RoundTripSuite) TestProfileStableReexport() {
+	s.importDocument("catalog.json", s.fixture("basic-catalog.json"))
+	id := uuid.NewString()
+	s.create("/api/oscal/profiles", profileDraft(id))
+	rec := s.do(http.MethodPost, "/api/oscal/profiles/"+id+"/imports/add", []byte(`{"type":"catalog","uuid":"74c8ba1e-5cd4-4ad1-bbfd-d888e2f6c724"}`), echo.MIMEApplicationJSON)
+	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+	first := s.export("profiles", export.TypeProfile, id)
+
+	newID := uuid.NewString()
+	renamed := bytes.Replace(first, []byte(id), []byte(newID), 1)
+	s.importDocument("draft.json", renamed)
+	s.assertSameDocument(renamed, s.export("profiles", export.TypeProfile, newID))
+}
+
+func (s *RoundTripSuite) TestComponentDefinitionRoundTrip() {
+	for _, name := range []string{
+		"aws.json",    // local-dev component_def_aws.json
+		"django.json", // local-dev component_def_django.json
+		"sp800-53-component.json",
+	} {
+		s.Run(name, func() {
+			s.SetupTest()
+			doc := s.fixture(name)
+			problems, err := validation.Validate(doc)
+			s.Require().NoError(err)
+			s.Require().Empty(problems, "the fixture must be valid OSCAL 1.1.3")
+
+			s.importDocument(name, doc)
+			s.assertSameDocument(doc, s.export("component-definitions", export.TypeComponentDefinition, rootUUID(doc, export.TypeComponentDefinition)))
+		})
+	}
+}
+
+// TestComponentDefinitionDraft builds a component definition through the UI's routes; it
+// exports valid with no placeholders, and re-exports the same after a re-import.
+func (s *RoundTripSuite) TestComponentDefinitionDraft() {
+	id := uuid.NewString()
+	s.create("/api/oscal/component-definitions", fmt.Sprintf(`{"uuid":%q,"metadata":{"title":"Draft component definition","remarks":""}}`, id))
+	s.False(hasPlaceholder(s.export("component-definitions", export.TypeComponentDefinition, id)))
+
+	s.create("/api/oscal/component-definitions/"+id+"/components", fmt.Sprintf(`[{"uuid":%q,"type":"software","title":"Web app","description":"The app","purpose":"Serve users"}]`, uuid.NewString()))
+	first := s.export("component-definitions", export.TypeComponentDefinition, id)
+	s.False(hasPlaceholder(first))
+
+	newID := uuid.NewString()
+	renamed := bytes.Replace(first, []byte(id), []byte(newID), 1)
+	// Component UUIDs are global keys, so the copy needs its own.
+	var doc map[string]map[string]any
+	s.Require().NoError(json.Unmarshal(renamed, &doc))
+	components := doc[export.TypeComponentDefinition]["components"].([]any)
+	components[0].(map[string]any)["uuid"] = uuid.NewString()
+	renamed, err := json.Marshal(doc)
+	s.Require().NoError(err)
+
+	s.importDocument("draft.json", renamed)
+	s.assertSameDocument(renamed, s.export("component-definitions", export.TypeComponentDefinition, newID))
 }
