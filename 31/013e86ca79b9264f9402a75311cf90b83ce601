@@ -1,0 +1,2 @@
+lisa-addressed:
+- CI golangci-lint (shared config, errorlint) flagged the type assertion on the validator's error: now errors.As.
