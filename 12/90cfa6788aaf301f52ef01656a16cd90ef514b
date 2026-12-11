@@ -1,0 +1,9 @@
+lisa-design:
+- Export pipeline fills and normalizes on the go-oscal struct (typed), then prunes on the JSON tree. Pruning removes nulls and empty arrays children-first and never removes {}.
+- Datetimes go to UTC by a reflection walk over the go-oscal document (every time.Time / *time.Time), not by guessing which JSON strings are dates.
+- Catalog groups/controls: two queries (all groups, all controls of the catalog) and an in-memory tree keyed by (parent_type, parent_id); each parent's children are taken once so a self-parented row cannot loop. Rows unreachable from the root are dropped.
+- Sibling order: Postgres physical order is NOT insertion order (FSM fills earlier pages; SOC2 import reordered cc7.x), and the (catalog_id,id) PK index sorts by id. So groups, controls and back_matter_resources get a Postgres-only `seq bigserial` column added by relational.MigrateInsertOrder (raw SQL, guarded so ALTER TABLE only runs when missing). It is deliberately NOT a model field: GORM never writes it, and on the SQLite unit tests an autoIncrement field replaces the composite primary key (broke evidence + workflow tests). Existing rows get numbered in physical order when the column is added.
+- metadata.last-modified fallback: CCF's document tables have no updated_at, so published, then the export time.
+- No dedicated metric for invalid exports: oscal handlers have no access to the metrics registry, and echoprometheus already counts the 500 per route. The problems are logged with type and id.
+- /export returns the bare document with Content-Disposition attachment; swagger documents it as handler-local CatalogDocument (etc.) types, not GenericDataResponse.
+- Round-trip test refreshes the database per fixture: roles are stored by id across documents (store-side, phase 5), so two fixtures with the same role id would collide.
