@@ -56,6 +56,7 @@ type Config struct {
 	Lineage                           *LineageConfig
 	SSPScope                          *SSPScopeConfig
 	SSPTemplate                       *SSPTemplateConfig
+	OSCAL                             *OSCALConfig
 }
 
 func NewConfig(logger *zap.SugaredLogger) *Config {
@@ -257,6 +258,11 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 		logger.Fatalw("Invalid database pool config", "error", err)
 	}
 
+	oscalConfig, err := LoadOSCALConfig()
+	if err != nil {
+		logger.Fatalw("Invalid OSCAL config", "error", err)
+	}
+
 	effectorConfig := LoadEffectorConfig()
 	if err := effectorConfig.Validate(); err != nil {
 		logger.Fatalw("Invalid effector config", "error", err)
@@ -327,6 +333,7 @@ func NewConfig(logger *zap.SugaredLogger) *Config {
 		Agents:                            LoadAgentsConfig(),
 		Artifact:                          LoadArtifactConfig(),
 		Effector:                          effectorConfig,
+		OSCAL:                             oscalConfig,
 	}
 
 }
