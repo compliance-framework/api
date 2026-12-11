@@ -1,0 +1,8 @@
+lisa-design:
+- Validator compiles one schema per document type (the branches of the 1.1.3 schema's root oneOf, via "<schema>#/oneOf/N") and picks the branch by the document's root key. Validating against the whole oneOf reports six "missing property 'profile'..." noise problems for every broken document.
+- A document without exactly one known root key ($schema aside), or that isn't JSON, gives ONE problem at pointer "" instead of the schema's noise.
+- Problems are the leaves of the jsonschema error tree, deduplicated, sorted by (pointer, message), then capped at 100: the validator's traversal order isn't stable, so sorting first keeps the same document's problems identical across calls.
+- go-oscal keeps its schema files in an internal package; the bytes are reached through validation.NewValidatorDesiredVersion(stub, "1.1.3").GetValidationParams(), once, under sync.Once. go-oscal's Validator.Validate is never called (it recompiles, ~10 ms).
+- No format assertion is enabled: same compiler settings as go-oscal, so "valid" means what go-oscal's validator says.
+- CCF_OSCAL_IMPORT_VALIDATION: unknown values are fatal at startup (same as other enum configs), empty means warn. Not wired yet (phase 5).
+- Benchmark uses the repository's existing testdata/sp800_53_catalog.json (10 MB 800-53 rev5): ~92 ms/op on an M4 Pro.
