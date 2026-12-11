@@ -558,7 +558,7 @@ doesn't have (`subject.labels["owner"]`), a division by zero, a list index out o
 - The validator **warns** about unguarded map lookups when the rule is saved, and suggests a
   guard (`"owner" in subject.labels && …`). A target expression only runs for subjects the
   rule's condition holds for, so the condition's guards count for it: with `when:
-  '"owner" in subject.labels && …'`, the target `"slack-handle:" + subject.labels["owner"]`
+  '"owner" in subject.labels && …'`, the target `"slack-username:" + subject.labels["owner"]`
   doesn't warn. Only guards that hold whenever the condition is true count: guards joined
   with `&&` at the top of `when` (state rules) or `if` (event rules), not ones under `||`, `!`
   or a ternary. They guard the real `subject`, never a macro's variable: in
