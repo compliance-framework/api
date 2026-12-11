@@ -1,2 +1,5 @@
 lisa-addressed:
 - pass 1 fixes: handler unit tests for serveExport (200 headers, 400, 404, InvalidError 500 with logged problems, generic 500); plan doc now says last-modified falls back to published/export time, no dedicated metric, and documents the seq column.
+
+lisa-selfreview:
+- pass 2: approve. Noted for the PR body: adding seq rewrites groups/controls/back_matter_resources once on first boot (volatile default), holding ACCESS EXCLUSIVE for the rewrite.
