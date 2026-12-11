@@ -1,0 +1,260 @@
+{
+  "catalog": {
+    "uuid": "f47ac10b-58cc-4372-a567-0e02b2c3d401",
+    "metadata": {
+      "title": "Internal Control Framework Demonstration - Security Catalog",
+      "last-modified": "2026-06-12T00:00:00.000000-00:00",
+      "version": "1.0.0",
+      "oscal-version": "1.1.3",
+      "roles": [
+        {
+          "id": "creator",
+          "title": "Document creator"
+        },
+        {
+          "id": "contact",
+          "title": "Contact"
+        }
+      ],
+      "parties": [
+        {
+          "uuid": "dbe8b210-df46-49a4-b760-c1c306df7955",
+          "type": "organization",
+          "name": "Container Solutions"
+        }
+      ],
+      "responsible-parties": [
+        {
+          "role-id": "creator",
+          "party-uuids": [
+            "dbe8b210-df46-49a4-b760-c1c306df7955"
+          ]
+        }
+      ]
+    },
+    "groups": [
+      {
+        "id": "GD.Sec.IAM",
+        "class": "family",
+        "title": "Identity and Access Management",
+        "parts": [
+          {
+            "id": "GD.Sec.IAM_smt",
+            "name": "statement",
+            "prose": "Controls that ensure only trusted, authenticated identities can access\norganizational systems, and that access is provisioned, reviewed, and\nrevoked according to the principle of least privilege.\n"
+          }
+        ],
+        "groups": [
+          {
+            "id": "IA",
+            "class": "enhancement",
+            "title": "Authentication and Authorization",
+            "parts": [
+              {
+                "id": "IA_smt",
+                "name": "statement",
+                "prose": "Controls that enforce strong authentication and least-privilege authorization."
+              }
+            ],
+            "controls": [
+              {
+                "id": "GD.Sec.C01",
+                "title": "Enforce Multi-Factor Authentication",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C01_smt",
+                    "name": "statement",
+                    "prose": "Ensure that all human users authenticate with two or more identity\nfactors before accessing organizational systems, preventing account\ntakeover through credential compromise.\n"
+                  }
+                ]
+              },
+              {
+                "id": "GD.Sec.C02",
+                "title": "Enforce Federated Single Sign-On",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C02_smt",
+                    "name": "statement",
+                    "prose": "Ensure that all human users authenticate through a central, federated\nIdentity Provider (IdP), centralizing authentication controls and\nsimplifying identity lifecycle management.\n"
+                  }
+                ]
+              },
+              {
+                "id": "GD.Sec.C03",
+                "title": "Enforce Least-Privilege Repository Access",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C03_smt",
+                    "name": "statement",
+                    "prose": "Ensure that default permissions on source repositories are read-only\nor none, and that administrative access is limited to a small set of\ndesignated identities.\n"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "IP",
+            "class": "enhancement",
+            "title": "Identity Provisioning and Lifecycle",
+            "parts": [
+              {
+                "id": "IP_smt",
+                "name": "statement",
+                "prose": "Controls related to the provisioning, review, and revocation of identities."
+              }
+            ],
+            "controls": [
+              {
+                "id": "GD.Sec.C04",
+                "title": "Perform Periodic Access Reviews",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C04_smt",
+                    "name": "statement",
+                    "prose": "Ensure that user access rights are reviewed and recertified on a\ndefined cadence, and that access no longer required is revoked.\nEvidence of each review cycle must be retained for audit.\n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "GD.Sec.SDLC",
+        "class": "family",
+        "title": "Secure Software Development",
+        "parts": [
+          {
+            "id": "GD.Sec.SDLC_smt",
+            "name": "statement",
+            "prose": "Controls that secure the software development lifecycle, from source\ncode protection through dependency and vulnerability management.\n"
+          }
+        ],
+        "groups": [
+          {
+            "id": "CS",
+            "class": "enhancement",
+            "title": "Code Security",
+            "parts": [
+              {
+                "id": "CS_smt",
+                "name": "statement",
+                "prose": "Controls that protect source code from credential leakage and unreviewed changes."
+              }
+            ],
+            "controls": [
+              {
+                "id": "GD.Sec.C05",
+                "title": "Prevent Secrets in Source Code",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C05_smt",
+                    "name": "statement",
+                    "prose": "Ensure that secret scanning is enabled across all repositories so that\ncredentials, API keys, and tokens are detected and blocked before they\nare committed to source control.\n"
+                  }
+                ]
+              },
+              {
+                "id": "GD.Sec.C06",
+                "title": "Require Peer Review of Code Changes",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C06_smt",
+                    "name": "statement",
+                    "prose": "Ensure that all changes to protected branches require pull request\napproval, and that stale approvals are dismissed when new changes\nare pushed.\n"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "VM",
+            "class": "enhancement",
+            "title": "Vulnerability Management",
+            "parts": [
+              {
+                "id": "VM_smt",
+                "name": "statement",
+                "prose": "Controls that identify and remediate vulnerable components and code."
+              }
+            ],
+            "controls": [
+              {
+                "id": "GD.Sec.C07",
+                "title": "Manage Vulnerable Dependencies",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C07_smt",
+                    "name": "statement",
+                    "prose": "Ensure that dependency vulnerability alerts are enabled, security\nupdates are applied automatically, and remediation pull requests are\nmerged within the defined grace period.\n"
+                  }
+                ]
+              },
+              {
+                "id": "GD.Sec.C08",
+                "title": "Enforce Security Checks in CI",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C08_smt",
+                    "name": "statement",
+                    "prose": "Ensure that security status checks (static analysis, security scanning)\nare required to pass before changes can be merged, and that reported\nsecurity findings are resolved.\n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "GD.Sec.Gov",
+        "class": "family",
+        "title": "Security Governance",
+        "parts": [
+          {
+            "id": "GD.Sec.Gov_smt",
+            "name": "statement",
+            "prose": "Controls that establish governance over the security program, including\npolicy lifecycle management and independent review of control\neffectiveness.\n"
+          }
+        ],
+        "groups": [
+          {
+            "id": "GV",
+            "class": "enhancement",
+            "title": "Governance and Assurance",
+            "parts": [
+              {
+                "id": "GV_smt",
+                "name": "statement",
+                "prose": "Controls evidenced through recurring governance activities and internal audit."
+              }
+            ],
+            "controls": [
+              {
+                "id": "GD.Sec.C09",
+                "title": "Maintain Security Policy Lifecycle",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C09_smt",
+                    "name": "statement",
+                    "prose": "Ensure that security policies are documented, assigned to owners,\ncommunicated to responsible personnel, and reviewed and approved on\na defined cadence.\n"
+                  }
+                ]
+              },
+              {
+                "id": "GD.Sec.C10",
+                "title": "Independent Review of Control Effectiveness",
+                "parts": [
+                  {
+                    "id": "GD.Sec.C10_smt",
+                    "name": "statement",
+                    "prose": "Ensure that the design and operating effectiveness of security controls\nis periodically reviewed by a function independent of control operation,\nsuch as internal audit, and that findings are tracked to resolution.\n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

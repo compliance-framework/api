@@ -1,0 +1,59 @@
+package oscal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"github.com/compliance-framework/api/internal/api"
+	"github.com/compliance-framework/api/internal/oscal/export"
+	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
+)
+
+// CatalogDocument is the body of GET /oscal/catalogs/{id}/export: a bare OSCAL catalog
+// document, without the data envelope.
+type CatalogDocument struct {
+	Catalog oscalTypes_1_1_3.Catalog `json:"catalog"`
+}
+
+type exporter func(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error)
+
+// serveExport answers an /export route. It returns the bare OSCAL document as an
+// attachment, not wrapped in GenericDataResponse: the point of the route is a file other
+// OSCAL tools accept. A document that fails validation is a CCF bug, so its problems are
+// logged and the caller gets a 500.
+func serveExport(ctx *echo.Context, sugar *zap.SugaredLogger, db *gorm.DB, typ string, run exporter) error {
+	idParam := ctx.Param("id")
+	id, err := uuid.Parse(idParam)
+	if err != nil {
+		sugar.Warnw("Invalid OSCAL export id", "type", typ, "id", idParam, "error", err)
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+
+	doc, err := run(ctx.Request().Context(), db, id)
+	if err != nil {
+		var invalid *export.InvalidError
+		switch {
+		case errors.Is(err, export.ErrNotFound):
+			return ctx.JSON(http.StatusNotFound, api.NotFound())
+		case errors.As(err, &invalid):
+			problems := make([]string, len(invalid.Problems))
+			for i, p := range invalid.Problems {
+				problems[i] = p.String()
+			}
+			sugar.Errorw("OSCAL export failed schema validation", "type", typ, "id", id, "problems", problems)
+		default:
+			sugar.Errorw("OSCAL export failed", "type", typ, "id", id, "error", err)
+		}
+		return ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+	}
+
+	ctx.Response().Header().Set(echo.HeaderContentDisposition, fmt.Sprintf(`attachment; filename="%s-%s.json"`, typ, id))
+	return ctx.Blob(http.StatusOK, echo.MIMEApplicationJSON, doc)
+}

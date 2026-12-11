@@ -1,0 +1,48 @@
+package relational
+
+import (
+	"fmt"
+
+	"gorm.io/gorm"
+)
+
+// InsertOrderColumn numbers rows as they are inserted, on the tables whose rows are items of
+// an OSCAL array but have no position of their own: catalog groups and controls, and
+// back-matter resources. Ordering siblings by it gives them back in the order they were
+// imported or created. Physical row order doesn't: Postgres puts new rows wherever a page
+// has room.
+//
+// The column is not a field of the models. GORM never writes it, so inserts take the
+// sequence's next value, and the models stay portable to the SQLite unit tests, where an
+// auto-increment field would replace their composite primary keys.
+const InsertOrderColumn = "seq"
+
+var insertOrderTables = []string{"groups", "controls", "back_matter_resources"}
+
+// MigrateInsertOrder adds InsertOrderColumn to the tables that need it. It is a no-op once
+// the column exists: the check runs before ALTER TABLE, which would otherwise take an
+// ACCESS EXCLUSIVE lock on every boot. Adding the column numbers existing rows in physical
+// order, the best order they have. Postgres only.
+func MigrateInsertOrder(db *gorm.DB) error {
+	if db.Name() != "postgres" {
+		return nil
+	}
+	for _, table := range insertOrderTables {
+		if err := db.Exec(fmt.Sprintf(`
+			DO $$
+			BEGIN
+			  IF NOT EXISTS (
+			    SELECT 1 FROM information_schema.columns
+			    WHERE table_schema = current_schema()
+			      AND table_name = '%[1]s'
+			      AND column_name = '%[2]s'
+			  ) THEN
+			    ALTER TABLE %[1]s ADD COLUMN %[2]s bigserial NOT NULL;
+			  END IF;
+			END $$;
+		`, table, InsertOrderColumn)).Error; err != nil {
+			return fmt.Errorf("add %s.%s: %w", table, InsertOrderColumn, err)
+		}
+	}
+	return nil
+}

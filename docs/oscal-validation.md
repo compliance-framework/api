@@ -130,7 +130,10 @@ New package `internal/oscal/export`. It has one exporter per type, and each runs
    - back-matter with resources;
    - every nested collection the type has;
    - catalog groups and controls loaded by **parent**, to any depth;
-   - array order preserved.
+   - array order preserved. Groups, controls and back-matter resources have no position of
+     their own, and Postgres returns rows in neither insertion nor document order, so those
+     tables get a `seq` column (`bigserial`, Postgres only, not a model field) and the loader
+     orders siblings by it.
 2. **Marshal** with the existing `MarshalOscal`, which stays unchanged so `/full` doesn't change.
 3. **Prune.** Remove every `null` and every empty array from the JSON. Never remove `{}`, because
    `include-all: {}` and `merge.as-is` carry meaning.
@@ -139,8 +142,8 @@ New package `internal/oscal/export`. It has one exporter per type, and each runs
    - `metadata.oscal-version` is always `"1.1.3"`;
    - every datetime is in UTC (`Z`).
 6. **Validate** with the 1.1.3 validator. A document that fails here is a CCF bug: answer with
-   `api.InternalServerError()`, log the problems with the type and ID, and count it in a metric. The
-   round-trip tests make this rare.
+   `api.InternalServerError()` and log the problems with the type and ID. The route's request
+   metrics already count the 500. The round-trip tests make this rare.
 
 The new route serves the result, and the `oscal export` CLI uses the same exporter.
 
@@ -159,7 +162,7 @@ import**. Exporting and re-importing a draft doesn't add made-up items to it.
 | Field, when CCF has nothing | Filled with | Kind |
 |---|---|---|
 | `metadata.version` | the latest revision's `version`, otherwise `"1.0.0"` | derived |
-| `metadata.last-modified` | the row's `updated_at` | derived |
+| `metadata.last-modified` | `metadata.published`, otherwise the time of the export (CCF's document tables have no `updated_at`) | derived |
 | SSP `system-name` | `metadata.title` | derived |
 | SSP `system-ids` | `[{ "identifier-type": "https://ietf.org/rfc/rfc4122", "id": <SSP uuid> }]` | derived |
 | SSP `status.state` | `other`, with `status.remarks` "Not set in CCF" | derived |
