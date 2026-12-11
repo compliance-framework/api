@@ -192,9 +192,21 @@ type Effect struct {
 	Generation int64  `gorm:"not null;default:0"`
 	Transition string `gorm:"type:text"`
 	// RepeatCount counts repeats since the last entry; reset to 0 when a subject enters.
-	RepeatCount  int        `gorm:"not null;default:0"`
-	ActiveSince  *time.Time `gorm:""`
-	LastRepeatAt *time.Time `gorm:""`
+	RepeatCount int `gorm:"not null;default:0"`
+	// RetryCount counts the consecutive due repeats that found the current generation's
+	// delivery not taken (no report, failed, unknown, or an in-progress report older than
+	// max(repeat, 1h)): each was a retry (redelivered), and the one past the action's retry
+	// cap gave the effect up (finished). Reset to 0 by a counted repeat, an activation, a
+	// subject entering, a clear, and, for an effect that gave up, a redelivered generation
+	// reported applied or waiting (effects.Machine.ResumeGaveUp).
+	RetryCount int `gorm:"not null;default:0"`
+	// RepeatsStopped is set when a due repeat found the current generation reported dismissed
+	// (a person rejected the plugin's result in the provider): nothing was delivered, the
+	// effect kept its state and dismissed report, and it repeats no more, whatever its
+	// action's repeats, until a new activation, a subject entering or a clear resets it.
+	RepeatsStopped bool       `gorm:"not null;default:false"`
+	ActiveSince    *time.Time `gorm:""`
+	LastRepeatAt   *time.Time `gorm:""`
 
 	// Applied* are what the agent last reported, and only that.
 	AppliedGeneration *int64         `gorm:""`
@@ -379,8 +391,13 @@ func ModelsReversed() []any {
 	return out
 }
 
+// RuleNameIndex is the unique index on live rules' names, compared trimmed and
+// case-insensitively: two rules (not deleted) can't share a name.
+const RuleNameIndex = "idx_ccf_rules_name_lower"
+
 // EnsureIndexes creates the indexes GORM tags can't express: the outbox's partial index on
-// unprocessed rows and the rule error upsert key (a nil rule action is one key).
+// unprocessed rows, the rule error upsert key (a nil rule action is one key) and the unique
+// rule name (RuleNameIndex, after ensureRuleNameIndex renames existing duplicates).
 func EnsureIndexes(db *gorm.DB) error {
 	if db.Name() != "postgres" {
 		return nil
@@ -393,6 +410,66 @@ func EnsureIndexes(db *gorm.DB) error {
 	for _, stmt := range stmts {
 		if err := db.Exec(stmt).Error; err != nil {
 			return err
+		}
+	}
+	return ensureRuleNameIndex(db)
+}
+
+// ensureRuleNameIndex creates RuleNameIndex. A database from before it may hold live rules
+// sharing a name, which would fail the index: in the same transaction, under a lock that keeps
+// rule writes out, each group of duplicates keeps its oldest rule's name (by created_at, then
+// id) and the others are renamed "<name> (2)", "<name> (3)", ... in that order, skipping a
+// suffix another live rule already has. Once the index exists this does nothing.
+func ensureRuleNameIndex(db *gorm.DB) error {
+	var exists bool
+	if err := db.Raw(`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?)`, RuleNameIndex).Scan(&exists).Error; err != nil {
+		return fmt.Errorf("look up %s: %w", RuleNameIndex, err)
+	}
+	if exists {
+		return nil
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`LOCK TABLE ccf_rules IN SHARE ROW EXCLUSIVE MODE`).Error; err != nil {
+			return fmt.Errorf("lock rules: %w", err)
+		}
+		if err := dedupeRuleNames(tx); err != nil {
+			return err
+		}
+		return tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS ` + RuleNameIndex + ` ON ccf_rules (lower(btrim(name))) WHERE deleted_at IS NULL`).Error
+	})
+}
+
+// dedupeRuleNames renames every live rule whose name (trimmed, case-insensitively) an older
+// live rule already has, as ensureRuleNameIndex describes. It is idempotent: without
+// duplicates it changes nothing.
+func dedupeRuleNames(tx *gorm.DB) error {
+	var dups []struct {
+		ID   uuid.UUID
+		Name string
+	}
+	if err := tx.Raw(`
+		SELECT id, name FROM (
+			SELECT id, name, lower(btrim(name)) AS key,
+				row_number() OVER (PARTITION BY lower(btrim(name)) ORDER BY created_at, id) AS n
+			FROM ccf_rules WHERE deleted_at IS NULL
+		) r WHERE n > 1 ORDER BY key, n`).Scan(&dups).Error; err != nil {
+		return fmt.Errorf("list duplicate rule names: %w", err)
+	}
+	for _, d := range dups {
+		base := strings.TrimSpace(d.Name)
+		for k := 2; ; k++ {
+			candidate := fmt.Sprintf("%s (%d)", base, k)
+			var taken bool
+			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM ccf_rules WHERE deleted_at IS NULL AND lower(btrim(name)) = lower(btrim(?)))`, candidate).Scan(&taken).Error; err != nil {
+				return fmt.Errorf("check rule name: %w", err)
+			}
+			if taken {
+				continue
+			}
+			if err := tx.Exec(`UPDATE ccf_rules SET name = ?, updated_at = now() WHERE id = ?`, candidate, d.ID).Error; err != nil {
+				return fmt.Errorf("rename duplicate rule %s: %w", d.ID, err)
+			}
+			break
 		}
 	}
 	return nil

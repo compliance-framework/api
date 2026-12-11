@@ -115,6 +115,17 @@ func (s *EngineSuite) tick(target string) {
 	s.Require().NoError(s.engine.Tick(context.Background(), s.effect(target).ID))
 }
 
+// report records the agent's report of the effect's current generation with status (only an
+// applied one lets a repeat count).
+func (s *EngineSuite) report(target, status string) {
+	e := s.effect(target)
+	s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+		"applied_generation": e.Generation, "applied_status": status, "applied_at": s.clock,
+	}).Error)
+}
+
+func (s *EngineSuite) applied(target string) { s.report(target, types.EffectStatusApplied) }
+
 func (s *EngineSuite) history(id uuid.UUID) []effectors.EffectHistory {
 	var rows []effectors.EffectHistory
 	s.Require().NoError(s.DB.Where("effect_id = ?", id).Order("generation").Find(&rows).Error)
@@ -166,7 +177,8 @@ func (s *EngineSuite) TestLifecycle() {
 	s.evaluate(a)
 	s.Equal(int64(1), s.effect(alice).Generation)
 
-	// A repeat.
+	// A repeat, once the agent applied the activation.
+	s.applied(alice)
 	s.at(70 * time.Minute)
 	s.tick(alice)
 	e = s.effect(alice)
@@ -188,11 +200,13 @@ func (s *EngineSuite) TestLifecycle() {
 
 	// One more repeat, then the second (last, max_repeats 2) repeat is itself delivered
 	// as finished, with repeat-count 2.
+	s.applied(alice)
 	s.at(150 * time.Minute)
 	s.tick(alice)
 	e = s.effect(alice)
 	s.Equal(effects.TransitionRepeated, e.Transition)
 	s.Equal(1, e.RepeatCount)
+	s.applied(alice)
 	s.at(210 * time.Minute)
 	s.tick(alice)
 	e = s.effect(alice)
@@ -249,6 +263,260 @@ func (s *EngineSuite) TestLifecycle() {
 	var matches int64
 	s.Require().NoError(s.DB.Model(&effectors.RuleSubjectMatch{}).Count(&matches).Error)
 	s.Zero(matches)
+}
+
+// A repeat only counts when the delivery before it took: a failed or unreported one is retried
+// (redelivered), the repeat count and state unchanged, so failed deliveries don't use up
+// max_repeats. With repeat 1h the backoff stays at 1h (max(repeat, 1h)). After max(max_repeats,
+// 3) = 3 retries the effect gives up: finished, its failed report kept, no more ticks.
+func (s *EngineSuite) TestFailedDeliveriesDontUseUpRepeats() {
+	const alice = "slack-user:UALICE"
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	e := s.effect(alice)
+	s.Require().Equal(effects.TransitionActivated, e.Transition)
+
+	// The activation failed (Slack user not found): every due repeat is a retry, the effect
+	// stays active with no repeats counted.
+	for i, at := range []time.Duration{70, 130, 190} {
+		if i%2 == 0 {
+			s.report(alice, types.EffectStatusFailed)
+		} // otherwise not reported at all
+		s.at(at * time.Minute)
+		s.tick(alice)
+		e = s.effect(alice)
+		s.Equal(effectors.EffectStateActive, e.State, "retry %d", i)
+		s.Equal(effects.TransitionRedelivered, e.Transition, "retry %d", i)
+		s.Equal(0, e.RepeatCount, "retry %d", i)
+		s.Equal(i+1, e.RetryCount, "retry %d", i)
+		s.Equal(int64(i+2), e.Generation, "retry %d", i)
+		s.True(e.LastRepeatAt.Equal(s.clock), "retry %d resets the interval", i)
+		s.True(s.sched.lastTick(e.ID).Equal(s.clock.Add(time.Hour)), "retry %d schedules the next one", i)
+	}
+
+	// A tick before the interval passes delivers nothing.
+	s.at(200 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(4), s.effect(alice).Generation)
+
+	// The third retry failed too: the next due repeat gives up instead of retrying.
+	s.report(alice, types.EffectStatusFailed)
+	s.at(250 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State)
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(0, e.RepeatCount)
+	s.Equal(4, e.RetryCount)
+	s.Equal(int64(5), e.Generation)
+	s.Require().NotNil(e.AppliedStatus)
+	s.Equal(types.EffectStatusFailed, *e.AppliedStatus, "the failed report stays")
+	ticks := s.ticksOf(e.ID)
+	s.at(400 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(5), s.effect(alice).Generation, "no more retries")
+	s.Equal(ticks, s.ticksOf(e.ID), "nothing scheduled")
+
+	transitions := []string{}
+	for _, row := range s.history(e.ID) {
+		transitions = append(transitions, row.Transition)
+	}
+	s.Equal([]string{"activated", "redelivered", "redelivered", "redelivered", "finished"}, transitions)
+}
+
+// Consecutive retries back off: the n-th waits min(repeat * 2^(n-1), max(repeat, 1h)) after
+// the previous delivery. With repeat 10m and no max_repeats (3 retries): retries at 20m, 40m
+// and 80m, and the effect gives up at 140m (the 1h cap). Ticks in between deliver nothing
+// and schedule the next check at the retry's due time.
+func (s *EngineSuite) TestRetriesBackOff() {
+	const alice = "slack-user:UALICE"
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("rule_id = ?", s.rule.ID).
+		Updates(map[string]any{"repeat_seconds": 600, "max_repeats": 0}).Error)
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	id := s.effect(alice).ID
+
+	for i, c := range []struct{ check, retry time.Duration }{{20, 20}, {30, 40}, {50, 80}} {
+		if c.check != c.retry {
+			s.at(c.check * time.Minute)
+			s.tick(alice)
+			s.Equal(int64(i+1), s.effect(alice).Generation, "no delivery before retry %d is due", i+1)
+			s.True(s.sched.lastTick(id).Equal(s.t0.Add(c.retry*time.Minute)), "retry %d checked at its due time", i+1)
+			s.at(c.retry*time.Minute - time.Second)
+			s.tick(alice)
+			s.Equal(int64(i+1), s.effect(alice).Generation, "retry %d not due yet", i+1)
+		}
+		s.at(c.retry * time.Minute)
+		s.tick(alice)
+		e := s.effect(alice)
+		s.Equal(effects.TransitionRedelivered, e.Transition, "retry %d", i+1)
+		s.Equal(i+1, e.RetryCount)
+		s.Equal(int64(i+2), e.Generation)
+		s.True(s.sched.lastTick(id).Equal(s.clock.Add(10*time.Minute)), "a counted repeat would come one repeat later")
+	}
+
+	s.at(90 * time.Minute)
+	s.tick(alice)
+	s.True(s.sched.lastTick(id).Equal(s.t0.Add(140*time.Minute)), "the fourth would wait min(80m, 1h)")
+	s.at(140 * time.Minute)
+	s.tick(alice)
+	e := s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State, "gave up after 3 retries")
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(int64(5), e.Generation)
+}
+
+// An applied report resets the retries: the next repeat counts, and a later failure starts
+// over from the first retry (one repeat interval, not the backoff reached before).
+func (s *EngineSuite) TestAppliedReportResetsRetries() {
+	const alice = "slack-user:UALICE"
+	s.Require().NoError(s.DB.Model(&effectors.RuleAction{}).Where("rule_id = ?", s.rule.ID).
+		Updates(map[string]any{"repeat_seconds": 600, "max_repeats": 0}).Error)
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	s.at(20 * time.Minute)
+	s.tick(alice)
+	s.at(40 * time.Minute)
+	s.tick(alice)
+	e := s.effect(alice)
+	s.Require().Equal(2, e.RetryCount)
+
+	// The second retry is applied: one repeat later it counts.
+	s.applied(alice)
+	s.at(50 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(1, e.RepeatCount)
+	s.Equal(0, e.RetryCount, "reset by a counted repeat")
+
+	// That repeat isn't reported: the next is a first retry again, one repeat later.
+	s.at(60 * time.Minute)
+	s.tick(alice)
+	e = s.effect(alice)
+	s.Equal(effects.TransitionRedelivered, e.Transition)
+	s.Equal(1, e.RetryCount)
+	s.Equal(1, e.RepeatCount)
+}
+
+// What a due repeat does depends on the current generation's report: applied and waiting
+// count it; dismissed stops the repeats (nothing delivered or counted, the effect stays
+// active); in-progress
+// waits for the next report without delivering or counting, checking again one interval
+// later; failed and no report retry it.
+func (s *EngineSuite) TestRepeatByReportedStatus() {
+	cases := []struct {
+		owner, status string
+		state         string
+		transition    string
+		repeats       int
+		generation    int64
+	}{
+		{"UAPPLIED", types.EffectStatusApplied, effectors.EffectStateActive, effects.TransitionRepeated, 1, 2},
+		{"UWAITING", types.EffectStatusWaiting, effectors.EffectStateActive, effects.TransitionRepeated, 1, 2},
+		{"UDISMISSED", types.EffectStatusDismissed, effectors.EffectStateActive, effects.TransitionActivated, 0, 1},
+		{"UINPROGRESS", types.EffectStatusInProgress, effectors.EffectStateActive, effects.TransitionActivated, 0, 1},
+		{"UFAILED", types.EffectStatusFailed, effectors.EffectStateActive, effects.TransitionRedelivered, 0, 2},
+		{"UNOREPORT", "", effectors.EffectStateActive, effects.TransitionRedelivered, 0, 2},
+	}
+	for _, c := range cases {
+		stream := uuid.New()
+		s.collect(stream, c.owner, "not-satisfied")
+		s.evaluate(stream)
+	}
+	s.at(10 * time.Minute)
+	for _, c := range cases {
+		s.tick("slack-user:" + c.owner)
+		if c.status != "" {
+			s.report("slack-user:"+c.owner, c.status)
+		}
+	}
+	s.at(70 * time.Minute)
+	for _, c := range cases {
+		target := "slack-user:" + c.owner
+		s.tick(target)
+		e := s.effect(target)
+		s.Equal(c.state, e.State, c.owner)
+		s.Equal(c.transition, e.Transition, c.owner)
+		s.Equal(c.repeats, e.RepeatCount, c.owner)
+		s.Equal(c.generation, e.Generation, c.owner)
+	}
+
+	// In-progress: the repeat stays due, checked again one interval later, and counts once
+	// the next report says it took.
+	const inProgress = "slack-user:UINPROGRESS"
+	e := s.effect(inProgress)
+	s.True(e.LastRepeatAt.Equal(s.t0.Add(10*time.Minute)), "the repeat stays due")
+	s.True(s.sched.lastTick(e.ID).Equal(s.t0.Add(130*time.Minute)), "checked again one interval later")
+	s.Equal(0, e.RetryCount)
+	s.applied(inProgress)
+	s.at(130 * time.Minute)
+	s.tick(inProgress)
+	e = s.effect(inProgress)
+	s.Equal(effects.TransitionRepeated, e.Transition)
+	s.Equal(1, e.RepeatCount)
+	s.Equal(int64(2), e.Generation)
+}
+
+// An in-progress report holds a due repeat for max(repeat, 1h) after the report (1h here):
+// a fresh one waits, an older one is taken as failed (the plugin may have crashed) and
+// retried with the usual backoff, and a plugin that keeps reporting in-progress and going
+// silent makes the effect give up at its retry cap (3: repeat 1h, max 2).
+func (s *EngineSuite) TestStaleInProgressRetries() {
+	const alice = "slack-user:UALICE"
+	a := uuid.New()
+	s.collect(a, "UALICE", "not-satisfied")
+	s.evaluate(a)
+	s.at(10 * time.Minute)
+	s.tick(alice)
+	id := s.effect(alice).ID
+
+	// Each delivery is reported in-progress at once, and nothing follows. The due repeat one
+	// interval later finds a report 1h old: it waits. One more interval and it's stale: retried.
+	for i, c := range []struct{ deliveredAt, waitAt, retryAt time.Duration }{{10, 70, 130}, {130, 190, 250}, {250, 310, 370}} {
+		s.at(c.deliveredAt * time.Minute)
+		s.report(alice, types.EffectStatusInProgress)
+		s.at(c.waitAt * time.Minute)
+		s.tick(alice)
+		e := s.effect(alice)
+		s.Equal(int64(i+1), e.Generation, "a fresh in-progress waits (%d)", i)
+		s.Equal(i, e.RetryCount)
+		s.True(e.LastRepeatAt.Equal(s.t0.Add(c.deliveredAt*time.Minute)), "the repeat stays due (%d)", i)
+		s.True(s.sched.lastTick(id).Equal(s.t0.Add(c.retryAt*time.Minute)), "checked again one interval later (%d)", i)
+
+		s.at(c.retryAt * time.Minute)
+		s.tick(alice)
+		e = s.effect(alice)
+		s.Equal(effectors.EffectStateActive, e.State)
+		s.Equal(effects.TransitionRedelivered, e.Transition, "a stale in-progress is retried (%d)", i)
+		s.Equal(int64(i+2), e.Generation)
+		s.Equal(i+1, e.RetryCount)
+		s.Equal(0, e.RepeatCount)
+	}
+
+	// The third retry goes the same way: the next due repeat gives up instead.
+	s.report(alice, types.EffectStatusInProgress)
+	s.at(430 * time.Minute)
+	s.tick(alice)
+	s.Equal(int64(4), s.effect(alice).Generation, "waits")
+	s.at(490 * time.Minute)
+	s.tick(alice)
+	e := s.effect(alice)
+	s.Equal(effectors.EffectStateFinished, e.State, "gave up")
+	s.Equal(effects.TransitionFinished, e.Transition)
+	s.Equal(4, e.RetryCount)
+	s.Equal(int64(5), e.Generation)
+	s.Require().NotNil(e.AppliedStatus)
+	s.Equal(types.EffectStatusInProgress, *e.AppliedStatus, "the last report stays")
 }
 
 func (s *EngineSuite) TestFinishedEffectActsAgainWhenASubjectEnters() {

@@ -69,11 +69,17 @@ type RuleActionUseView struct {
 	Status         string    `json:"status"`
 }
 
-// EffectorDeliveriesView summarizes the last 24 hours of deliveries.
+// EffectorDeliveriesView summarizes the last 24 hours of deliveries and reports.
 type EffectorDeliveriesView struct {
-	Attempts  int64 `json:"attempts"`
+	// Attempts are the webhook calls to the agent.
+	Attempts int64 `json:"attempts"`
+	// Delivered are the webhook calls the agent accepted (2xx/409).
 	Delivered int64 `json:"delivered"`
-	Failed    int64 `json:"failed"`
+	// Failed are the webhook calls the agent didn't accept (no answer, or any other status).
+	Failed int64 `json:"failed"`
+	// AppliedFailed is the number of this agent's effects whose latest report is failed,
+	// reported in the last 24 hours: delivered, but the plugin couldn't apply them.
+	AppliedFailed int64 `json:"applied-failed"`
 }
 
 // RuleRef names a rule.
@@ -234,6 +240,11 @@ func (s *Service) View(ctx context.Context, agentID uuid.UUID) (*AgentEffectorVi
 			COUNT(*) FILTER (WHERE d.status_code IS NULL OR NOT (d.status_code BETWEEN 200 AND 299 OR d.status_code = 409)) AS failed
 		FROM ccf_effect_deliveries d JOIN ccf_effects e ON e.id = d.effect_id
 		WHERE e.agent_id = ? AND d.at >= ?`, agentID, now.Add(-24*time.Hour)).Scan(&out.Deliveries).Error; err != nil {
+		return nil, err
+	}
+	if err := db.Model(&effectors.Effect{}).
+		Where("agent_id = ? AND applied_status = ? AND applied_at >= ?", agentID, types.EffectStatusFailed, now.Add(-24*time.Hour)).
+		Count(&out.Deliveries.AppliedFailed).Error; err != nil {
 		return nil, err
 	}
 	return out, nil

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -165,7 +166,10 @@ func (suite *RulesApiIntegrationSuite) registerAgent(name string, seenAt time.Ti
 const notifyOwnerSchema = `{"type":"object","properties":{
 	"layout":{"type":"string","enum":["short","detailed"],"default":"detailed"},
 	"mention":{"type":"boolean","default":false},
-	"on":{"type":"object","properties":{"repeated":{"type":"object","properties":{"text":{"type":"string","format":"template","maxLength":50}}}}}}}`
+	"on":{"type":"object","properties":{
+		"repeated":{"type":"object","properties":{"text":{"type":"string","format":"template","maxLength":50}}},
+		"activated":{"type":"object","properties":{"title":{"type":"string","format":"template",
+			"x-ccf-variables":[{"name":".Rule"},{"name":".Subject.Title"},{"name":".Subject.Labels"}]}}}}}}}`
 
 func (suite *RulesApiIntegrationSuite) doOn(server *api.Server, method, path string, body any) *httptest.ResponseRecorder {
 	token, err := suite.GetAuthToken()
@@ -445,4 +449,148 @@ func (suite *RulesApiIntegrationSuite) TestCreateWithParams() {
 	rec = suite.do("POST", "/api/rules", body)
 	suite.Require().Equal(422, rec.Code, rec.Body.String())
 	suite.Contains(suite.errorsOf(rec)["actions[0].params"], "declares no parameters")
+}
+
+// Template params must parse and use only their declared variables, on create, preview and
+// the action routes (422 on the param's path).
+func (suite *RulesApiIntegrationSuite) TestTemplateParams() {
+	good := suite.validRule()
+	ruleAction(good, 0)["params"] = map[string]any{"on": map[string]any{"activated": map[string]any{
+		"title": `{{upper .Subject.Title}} ({{.Subject.Labels.team}}, {{index .Subject.Labels "env"}}) {{range $k, $v := .Subject.Labels}}{{$k}}{{end}}`,
+	}}}
+	rec := suite.do("POST", "/api/rules", good)
+	suite.Require().Equal(201, rec.Code, rec.Body.String())
+	rule := decodeData[ruleResponse](suite, rec)
+
+	cases := []struct {
+		title, want string
+	}{
+		{"{{.Subject.Title", "template: unclosed action"},
+		{"{{.Nope}}", "template: unknown variable .Nope (known: .Rule, .Subject.Title, .Subject.Labels)"},
+	}
+	for _, tc := range cases {
+		suite.Run(tc.want, func() {
+			params := map[string]any{"on": map[string]any{"activated": map[string]any{"title": tc.title}}}
+			for _, path := range []string{"/api/rules", "/api/rules/preview"} {
+				body := suite.validRule()
+				body["name"] = "template " + tc.title
+				ruleAction(body, 1)["params"] = params
+				rec := suite.do("POST", path, body)
+				suite.Require().Equal(422, rec.Code, rec.Body.String())
+				suite.Equal(tc.want, suite.errorsOf(rec)["actions[1].params.on.activated.title"], path)
+			}
+			action := ruleAction(suite.validRule(), 1)
+			action["params"] = params
+			rec := suite.do("POST", "/api/rules/"+rule.ID.String()+"/actions", action)
+			suite.Require().Equal(422, rec.Code, rec.Body.String())
+			suite.Equal(tc.want, suite.errorsOf(rec)["params.on.activated.title"])
+			rec = suite.do("PUT", "/api/rules/"+rule.ID.String()+"/actions/"+rule.Actions[0].ID.String(), action)
+			suite.Require().Equal(422, rec.Code, rec.Body.String())
+			suite.Equal(tc.want, suite.errorsOf(rec)["params.on.activated.title"])
+		})
+	}
+}
+
+// Rule names are unique among live rules, trimmed and ignoring case.
+func (suite *RulesApiIntegrationSuite) TestRuleNamesAreUnique() {
+	first := suite.createRule()
+	name := first.Name
+
+	for _, dup := range []string{name, strings.ToUpper(name), "  " + name + "\t"} {
+		body := suite.validRule()
+		body["name"] = dup
+		rec := suite.do("POST", "/api/rules", body)
+		suite.Require().Equal(422, rec.Code, "%q: %s", dup, rec.Body.String())
+		suite.Equal(fmt.Sprintf("a rule named %q already exists", strings.TrimSpace(dup)), suite.errorsOf(rec)["name"])
+	}
+
+	// Renaming another rule to an existing name is refused; keeping its own name isn't.
+	other := suite.validRule()
+	other["name"] = "Another rule"
+	rec := suite.do("POST", "/api/rules", other)
+	suite.Require().Equal(201, rec.Code, rec.Body.String())
+	second := decodeData[ruleResponse](suite, rec)
+	other["name"] = strings.ToLower(name)
+	rec = suite.do("PUT", "/api/rules/"+second.ID.String(), other)
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	suite.Contains(suite.errorsOf(rec)["name"], "already exists")
+	other["name"] = "ANOTHER RULE"
+	suite.Equal(200, suite.do("PUT", "/api/rules/"+second.ID.String(), other).Code, "a rule can change its own name's case")
+
+	// A deleted rule's name can be reused.
+	suite.Require().Equal(204, suite.do("DELETE", "/api/rules/"+first.ID.String(), nil).Code)
+	suite.createRule()
+
+	// The index catches a save that raced the check.
+	dup := effectors.Rule{Name: " " + strings.ToUpper(name) + " ", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true"}
+	err := suite.DB.Create(&dup).Error
+	suite.Require().Error(err)
+	suite.Contains(err.Error(), effectors.RuleNameIndex)
+}
+
+// A rule is created with at least one action, and keeps at least one; a preview needs none.
+func (suite *RulesApiIntegrationSuite) TestRulesNeedAnAction() {
+	for _, actions := range []any{nil, []any{}} {
+		body := suite.validRule()
+		if actions == nil {
+			delete(body, "actions")
+		} else {
+			body["actions"] = actions
+		}
+		rec := suite.do("POST", "/api/rules", body)
+		suite.Require().Equal(422, rec.Code, rec.Body.String())
+		suite.Equal("at least one action is required", suite.errorsOf(rec)["actions"])
+
+		rec = suite.do("POST", "/api/rules/preview", body)
+		suite.Require().Equal(200, rec.Code, "a preview evaluates the trigger alone: %s", rec.Body.String())
+	}
+
+	rule := suite.createRule()
+	base := "/api/rules/" + rule.ID.String() + "/actions/"
+	suite.Require().Equal(204, suite.do("DELETE", base+rule.Actions[0].ID.String(), nil).Code)
+	suite.lifecycle.reset()
+	rec := suite.do("DELETE", base+rule.Actions[1].ID.String(), nil)
+	suite.Require().Equal(422, rec.Code, rec.Body.String())
+	suite.Equal("a rule needs at least one action: disable or delete the rule instead", suite.errorsOf(rec)["body"])
+	suite.Empty(suite.lifecycle.kinds(), "nothing applied")
+	var live int64
+	suite.Require().NoError(suite.DB.Model(&effectors.RuleAction{}).Where("rule_id = ?", rule.ID).Count(&live).Error)
+	suite.Equal(int64(1), live)
+}
+
+// A target expression that depends on neither the subject nor now is checked on save like a
+// fixed identity.
+func (suite *RulesApiIntegrationSuite) TestConstantTargetExpressions() {
+	cases := []struct {
+		name, expr, want string
+	}{
+		{"allowed", `"slack-channel:#platform"`, ""},
+		{"allowed list", `["slack-channel:#platform", "slack-user:UALICE"]`, ""},
+		{"subject-dependent", `"slack-channel:#ccf-" + subject.labels["owner"]`, ""},
+		{"scheme not accepted", `"github-repo:acme/x"`, `github-repo:acme/x: scheme "github-repo" isn't one of the schemes notify-owner accepts`},
+		{"value pattern", `["slack-channel:#platform", "slack-user:alice"]`, "slack-user:alice: slack-user:alice must match U[A-Z0-9]+ (Slack user ID)"},
+		{"not allowed by the targets", `"slack-channel:#ccf-alerts-dev"`, "slack-channel:#ccf-alerts-dev: slack-channel:#ccf-alerts-dev isn't allowed by notify-owner's targets"},
+		{"evaluation error", `["slack-channel:#platform"][1]`, "index"},
+	}
+	rule := suite.createRule()
+	for i, tc := range cases {
+		suite.Run(tc.name, func() {
+			body := suite.validRule()
+			body["name"] = fmt.Sprintf("constant %d", i)
+			ruleAction(body, 0)["target"] = map[string]any{"expr": tc.expr}
+			rec := suite.do("POST", "/api/rules", body)
+			action := ruleAction(suite.validRule(), 0)
+			action["target"] = map[string]any{"expr": tc.expr}
+			add := suite.do("POST", "/api/rules/"+rule.ID.String()+"/actions", action)
+			if tc.want == "" {
+				suite.Equal(201, rec.Code, rec.Body.String())
+				suite.Equal(201, add.Code, add.Body.String())
+				return
+			}
+			suite.Require().Equal(422, rec.Code, rec.Body.String())
+			suite.Contains(suite.errorsOf(rec)["actions[0].target.expr"], tc.want)
+			suite.Require().Equal(422, add.Code, add.Body.String())
+			suite.Contains(suite.errorsOf(add)["target.expr"], tc.want)
+		})
+	}
 }

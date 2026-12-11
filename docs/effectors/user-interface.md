@@ -95,7 +95,10 @@ rules and the admin has to confirm:
 
 ## Anatomy of a rule
 
-A rule has a **trigger** (when) and one or more **actions** (do). Rules come in two kinds:
+A rule has a **name**, unique among rules (compared trimmed and ignoring case; a deleted
+rule's name can be reused), a **trigger** (when) and one or more **actions** (do): a rule is
+created with at least one, and its last action can't be removed (disable or delete the rule
+instead). Rules come in two kinds:
 a **state rule** uses `when:` and its effects turn on and off; an **event rule** uses `on:`
 and each occurrence fires once. Conditions and targets are [CEL](https://cel.dev)
 expressions over the source's subject and event documents. There are no use-case-specific
@@ -228,6 +231,7 @@ stays active unless:
 | The last repeat (`max_repeats`) is reached | `finished` | Once, instead of that repeat |
 | `when` stops holding | `cleared` | Once |
 | An admin redelivers it, and its latest generation was delivered | `redelivered` | Once per request |
+| `repeat` elapses but the last delivery didn't take (`failed`, or no report) | `redelivered` | Backing off, at most `max(max_repeats, 3)` times in a row; then `finished` ([below](#repeats-count-applied-deliveries)) |
 
 Every delivery carries a new generation, and the effector drops generations it has already
 applied, so retries and duplicate webhooks can't fire an action twice. If the condition
@@ -260,6 +264,40 @@ stopped reporting. A finished effect:
 
 Lowering `max_repeats` to or below an active effect's repeat count doesn't deliver anything
 either: its next repeat is delivered as `finished`, with the repeat count it reached.
+
+#### Repeats count applied deliveries
+
+A repeat only counts toward `max_repeats` when the delivery before it **took**. When a repeat
+is due, the API looks at the agent's report of the effect's current generation:
+
+| Report of the current generation | The due repeat |
+| --- | --- |
+| `applied` or `waiting` | Counts: delivered as `repeated` (or `finished` at `max_repeats`) |
+| `dismissed` (a person rejected the result in the provider) | **Stops the repeats**: nothing is delivered or counted, and the effect stays `active` (or `finished`, for a resumed one), its `dismissed` status still shown. The API sends no further repeats or retries for it (raising the action's repeats or a redelivery doesn't resume them) until the condition clears and fires again. It still delivers real changes and explicit human actions: `updated` when a subject enters or leaves (`activated` when one enters a finished effect), a person's Redeliver, and the `redelivered` a params change sends; once such a delivery is reported, its status replaces `dismissed`. A subject entering also resets the stop, and the effect repeats as usual |
+| `in-progress`, reported within `max(repeat, 1h)` | Waits for the next report: nothing is delivered or counted, and the repeat stays due. The API looks again one `repeat` interval later |
+| `in-progress`, reported longer ago than `max(repeat, 1h)` | Taken as `failed` (plugins may crash mid-work): a **retry**, as below, that counts toward giving up |
+| `failed` (a Slack user that doesn't exist), `unknown`, or none yet (including a delivery that failed for good) | A **retry**: a new generation delivered as `redelivered` (the same content), with the repeat count and the state unchanged |
+
+**Retries back off and stop.** Consecutive retries wait longer each time: the n-th waits
+`min(repeat × 2^(n-1), max(repeat, 1h))` after the delivery before it. With `repeat: 10m`
+that's 10m, 20m, 40m, then 1h; with `repeat: 24h` every retry waits 24h. After
+`max(max_repeats, 3)` consecutive retries (3 when `max_repeats` is unset), the effect
+**gives up**: instead of another retry it's delivered as `finished` and stays finished, its
+failed report kept, so the UI shows a finished effect whose last delivery failed. Any
+counted repeat, a dismissed report, a new activation, a subject entering or a clear resets the retries. A
+finished effect that gave up resumes when the agent reports a redelivery of it `applied` or
+`waiting` (the delivery took, as for counting repeats) (an admin's redeliver, or the one a
+params change sends, once the target is fixed): its retries
+reset and its next repeat comes one `repeat` after the last one (at once if that time has
+passed), counted as usual. It also resumes if its action's `max_repeats` is raised above its
+retries ([above](#how-often-an-action-fires)), or a new subject enters it. The `finished`
+delivery that gave up being applied doesn't resume it.
+
+The effect stays `active` (or `finished`, for a resumed one) while it retries; the repeats
+after a delivery that took count as usual. So a failing effect doesn't end `finished` with its
+reminders used up while it never reached anyone, and a target that fails for good (a deleted
+user, an archived repository) stops costing deliveries. An action without `repeat` isn't
+retried this way.
 
 No source has to define when its subjects are "alive", so this works the same for evidence,
 risks, workflows and every other source.
@@ -295,7 +333,7 @@ by (action ID, target), what happens to them on an edit is well defined:
 | The rule's trigger (`when`, `on`, `if`, `for`) | The rule is re-evaluated; effects are diffed by (action ID, target). Unchanged effects keep their state and generation, so nothing is resolved and re-posted. Subjects still inside `for` (not entered yet) are dropped at once and added back, with the time they started matching, if they still match: until the re-evaluation reaches them, none enters on the old condition |
 | An action's target, `delay`, `repeat` or `max_repeats` | That action is re-evaluated and its effects diffed the same way (a target change drops the subjects not entered yet, as for a trigger change). Raised repeats also resume its finished effects that have repeats left ([above](#how-often-an-action-fires)) |
 | An action's agent or effector action | Its effects are cleared on the old agent (transition `removed`), and the action is evaluated from scratch on the new one |
-| Deleting an action | Its effects are cleared (`removed`) |
+| Deleting an action | Its effects are cleared (`removed`). A rule's last action can't be deleted (`422`) |
 
 ### Effector actions: where the "how" lives
 
@@ -471,7 +509,7 @@ example `slack-channel-id:4211`), and the rule builder shows that next to the ta
 
 | Check | Where | When | On failure |
 | --- | --- | --- | --- |
-| `scheme:value` syntax | API | Rule save (fixed identity), each evaluation (expressions) | `422`, or the target is skipped with a warning on the effect |
+| `scheme:value` syntax | API | Rule save (fixed identity, or an expression that depends on neither `subject` nor `now`: a constant, evaluated once), each evaluation (expressions) | `422`, or the target is skipped with a warning on the effect |
 | Value matches the scheme's format | API, using the format the effector registered | Same | Same |
 | Identity matches the effector action's `targets` patterns | API | Same | Same |
 | Same checks again | Agent | Each delivery | `403`, reported |

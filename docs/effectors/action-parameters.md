@@ -78,6 +78,16 @@ language. The convention for Go plugins is `text/template` over this data:
 | `.Subject.Title`, `.Subject.Status`, `.Subject.URL`, `.Subject.Labels`, `.Subject.MatchedSince` | The subject the message is about |
 | `.Target` | The target identity |
 
+The API checks templates when a rule action is saved or previewed (`422` on the field's path,
+`params.on.activated.title`): the template must parse as a Go `text/template` (functions
+aren't checked, since each plugin defines its own), and, when the field declares
+`x-ccf-variables`, every field it reads on the data (`.Subject.Title`, or `$.Rule` anywhere)
+must be a declared variable. Keys of `.Subject.Labels` (`.Subject.Labels.team`,
+`index .Subject.Labels "team"`) are allowed when `.Subject.Labels` is declared. Inside
+`range` and `with` the dot is something else, so fields on it aren't checked there. A saved
+rule action whose template no longer passes (a plugin dropped a variable) turns `degraded`
+like any other params mismatch.
+
 Templates are rule-admin input that the plugin executes. The plugin must expose no functions
 with side effects, cap the output size, and treat a template that fails to render as a
 `failed` result with the error, not fall back silently.
@@ -113,8 +123,8 @@ schema's).
 | --- | --- | --- | --- |
 | The schema uses only the supported subset | Agent | Startup, overlay apply | The agent refuses the plugin |
 | `params.defaults` match the schema; `locked` paths exist | Agent | Startup, overlay apply | The agent refuses the config |
-| A rule action's `params` match the schema and set no locked field | API | Rule save | `422` with the failing field paths |
-| Same checks again | Agent | Each delivery | Locked fields the rule set are reset to the operator's value (not an error). Params that don't match the schema: the delivery is accepted, the plugin isn't called, and the effect is reported `failed` with the field errors (a `422` would be a final rejection the effect never shows) |
+| A rule action's `params` match the schema and set no locked field; template fields parse and use only their declared variables | API | Rule save and preview | `422` with the failing field paths |
+| The schema and lock checks again (not templates) | Agent | Each delivery | Locked fields the rule set are reset to the operator's value (not an error). Params that don't match the schema: the delivery is accepted, the plugin isn't called, and the effect is reported `failed` with the field errors (a `422` would be a final rejection the effect never shows) |
 
 The agent registers each action's schema, defaults and locked paths with the API
 ([registration](wire-interface.md#put-apiagentinstancesinstanceideffector)). When an action's

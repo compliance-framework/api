@@ -126,3 +126,43 @@ func TestSupportsKind(t *testing.T) {
 	assert.False(t, SupportsKind(action, "event"))
 	assert.False(t, SupportsKind(&effectors.EffectorAction{}, effectors.RuleKindState))
 }
+
+func TestConstantTargetErrors(t *testing.T) {
+	env := testEnv(t)
+	action := notifyAction()
+	compile := func(expr string) *Compiled {
+		c, err := env.Compile(ExprTarget, expr)
+		require.NoError(t, err, expr)
+		return c
+	}
+
+	assert.Empty(t, ConstantTargetErrors(compile(`"slack-user:U123"`), action), "an allowed constant")
+	assert.Empty(t, ConstantTargetErrors(compile(`["slack-user:U1", "slack-user:U1"]`), action), "duplicates are one identity")
+
+	errs := ConstantTargetErrors(compile(`"slack-channel:#ccf-alerts-dev"`), action)
+	require.Len(t, errs, 1)
+	assert.Equal(t, `slack-channel:#ccf-alerts-dev: scheme "slack-channel" isn't one of the schemes notify accepts`, errs[0])
+
+	errs = ConstantTargetErrors(compile(`["slack-user:U1", "slack-user:alice", "slack-user:UBOT"]`), action)
+	require.Len(t, errs, 2)
+	assert.Contains(t, errs[0], "slack-user:alice: ")
+	assert.Contains(t, errs[0], "must match U[A-Z0-9]+")
+	assert.Contains(t, errs[1], "isn't allowed")
+
+	errs = ConstantTargetErrors(compile(`["slack-user:U1"][1]`), action)
+	require.Len(t, errs, 1, "an evaluation error is one error")
+
+	// Subject- or now-dependent expressions are checked per subject at evaluation instead.
+	subject := compile(`"slack-channel:" + subject.labels["owner"]`)
+	assert.True(t, subject.UsesSubject)
+	assert.Empty(t, ConstantTargetErrors(subject, action))
+	now := compile(`now > timestamp("2020-01-01T00:00:00Z") ? "slack-channel:#x" : "slack-channel:#y"`)
+	assert.True(t, now.UsesNow)
+	assert.False(t, now.UsesSubject)
+	assert.Empty(t, ConstantTargetErrors(now, action))
+	assert.Empty(t, ConstantTargetErrors(nil, action))
+
+	// Without a registered action only the grammar is checked.
+	assert.Empty(t, ConstantTargetErrors(compile(`"anything:goes"`), nil))
+	assert.NotEmpty(t, ConstantTargetErrors(compile(`"nocolon"`), nil))
+}

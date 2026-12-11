@@ -343,7 +343,7 @@ content-type: application/json
 
 | Field | Notes |
 | --- | --- |
-| `transition` | `activated`, `updated`, `repeated` (the rule action's `repeat` elapsed; `repeat-count` says which), `finished` (the last repeat: `repeat-count` = `max_repeats`; no more repeats until the condition changes or the action's repeats are raised), `redelivered` (an admin asked to apply it again), `cleared`, `disabled` (the rule was disabled), `removed` (action, rule or agent deleted), `occurred` (event rule) |
+| `transition` | `activated`, `updated`, `repeated` (the rule action's `repeat` elapsed; `repeat-count` says which), `finished` (the last repeat: `repeat-count` = `max_repeats`; or the API gave up retrying a failed delivery. No more repeats until the condition changes or the action's repeats are raised; after giving up, also once a `redelivered` generation is reported `applied` or `waiting`. Not sent while a `dismissed` report has stopped the repeats), `redelivered` (apply the same content again: an admin asked, or the API is retrying a delivery whose last report was `failed` or never arrived, when a repeat was due; retries back off, `min(repeat × 2^(n-1), max(repeat, 1h))`, and after `max(max_repeats, 3)` in a row the API stops and delivers `finished` instead. A `waiting` result is never retried, a `dismissed` one is neither retried nor repeated (the next due repeat delivers nothing, and no further repeats or retries go out until the condition clears and fires again; real changes and human actions are still delivered, see [`dismissed`](#status)), and `in-progress` is waited on for `max(repeat, 1h)` after the report, then retried as if `failed`. [Repeats count applied deliveries](user-interface.md#repeats-count-applied-deliveries)), `cleared`, `disabled` (the rule was disabled), `removed` (action, rule or agent deleted), `occurred` (event rule) |
 | `state` | `active`, `finished`, `inactive`, `occurred` |
 | `trigger.subjects` | What caused this effect, for this target, now. For state rules, every subject that has entered it. Each has its `id`, `matched-since` (when it started matching), `entered-at` (when it counted, after `for` and `delay`), `url` (evidence subjects: the stream's history page in the UI, `/evidence/history/{id}`, since `id` is the stream UUID and not an evidence record id), and `document`, the subject document the rule's expressions were evaluated against (the source's schema, kebab-case) |
 | `trigger.changes` | State rules: the subject IDs that `entered` or `left` with this generation. Lets a plugin act per subject (edit one message, resolve another) |
@@ -447,11 +447,11 @@ All routes take the agent's JWT. An agent only sees and reports on effects it ow
 
 | `status` | Meaning |
 | --- | --- |
-| `in-progress` | The plugin is still working on it (writing a change, calling the provider) |
+| `in-progress` | The plugin is still working on it (writing a change, calling the provider). For an action with `repeat`, the API waits for the next report up to `max(repeat, 1h)` after this one, then treats the effect as `failed` and retries it |
 | `waiting` | The plugin is done; the result now waits for a person in the provider (a pull request to review and merge, a change to approve, a ticket to pick up). The effect stays active until the trigger stops holding, for example when the next collection sees the merged change applied |
 | `applied` | The provider reflects this generation |
-| `failed` | Couldn't apply. `message` says why; the agent retries according to its own policy |
-| `dismissed` | A human rejected the result in the provider (closed the pull request). Not retried |
+| `failed` | Couldn't apply. `message` says why; the agent retries according to its own policy. For an action with `repeat`, the API also retries it as `redelivered` when the next repeat is due (see `transition` above) |
+| `dismissed` | A human rejected the result in the provider (closed the pull request). Not retried, and not a repeat: for an action with `repeat`, the next due repeat delivers nothing (no `finished`, no new generation), and the API sends no further repeats or retries for that instance until the condition clears and fires again. The effect stays `active` (or `finished`) and its `dismissed` status stays visible. The API still delivers real changes and explicit human actions: `updated` when a subject enters or leaves (`activated` when one enters a finished effect; an entering subject also resumes the repeats), a person's Redeliver, and the `redelivered` a params change sends. Once such a delivery is reported, its status replaces `dismissed` |
 
 A plugin can move an effect from `in-progress` to `waiting` to `applied` (or `dismissed`) within
 one generation. What each report does to the stored values:

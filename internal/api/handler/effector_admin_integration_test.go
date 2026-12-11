@@ -219,6 +219,52 @@ func (s *EffectorAdminApiSuite) TestDeleteAgentWithRules() {
 	s.Equal(http.StatusNoContent, s.do(http.MethodDelete, "/api/admin/agents/"+lone.ID.String(), nil).Code)
 }
 
+// The deliveries summary counts the last 24h of webhook calls and the agent's effects whose
+// latest report is failed.
+func (s *EffectorAdminApiSuite) TestDeliveriesSummary() {
+	agent, err := s.CreateAgent("notify")
+	s.Require().NoError(err)
+	other, err := s.CreateAgent("other")
+	s.Require().NoError(err)
+	rule := seedRule(&s.IntegrationTestSuite, "summary", *agent.ID, *agent.ID, *agent.ID, *agent.ID, *other.ID)
+	now := time.Now()
+	failed, applied, stale, otherStatus := types.EffectStatusFailed, types.EffectStatusApplied, types.EffectStatusFailed, types.EffectStatusFailed
+	effectsByStatus := []struct {
+		status *string
+		at     time.Time
+	}{
+		{&failed, now.Add(-time.Hour)},      // counted
+		{&applied, now.Add(-time.Hour)},     // applied
+		{&stale, now.Add(-25 * time.Hour)},  // failed, but more than 24h ago
+		{nil, time.Time{}},                  // no report
+		{&otherStatus, now.Add(-time.Hour)}, // another agent's
+	}
+	var effectIDs []uuid.UUID
+	for i, es := range effectsByStatus {
+		e := activeEffect(&s.IntegrationTestSuite, rule, rule.Actions[i])
+		effectIDs = append(effectIDs, e.ID)
+		if es.status != nil {
+			at := es.at
+			gen := int64(1)
+			s.Require().NoError(s.DB.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
+				"applied_generation": gen, "applied_status": *es.status, "applied_at": at,
+			}).Error)
+		}
+	}
+	ok, unavailable := 200, 503
+	for _, d := range []effectors.EffectDelivery{
+		{EffectID: effectIDs[0], Generation: 1, WebhookID: "w1", Attempt: 1, StatusCode: &unavailable, At: now.Add(-time.Hour)},
+		{EffectID: effectIDs[0], Generation: 1, WebhookID: "w1", Attempt: 2, StatusCode: &ok, At: now.Add(-time.Hour)},
+		{EffectID: effectIDs[1], Generation: 1, WebhookID: "w2", Attempt: 1, StatusCode: &ok, At: now.Add(-25 * time.Hour)},
+		{EffectID: effectIDs[4], Generation: 1, WebhookID: "w3", Attempt: 1, StatusCode: &ok, At: now.Add(-time.Hour)},
+	} {
+		s.Require().NoError(s.DB.Create(&d).Error)
+	}
+
+	got := s.view(*agent.ID).Deliveries
+	s.Equal(effector.EffectorDeliveriesView{Attempts: 2, Delivered: 1, Failed: 1, AppliedFailed: 1}, got)
+}
+
 // Only admins change an agent's effector side; reading it needs agent:read.
 func (s *EffectorAdminApiSuite) TestRoutesNeedAUser() {
 	agent, err := s.CreateAgent("notify")

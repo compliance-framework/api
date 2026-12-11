@@ -3,7 +3,9 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -129,6 +131,7 @@ func (suite *RulesApiIntegrationSuite) TestSaveRacingRuleEnable() {
 	} {
 		suite.Run(save.name, func() {
 			disabled := suite.validRule()
+			disabled["name"] = save.name // names are unique
 			disabled["enabled"] = false
 			rec := suite.do(http.MethodPost, "/api/rules", disabled)
 			suite.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
@@ -159,6 +162,7 @@ func (suite *RulesApiIntegrationSuite) TestSaveOnDeactivatedAgent() {
 	suite.Require().NoError(suite.DB.Model(&relational.Agent{}).Where("id = ?", *suite.agent.ID).Update("is_active", false).Error)
 
 	byID := suite.validRule()
+	byID["name"] = "by agent ID"
 	byID["actions"] = []any{ruleAction(byID, 1)}
 	rec := suite.do(http.MethodPost, "/api/rules", byID)
 	suite.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
@@ -170,7 +174,51 @@ func (suite *RulesApiIntegrationSuite) TestSaveOnDeactivatedAgent() {
 	suite.Equal("slack-channel:#platform-ops", decodeData[ruleActionResponse](suite, rec).Target.Identity)
 
 	suite.Require().NoError(suite.DB.Delete(&relational.Agent{}, "id = ?", *suite.agent.ID).Error)
+	byID["name"] = "by deleted agent ID"
 	rec = suite.do(http.MethodPost, "/api/rules", byID)
 	suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	suite.Contains(suite.errorsOf(rec)["actions[0].effector.agent"], "no agent with ID "+suite.agent.ID.String())
+}
+
+// A save that races another past the name check (checkRuleName doesn't see the other's
+// uncommitted rule) waits on effectors.RuleNameIndex, and once the other commits gets the
+// same 422 on name as the check gives (asDuplicateName), for create and update alike.
+func (suite *RulesApiIntegrationSuite) TestRuleNameRaceIsANameError() {
+	for _, save := range []struct {
+		name, method string
+		path         func() string
+	}{
+		{"create", http.MethodPost, func() string { return "/api/rules" }},
+		{"update", http.MethodPut, func() string {
+			body := suite.validRule()
+			body["name"] = "Renamed into a race"
+			rec := suite.do(http.MethodPost, "/api/rules", body)
+			suite.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+			return "/api/rules/" + decodeData[ruleResponse](suite, rec).ID.String()
+		}},
+	} {
+		suite.Run(save.name, func() {
+			taken := "Raced rule name, " + save.name
+			path := save.path()
+			other := suite.DB.Begin()
+			suite.Require().NoError(other.Error)
+			defer other.Rollback()
+			suite.Require().NoError(other.Create(&effectors.Rule{
+				Name: strings.ToUpper(taken), Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true",
+			}).Error)
+
+			body := suite.validRule()
+			body["name"] = taken
+			sent := sendAs(&suite.IntegrationTestSuite, suite.server, save.method, path, body)
+			suite.Require().Nil(waitLockedOut(&suite.IntegrationTestSuite, sent), "the save passed the name check and waits on the index")
+			suite.Require().NoError(other.Commit().Error)
+
+			rec := <-sent
+			suite.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			suite.Equal(fmt.Sprintf("a rule named %q already exists", taken), suite.errorsOf(rec)["name"])
+			var n int64
+			suite.Require().NoError(suite.DB.Model(&effectors.Rule{}).Where("lower(btrim(name)) = lower(?)", taken).Count(&n).Error)
+			suite.Equal(int64(1), n, "only the other save's rule has the name")
+		})
+	}
 }

@@ -83,7 +83,8 @@ func (s *DelivererSuite) seed(status string) (effectors.Effect, uuid.UUID) {
 	s.Require().NoError(err)
 	s.Require().NoError(s.DB.Create(&effectors.AgentEffector{AgentID: *agent.ID, BaseURL: s.srv.URL, Status: status}).Error)
 	rule := effectors.Rule{
-		Name: "r", Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true,
+		// Rule names are unique: one rule per seeded agent.
+		Name: "r " + agent.ID.String(), Source: effectors.SourceEvidence, Kind: effectors.RuleKindState, WhenExpr: "true", Enabled: true,
 		Actions: []effectors.RuleAction{{AgentID: *agent.ID, EffectorAction: "notify-owner", TargetIdentity: new("slack-user:UALICE"), RepeatSeconds: 60, MaxRepeats: 3, Status: effectors.RuleActionStatusOK}},
 	}
 	s.Require().NoError(s.DB.Create(&rule).Error)

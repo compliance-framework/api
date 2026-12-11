@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -21,7 +22,7 @@ type ruleEnabledRequest struct {
 // Update godoc
 //
 //	@Summary		Update a rule
-//	@Description	Changes the rule's own fields: name, description and trigger (its source can't change). Actions change through their own routes. A trigger change re-evaluates the rule; effects are diffed by (action, target), so unchanged effects keep their state and generation. Needs type-level read on the source's resource.
+//	@Description	Changes the rule's own fields: name (unique among rules, trimmed, ignoring case), description and trigger (its source can't change). Actions change through their own routes. A trigger change re-evaluates the rule; effects are diffed by (action, target), so unchanged effects keep their state and generation. Needs type-level read on the source's resource.
 //	@Tags			Rules
 //	@Accept			json
 //	@Produce		json
@@ -73,9 +74,13 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 		if err != nil {
 			return err
 		}
+		name := strings.TrimSpace(req.Name)
+		if err := checkRuleName(tx, name, &locked.ID); err != nil {
+			return err
+		}
 		whenChanged := trigger.when != locked.WhenExpr
 		triggerChanged := whenChanged || trigger.forSeconds != locked.ForSeconds
-		locked.Name = strings.TrimSpace(req.Name)
+		locked.Name = name
 		locked.Description = req.Description
 		locked.WhenExpr = trigger.when
 		locked.ForSeconds = trigger.forSeconds
@@ -84,7 +89,7 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 			"name": locked.Name, "description": locked.Description, "when_expr": locked.WhenExpr,
 			"for_seconds": locked.ForSeconds, "updated_by": locked.UpdatedBy, "updated_at": h.now(),
 		}).Error; err != nil {
-			return err
+			return asDuplicateName(err, name)
 		}
 		if whenChanged {
 			if err := rules.ClearErrors(tx, locked.ID, nil); err != nil {
@@ -99,6 +104,9 @@ func (h *RulesHandler) Update(ctx *echo.Context) error {
 	})
 	if msg := goneMessage(err); msg != "" {
 		return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg(msg))
+	}
+	if dup := (*duplicateNameError)(nil); errors.As(err, &dup) {
+		return unprocessable(ctx, fieldErrors{"name": dup.Error()})
 	}
 	if err != nil {
 		return h.internalError(ctx, "update rule", err)
