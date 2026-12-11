@@ -38,11 +38,21 @@ Target schemes:
 | `slack-channel` | `^(#[a-z0-9._-]{1,80}\|C[A-Z0-9]{8,})$` | A channel by name or ID. Names are resolved through `conversations.list` (cached) | phase 3 |
 | `slack-user` | `^[UW][A-Z0-9]{8,}$` | A member ID; DM via `conversations.open` | no |
 | `slack-email` | `^[^@\s]+@[^@\s]+$` | `users.lookupByEmail`, then DM | no |
-| `slack-handle` | `^[a-z0-9._-]{1,80}$` | A Slack username, matched against the user's `name` only (no display-name fallback), from a cached `users.list`. No match or several matches → `failed` | no |
+| `slack-handle` | `^@?[^@\p{C}\p{Z}](?:(?:[^@\p{C}\p{Z}]\| ){0,78}[^@\p{C}\p{Z}])?$` | A Slack display name, matched case-insensitively against the user's `profile.display_name` (or `display_name_normalized`) only, from a cached `users.list`; an optional leading `@` is dropped. Users without a display name can't be matched. No match or several matches → `failed` | no |
+| `slack-username` | `^[a-z0-9._-]{1,80}$` | A Slack username, matched against the user's `name` only (not the display name), from the same cached `users.list`. No match or several matches → `failed` | no |
 
-`slack-handle` is what makes `owner: gusfcarvalho` work:
-`target: { expr: '"slack-handle:" + subject.labels["owner"]' }` (guarded with
-`"owner" in subject.labels`).
+The `slack-handle` pattern accepts 1–80 printable characters (what `ParseIdentity` accepts: no
+control, format or separator characters other than the plain space, which can't lead or
+trail) and no `@` other than an optional leading one. Both people schemes skip deleted users,
+bots and Slackbot; when several users match, the error lists their IDs and points at
+`slack-user:<ID>`.
+
+`slack-username` is what makes `owner: gusfcarvalho` work:
+`target: { expr: '"slack-username:" + subject.labels["owner"]' }` (guarded with
+`"owner" in subject.labels`), with the action including `slack-username:*`. A label holding a
+display name (`owner: Gus Carvalho`) uses `slack-handle:` instead, and the action includes
+`slack-handle:**`: in target globs `*` doesn't match `/`, and display names may contain one
+(`Alice Smith (she/her)`).
 
 ## Configuration
 

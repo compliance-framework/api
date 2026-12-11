@@ -91,11 +91,11 @@ A `docker-compose.yml` and a `.env` in that directory wire it up. Tearing it dow
 
 1. Admin creates an agent and key, sets its effector base URL.
 2. The agent starts with the Slack plugin and actions `notify-channel` (`slack-channel:#ccf-*`)
-   and `notify-owner` (`slack-handle:*`); it registers and gets verified.
+   and `notify-owner` (`slack-username:*`); it registers and gets verified.
 3. A rule on `evidence`: `when: "owner" in subject.labels && subject.status == "not-satisfied"`,
    `for: 1m`, with an action `notify-owner` targeting
-   `'"slack-handle:" + subject.labels["owner"]'`, `repeat: 1h`, `max_repeats: 3`.
-4. Post failing evidence with `owner: <a real handle>` on two streams: the owner gets two DMs,
+   `'"slack-username:" + subject.labels["owner"]'`, `repeat: 1h`, `max_repeats: 3`.
+4. Post failing evidence with `owner: <a real Slack username>` on two streams: the owner gets two DMs,
    one per stream.
 5. One stream passes: only its message is resolved.
 6. Repeats appear as thread replies; after three, a "no more reminders" reply.
