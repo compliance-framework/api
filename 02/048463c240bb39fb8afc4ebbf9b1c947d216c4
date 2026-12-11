@@ -4,3 +4,6 @@ lisa-design:
 - Preloads are split into plain and in-insert-order lists per type; preloadDocument(db, plain, ordered) uses slices.Concat so the shared documentPreloads slice is never appended to in place.
 - profile_fedramp_moderate.json is not a round-trip fixture: its back-matter has no application/ccf+oscal+json link, so today's import can't resolve it (phase 5 makes profile import independent of resolution).
 - A draft profile still carrying the placeholder can't be re-imported until the importer strips placeholders (phase 5); the stable re-export test uses a UI-built profile that imports a catalog through /imports/add.
+
+lisa-selfreview:
+- pass 1: approve. nit (deferred, CORE-STYLE-001): this PR moves documentPreloads/first from catalog.go (added in #655) into load.go; fixing in #655 would mean restacking for a pure move. All routes use guard.Read(), swag regenerated, migration list extension covered by the round-trip tests (aws.json reordered without it).
