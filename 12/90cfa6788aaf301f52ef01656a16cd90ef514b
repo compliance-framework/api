@@ -7,3 +7,7 @@ lisa-design:
 - No dedicated metric for invalid exports: oscal handlers have no access to the metrics registry, and echoprometheus already counts the 500 per route. The problems are logged with type and id.
 - /export returns the bare document with Content-Disposition attachment; swagger documents it as handler-local CatalogDocument (etc.) types, not GenericDataResponse.
 - Round-trip test refreshes the database per fixture: roles are stored by id across documents (store-side, phase 5), so two fixtures with the same role id would collide.
+
+lisa-selfreview:
+- pass 1 (strict): CORE-SPEC-001 should-fix docs/oscal-validation.md fill table says last-modified comes from the row's updated_at and design says invalid exports are counted in a metric; neither exists. Fix: update the plan to what the code does.
+- pass 1: CORE-TEST-001 must-fix serveExport's 500 paths (InvalidError, other error) have no test: the round-trip suite only hits 200/400/404/401. Fix: handler unit test with fake exporters.
