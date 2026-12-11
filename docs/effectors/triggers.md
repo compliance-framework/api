@@ -424,6 +424,10 @@ duplicate webhooks don't repeat the action either.
 - Expensive data is behind member functions (`matches_filter`) or derived fields computed
   by their own jobs (SSP posture), so expressions only pay for what they use. The cost
   estimate accounts for them.
+- A subject entering or leaving an effect costs the same whatever the effect's size: the
+  state machine updates only the pending subjects that are due and reads whether any subject
+  has entered and the earliest pending match from indexes, without loading the effect's
+  subjects.
 - Dispatch is debounced per (rule, subject): bursts for the same subject fold into one
   evaluation.
 - `POST /api/rules/preview` reports how many subjects match and how long evaluation took.

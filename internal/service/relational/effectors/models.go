@@ -396,8 +396,10 @@ func ModelsReversed() []any {
 const RuleNameIndex = "idx_ccf_rules_name_lower"
 
 // EnsureIndexes creates the indexes GORM tags can't express: the outbox's partial index on
-// unprocessed rows, the rule error upsert key (a nil rule action is one key) and the unique
-// rule name (RuleNameIndex, after ensureRuleNameIndex renames existing duplicates).
+// unprocessed rows, the rule error upsert key (a nil rule action is one key), an effect's
+// pending and entered subjects (the state machine reads the earliest pending match and
+// whether any subject entered without loading the effect's subjects) and the unique rule
+// name (RuleNameIndex, after ensureRuleNameIndex renames existing duplicates).
 func EnsureIndexes(db *gorm.DB) error {
 	if db.Name() != "postgres" {
 		return nil
@@ -406,6 +408,8 @@ func EnsureIndexes(db *gorm.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_ccf_domain_events_unprocessed ON ccf_domain_events (id) WHERE processed_at IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_ccf_domain_events_processed ON ccf_domain_events (processed_at) WHERE processed_at IS NOT NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_ccf_rule_errors_key ON ccf_rule_errors (rule_id, COALESCE(rule_action_id, '00000000-0000-0000-0000-000000000000'::uuid), subject_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_ccf_effect_subjects_pending ON ccf_effect_subjects (effect_id, matched_since) WHERE entered_at IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_ccf_effect_subjects_entered ON ccf_effect_subjects (effect_id, entered_at, subject_id) WHERE entered_at IS NOT NULL`,
 	}
 	for _, stmt := range stmts {
 		if err := db.Exec(stmt).Error; err != nil {
