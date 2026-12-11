@@ -1,0 +1,171 @@
+{
+	"catalog": {
+		"uuid": "c2732f9f-f254-4d4a-ad53-e3aad9c70389",
+		"metadata": {
+			"title": "Radio Technical Committee for Aeronautics DO-178C",
+			"last-modified": "2025-12-02T13:07:00.000000-00:00",
+			"version": "1.0.0",
+			"oscal-version": "1.1.3",
+			"roles": [
+				{
+					"id": "creator",
+					"title": "Document creator"
+				},
+				{
+					"id": "contact",
+					"title": "Contact"
+				}
+			],
+			"parties": [
+				{
+					"uuid": "dbe8b210-df46-49a4-b760-c1c306df7955",
+					"type": "organization",
+					"name": "Container Solutions"
+				}
+			],
+			"responsible-parties": [
+				{
+					"role-id": "creator",
+					"party-uuids": [
+						"dbe8b210-df46-49a4-b760-c1c306df7955"
+					]
+				}
+			]
+		},
+		"groups": [
+			{
+				"id": "DO178C.Planning",
+				"class": "family",
+				"title": "Planning",
+				"parts": [
+					{
+						"id": "DO178C.Planning_smt",
+						"name": "statement",
+						"prose": "The Planning process establishes the foundation for software development by defining objectives, standards, and activities required for certification."
+					}
+				],
+				"controls": [
+					{
+						"id": "DO178C.Planning.C01",
+						"title": "Plan for Software Aspects of Certification",
+						"parts": [
+							{
+								"id": "DO178C.Planning.C01_smt",
+								"name": "statement",
+								"prose": "A software planning process must be established to define objectives, standards, and activities for certification."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "DO178C.Development",
+				"class": "family",
+				"title": "Development",
+				"parts": [
+					{
+						"id": "DO178C.Development_smt",
+						"name": "statement",
+						"prose": "The Development process encompasses the activities required to produce software that meets its requirements and is suitable for certification."
+					}
+				],
+				"controls": [
+					{
+						"id": "DO178C.Development.C01",
+						"title": "Low-Level Requirements Traceability",
+						"parts": [
+							{
+								"id": "DO178C.Development.C01_smt",
+								"name": "statement",
+								"prose": "Low-level requirements must be traceable to source code to ensure completeness and correctness."
+							}
+						]
+					},
+					{
+						"id": "DO178C.Development.C02",
+						"title": "Source Code Standards",
+						"parts": [
+							{
+								"id": "DO178C.Development.C02_smt",
+								"name": "statement",
+								"prose": "Source code must comply with defined coding standards to ensure readability and maintainability."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "DO178C.Verification",
+				"class": "family",
+				"title": "Verification",
+				"parts": [
+					{
+						"id": "DO178C.Verification_smt",
+						"name": "statement",
+						"prose": "The Verification process provides objective evidence that the software meets its requirements and that the development processes have been followed correctly."
+					}
+				],
+				"controls": [
+					{
+						"id": "DO178C.Verification.C01",
+						"title": "Requirements-Based Testing",
+						"parts": [
+							{
+								"id": "DO178C.Verification.C01_smt",
+								"name": "statement",
+								"prose": "Verification must include requirements-based testing to demonstrate that software meets its requirements."
+							}
+						]
+					},
+					{
+						"id": "DO178C.Verification.C02",
+						"title": "Test Coverage Analysis",
+						"parts": [
+							{
+								"id": "DO178C.Verification.C02_smt",
+								"name": "statement",
+								"prose": "Test coverage must be analysed to ensure that all software structures are exercised."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "DO178C.ConfigMgmt",
+				"class": "family",
+				"title": "Configuration Management",
+				"parts": [
+					{
+						"id": "DO178C.ConfigMgmt_smt",
+						"name": "statement",
+						"prose": "The Configuration Management process ensures that software configuration items are identified, controlled, and maintained throughout the development lifecycle."
+					}
+				],
+				"controls": [
+					{
+						"id": "DO178C.ConfigMgmt.C01",
+						"title": "Configuration Identification",
+						"parts": [
+							{
+								"id": "DO178C.ConfigMgmt.C01_smt",
+								"name": "statement",
+								"prose": "Software configuration items must be identified and controlled throughout the development lifecycle."
+							}
+						]
+					},
+					{
+						"id": "DO178C.ConfigMgmt.C02",
+						"title": "Change Control",
+						"parts": [
+							{
+								"id": "DO178C.ConfigMgmt.C02_smt",
+								"name": "statement",
+								"prose": "Changes to software must be controlled and documented to maintain integrity and traceability."
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

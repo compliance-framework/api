@@ -1,0 +1,3502 @@
+{
+  "catalog": {
+    "uuid": "30615b17-abf6-5d34-9fa3-392d4374ec7e",
+    "metadata": {
+      "title": "Insert-order test catalog (synthetic)",
+      "last-modified": "2026-12-13T00:00:00.000000-00:00",
+      "version": "1.0.0",
+      "oscal-version": "1.1.3",
+      "links": [
+        {
+          "href": "#d1729929-a682-5a62-8435-e76869e81e0a",
+          "rel": "reference",
+          "text": "Tide tables"
+        }
+      ],
+      "roles": [
+        {
+          "id": "creator",
+          "title": "Document creator"
+        }
+      ],
+      "parties": [
+        {
+          "uuid": "f8d1a8ca-e4ce-5710-9efc-407b10c845ae",
+          "type": "organization",
+          "name": "Example Organization"
+        }
+      ],
+      "responsible-parties": [
+        {
+          "role-id": "creator",
+          "party-uuids": [
+            "f8d1a8ca-e4ce-5710-9efc-407b10c845ae"
+          ]
+        }
+      ],
+      "remarks": "Made-up content for tests. Siblings at every level are listed in an order that is neither id nor uuid order, so an export must return rows in the order they were imported."
+    },
+    "groups": [
+      {
+        "id": "kestrel",
+        "class": "area",
+        "title": "Kestrel watch",
+        "parts": [
+          {
+            "id": "kestrel_ovw",
+            "name": "overview",
+            "prose": "The duty warden rewinds the lantern when the tide turns. The night clerk verifies the signal flag before the stores are opened."
+          }
+        ],
+        "controls": [
+          {
+            "id": "kes-1",
+            "class": "practice",
+            "title": "Kestrel watch 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-1_smt",
+                "name": "statement",
+                "prose": "The quartermaster inspects the orchard map after each storm. The lamplighter rewinds the rope locker at every change of watch. The keeper inspects the ledger at every change of watch."
+              }
+            ]
+          },
+          {
+            "id": "kes-2",
+            "class": "practice",
+            "title": "Kestrel watch 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-2_smt",
+                "name": "statement",
+                "prose": "The keeper reconciles the seed vault at every change of watch. Each steward inspects the mill wheel at the start of each season.",
+                "parts": [
+                  {
+                    "id": "kes-2_smt.c",
+                    "name": "item",
+                    "prose": "The duty warden records the lantern after each storm."
+                  },
+                  {
+                    "id": "kes-2_smt.a",
+                    "name": "item",
+                    "prose": "The yard foreman rotates the mill wheel at every change of watch."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "kes-6",
+            "class": "practice",
+            "title": "Kestrel watch 6",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-6_smt",
+                "name": "statement",
+                "prose": "The yard foreman reconciles the relay when the tide turns."
+              },
+              {
+                "id": "kes-6_gdn",
+                "name": "guidance",
+                "prose": "The keeper logs the tool chest at every change of watch. The lamplighter records the pulley at every change of watch."
+              }
+            ]
+          },
+          {
+            "id": "kes-4",
+            "class": "practice",
+            "title": "Kestrel watch 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-4_smt",
+                "name": "statement",
+                "prose": "Each steward polishes the archive box before the evening bell.",
+                "parts": [
+                  {
+                    "id": "kes-4_smt.c",
+                    "name": "item",
+                    "prose": "The duty warden tallies the pulley before the stores are opened."
+                  },
+                  {
+                    "id": "kes-4_smt.a",
+                    "name": "item",
+                    "prose": "The night clerk catalogues the tool chest before the stores are opened."
+                  },
+                  {
+                    "id": "kes-4_smt.d",
+                    "name": "item",
+                    "prose": "A second steward rewinds the orchard map at every change of watch."
+                  }
+                ]
+              }
+            ],
+            "controls": [
+              {
+                "id": "kes-4.1",
+                "class": "enhancement",
+                "title": "Kestrel watch 4.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-4.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-4.1_smt",
+                    "name": "statement",
+                    "prose": "The quartermaster records the workbench at every change of watch.",
+                    "parts": [
+                      {
+                        "id": "kes-4.1_smt.c",
+                        "name": "item",
+                        "prose": "The lamplighter records the seed vault at every change of watch."
+                      },
+                      {
+                        "id": "kes-4.1_smt.a",
+                        "name": "item",
+                        "prose": "The quartermaster verifies the weather vane at the start of each season."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kes-4.1_gdn",
+                    "name": "guidance",
+                    "prose": "The quartermaster polishes the lantern at the start of each season. The quartermaster logs the mill wheel at the start of each season. The duty warden polishes the sprocket once per fortnight. Each steward rotates the harbour log at the start of each season. A second steward verifies the lantern when the tide turns. The yard foreman verifies the harbour log at the start of each season. The quartermaster labels the archive box after each storm. The quartermaster labels the lantern before the evening bell."
+                  }
+                ]
+              },
+              {
+                "id": "kes-4.4",
+                "class": "enhancement",
+                "title": "Kestrel watch 4.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-4.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-4.4_smt",
+                    "name": "statement",
+                    "prose": "Each steward rotates the workbench whenever a lantern is relit. The lamplighter rotates the lantern before the evening bell.",
+                    "parts": [
+                      {
+                        "id": "kes-4.4_smt.c",
+                        "name": "item",
+                        "prose": "The yard foreman catalogues the harbour log before the stores are opened."
+                      },
+                      {
+                        "id": "kes-4.4_smt.a",
+                        "name": "item",
+                        "prose": "The duty warden reconciles the orchard map when the tide turns."
+                      },
+                      {
+                        "id": "kes-4.4_smt.d",
+                        "name": "item",
+                        "prose": "The duty warden records the sprocket whenever a lantern is relit."
+                      },
+                      {
+                        "id": "kes-4.4_smt.b",
+                        "name": "item",
+                        "prose": "The yard foreman records the harbour log once per fortnight."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kes-4.4_gdn",
+                    "name": "guidance",
+                    "prose": "The lamplighter seals the pantry at every change of watch. The lamplighter tallies the harbour log once per fortnight. The keeper logs the tool chest after each storm. The quartermaster checks the sprocket when the tide turns. The yard foreman labels the tide chart whenever a lantern is relit. The keeper inspects the kiln whenever a lantern is relit."
+                  }
+                ]
+              },
+              {
+                "id": "kes-4.3",
+                "class": "enhancement",
+                "title": "Kestrel watch 4.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-4.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-4.3_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman inspects the weather vane at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "kes-4.2",
+                "class": "enhancement",
+                "title": "Kestrel watch 4.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-4.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-4.2_smt",
+                    "name": "statement",
+                    "prose": "Each steward records the pantry once per fortnight. The night clerk polishes the sprocket at every change of watch."
+                  },
+                  {
+                    "id": "kes-4.2_gdn",
+                    "name": "guidance",
+                    "prose": "The night clerk logs the tide chart whenever a lantern is relit. The keeper labels the bell tower before the evening bell. The quartermaster records the pantry when the tide turns. Each steward seals the rope locker whenever a lantern is relit. The quartermaster tallies the tide chart when the tide turns. Each steward records the kiln before the evening bell. A second steward records the archive box after each storm."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "kes-8",
+            "class": "practice",
+            "title": "Kestrel watch 8",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-8"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-8_smt",
+                "name": "statement",
+                "prose": "The duty warden verifies the mill wheel at every change of watch."
+              },
+              {
+                "id": "kes-8_gdn",
+                "name": "guidance",
+                "prose": "Each steward labels the ledger once per fortnight. The keeper seals the workbench before the stores are opened. The yard foreman inspects the workbench at every change of watch. Each steward seals the mill wheel when the tide turns. Each steward verifies the pulley before the stores are opened."
+              }
+            ]
+          },
+          {
+            "id": "kes-7",
+            "class": "practice",
+            "title": "Kestrel watch 7",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-7"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-7_smt",
+                "name": "statement",
+                "prose": "A second steward polishes the ledger once per fortnight. The night clerk restocks the mill wheel at every change of watch. The quartermaster rewinds the signal flag at the start of each season.",
+                "parts": [
+                  {
+                    "id": "kes-7_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman records the harbour log at every change of watch."
+                  },
+                  {
+                    "id": "kes-7_smt.a",
+                    "name": "item",
+                    "prose": "The night clerk records the signal flag once per fortnight."
+                  },
+                  {
+                    "id": "kes-7_smt.d",
+                    "name": "item",
+                    "prose": "A second steward polishes the workbench whenever a lantern is relit."
+                  },
+                  {
+                    "id": "kes-7_smt.b",
+                    "name": "item",
+                    "prose": "The yard foreman checks the lantern at the start of each season."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "kes-3",
+            "class": "practice",
+            "title": "Kestrel watch 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-3_smt",
+                "name": "statement",
+                "prose": "The night clerk inspects the mill wheel before the stores are opened.",
+                "parts": [
+                  {
+                    "id": "kes-3_smt.c",
+                    "name": "item",
+                    "prose": "The keeper seals the mill wheel at the start of each season."
+                  },
+                  {
+                    "id": "kes-3_smt.a",
+                    "name": "item",
+                    "prose": "Each steward catalogues the sprocket before the evening bell."
+                  },
+                  {
+                    "id": "kes-3_smt.d",
+                    "name": "item",
+                    "prose": "A second steward restocks the tide chart once per fortnight."
+                  }
+                ]
+              }
+            ],
+            "controls": [
+              {
+                "id": "kes-3.4",
+                "class": "enhancement",
+                "title": "Kestrel watch 3.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-3.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-3.4_smt",
+                    "name": "statement",
+                    "prose": "The keeper rewinds the lantern once per fortnight. The keeper seals the harbour log after each storm.",
+                    "parts": [
+                      {
+                        "id": "kes-3.4_smt.c",
+                        "name": "item",
+                        "prose": "The duty warden checks the signal flag at the start of each season."
+                      },
+                      {
+                        "id": "kes-3.4_smt.a",
+                        "name": "item",
+                        "prose": "The yard foreman polishes the pulley at the start of each season."
+                      },
+                      {
+                        "id": "kes-3.4_smt.d",
+                        "name": "item",
+                        "prose": "Each steward seals the pulley after each storm."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "kes-3.1",
+                "class": "enhancement",
+                "title": "Kestrel watch 3.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-3.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-3.1_smt",
+                    "name": "statement",
+                    "prose": "The duty warden inspects the bell tower before the stores are opened. The keeper checks the bell tower after each storm. The quartermaster tallies the workbench at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "kes-3.1_smt.c",
+                        "name": "item",
+                        "prose": "The yard foreman verifies the workbench whenever a lantern is relit."
+                      },
+                      {
+                        "id": "kes-3.1_smt.a",
+                        "name": "item",
+                        "prose": "The keeper logs the pulley whenever a lantern is relit."
+                      },
+                      {
+                        "id": "kes-3.1_smt.d",
+                        "name": "item",
+                        "prose": "The duty warden rotates the bell tower when the tide turns."
+                      },
+                      {
+                        "id": "kes-3.1_smt.b",
+                        "name": "item",
+                        "prose": "The duty warden tallies the ledger at the start of each season."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kes-3.1_gdn",
+                    "name": "guidance",
+                    "prose": "The keeper rewinds the rope locker before the evening bell. A second steward rotates the ledger once per fortnight. The quartermaster logs the rope locker before the evening bell. The keeper restocks the archive box when the tide turns. The night clerk labels the rope locker after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "kes-3.3",
+                "class": "enhancement",
+                "title": "Kestrel watch 3.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-3.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-3.3_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman records the weather vane whenever a lantern is relit. The lamplighter seals the tool chest at every change of watch."
+                  },
+                  {
+                    "id": "kes-3.3_gdn",
+                    "name": "guidance",
+                    "prose": "The quartermaster rewinds the relay at the start of each season. The lamplighter records the lantern before the evening bell. The lamplighter rotates the relay before the evening bell. The night clerk catalogues the beacon at every change of watch. The lamplighter inspects the sprocket before the stores are opened. The night clerk reconciles the bell tower before the stores are opened. The lamplighter records the relay whenever a lantern is relit."
+                  }
+                ]
+              },
+              {
+                "id": "kes-3.2",
+                "class": "enhancement",
+                "title": "Kestrel watch 3.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "KES-3.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "kes-3.2_smt",
+                    "name": "statement",
+                    "prose": "The night clerk reconciles the signal flag before the stores are opened. The night clerk reconciles the seed vault at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "kes-3.2_smt.c",
+                        "name": "item",
+                        "prose": "The quartermaster reconciles the orchard map before the stores are opened."
+                      },
+                      {
+                        "id": "kes-3.2_smt.a",
+                        "name": "item",
+                        "prose": "The night clerk reconciles the lantern after each storm."
+                      },
+                      {
+                        "id": "kes-3.2_smt.d",
+                        "name": "item",
+                        "prose": "The lamplighter logs the orchard map before the stores are opened."
+                      },
+                      {
+                        "id": "kes-3.2_smt.b",
+                        "name": "item",
+                        "prose": "The night clerk restocks the harbour log when the tide turns."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kes-3.2_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward inspects the tool chest at every change of watch. The yard foreman logs the tide chart at every change of watch. The keeper inspects the weather vane before the evening bell. The night clerk tallies the pulley before the evening bell. A second steward records the harbour log whenever a lantern is relit. The night clerk records the archive box when the tide turns. A second steward labels the ledger after each storm."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "kes-5",
+            "class": "practice",
+            "title": "Kestrel watch 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "KES-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "kes-5_smt",
+                "name": "statement",
+                "prose": "The duty warden catalogues the tool chest at the start of each season.",
+                "parts": [
+                  {
+                    "id": "kes-5_smt.c",
+                    "name": "item",
+                    "prose": "The night clerk checks the pantry at every change of watch."
+                  },
+                  {
+                    "id": "kes-5_smt.a",
+                    "name": "item",
+                    "prose": "The yard foreman checks the lantern whenever a lantern is relit."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "alder",
+        "class": "area",
+        "title": "Alder stores",
+        "parts": [
+          {
+            "id": "alder_ovw",
+            "name": "overview",
+            "prose": "The quartermaster restocks the sprocket after each storm. The lamplighter seals the signal flag before the evening bell."
+          }
+        ],
+        "controls": [
+          {
+            "id": "ald-5",
+            "class": "practice",
+            "title": "Alder stores 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "ALD-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ald-5_smt",
+                "name": "statement",
+                "prose": "The lamplighter catalogues the orchard map at the start of each season.",
+                "parts": [
+                  {
+                    "id": "ald-5_smt.c",
+                    "name": "item",
+                    "prose": "A second steward tallies the workbench once per fortnight."
+                  },
+                  {
+                    "id": "ald-5_smt.a",
+                    "name": "item",
+                    "prose": "The lamplighter seals the signal flag after each storm."
+                  },
+                  {
+                    "id": "ald-5_smt.d",
+                    "name": "item",
+                    "prose": "The duty warden restocks the tide chart before the stores are opened."
+                  },
+                  {
+                    "id": "ald-5_smt.b",
+                    "name": "item",
+                    "prose": "A second steward seals the workbench after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "ald-5_gdn",
+                "name": "guidance",
+                "prose": "The night clerk polishes the tide chart once per fortnight. The yard foreman tallies the kiln whenever a lantern is relit. The quartermaster catalogues the weather vane at every change of watch. The quartermaster records the mill wheel at every change of watch."
+              }
+            ],
+            "controls": [
+              {
+                "id": "ald-5.2",
+                "class": "enhancement",
+                "title": "Alder stores 5.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "ALD-5.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ald-5.2_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman records the lantern once per fortnight.",
+                    "parts": [
+                      {
+                        "id": "ald-5.2_smt.c",
+                        "name": "item",
+                        "prose": "Each steward rotates the orchard map before the evening bell."
+                      },
+                      {
+                        "id": "ald-5.2_smt.a",
+                        "name": "item",
+                        "prose": "A second steward polishes the signal flag before the evening bell."
+                      },
+                      {
+                        "id": "ald-5.2_smt.d",
+                        "name": "item",
+                        "prose": "The quartermaster records the kiln once per fortnight."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "ald-5.3",
+                "class": "enhancement",
+                "title": "Alder stores 5.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "ALD-5.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ald-5.3_smt",
+                    "name": "statement",
+                    "prose": "A second steward labels the workbench after each storm. The yard foreman rotates the mill wheel before the evening bell. The quartermaster records the lantern at every change of watch.",
+                    "parts": [
+                      {
+                        "id": "ald-5.3_smt.c",
+                        "name": "item",
+                        "prose": "The night clerk tallies the beacon before the stores are opened."
+                      },
+                      {
+                        "id": "ald-5.3_smt.a",
+                        "name": "item",
+                        "prose": "The yard foreman verifies the weather vane once per fortnight."
+                      },
+                      {
+                        "id": "ald-5.3_smt.d",
+                        "name": "item",
+                        "prose": "The duty warden records the pulley at the start of each season."
+                      },
+                      {
+                        "id": "ald-5.3_smt.b",
+                        "name": "item",
+                        "prose": "The keeper reconciles the beacon before the evening bell."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "ald-5.1",
+                "class": "enhancement",
+                "title": "Alder stores 5.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "ALD-5.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ald-5.1_smt",
+                    "name": "statement",
+                    "prose": "Each steward rotates the pulley before the stores are opened. The duty warden rewinds the ledger when the tide turns. A second steward checks the bell tower before the evening bell."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "ald-1",
+            "class": "practice",
+            "title": "Alder stores 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "ALD-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ald-1_smt",
+                "name": "statement",
+                "prose": "The duty warden checks the pulley at the start of each season. Each steward logs the mill wheel whenever a lantern is relit.",
+                "parts": [
+                  {
+                    "id": "ald-1_smt.c",
+                    "name": "item",
+                    "prose": "The keeper restocks the rope locker at every change of watch."
+                  },
+                  {
+                    "id": "ald-1_smt.a",
+                    "name": "item",
+                    "prose": "The duty warden checks the signal flag before the stores are opened."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "ald-2",
+            "class": "practice",
+            "title": "Alder stores 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "ALD-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ald-2_smt",
+                "name": "statement",
+                "prose": "Each steward records the archive box when the tide turns."
+              },
+              {
+                "id": "ald-2_gdn",
+                "name": "guidance",
+                "prose": "The yard foreman reconciles the archive box at the start of each season. The duty warden restocks the lantern after each storm. A second steward inspects the tool chest at the start of each season. The quartermaster logs the tide chart before the stores are opened. A second steward tallies the beacon once per fortnight. Each steward polishes the relay after each storm. The quartermaster reconciles the harbour log after each storm. The duty warden logs the bell tower before the evening bell."
+              }
+            ]
+          },
+          {
+            "id": "ald-3",
+            "class": "practice",
+            "title": "Alder stores 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "ALD-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ald-3_smt",
+                "name": "statement",
+                "prose": "Each steward reconciles the kiln when the tide turns."
+              },
+              {
+                "id": "ald-3_gdn",
+                "name": "guidance",
+                "prose": "The quartermaster checks the harbour log before the stores are opened. A second steward reconciles the workbench at the start of each season. Each steward rewinds the tool chest after each storm. The night clerk tallies the tide chart when the tide turns. A second steward rewinds the harbour log after each storm."
+              }
+            ]
+          },
+          {
+            "id": "ald-4",
+            "class": "practice",
+            "title": "Alder stores 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "ALD-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ald-4_smt",
+                "name": "statement",
+                "prose": "The duty warden records the tide chart before the evening bell.",
+                "parts": [
+                  {
+                    "id": "ald-4_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman logs the signal flag whenever a lantern is relit."
+                  },
+                  {
+                    "id": "ald-4_smt.a",
+                    "name": "item",
+                    "prose": "Each steward records the pantry before the evening bell."
+                  },
+                  {
+                    "id": "ald-4_smt.d",
+                    "name": "item",
+                    "prose": "The yard foreman tallies the sprocket once per fortnight."
+                  },
+                  {
+                    "id": "ald-4_smt.b",
+                    "name": "item",
+                    "prose": "The yard foreman tallies the ledger before the evening bell."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "ald-6",
+            "class": "practice",
+            "title": "Alder stores 6",
+            "props": [
+              {
+                "name": "label",
+                "value": "ALD-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ald-6_smt",
+                "name": "statement",
+                "prose": "The duty warden logs the archive box when the tide turns. Each steward labels the signal flag once per fortnight.",
+                "parts": [
+                  {
+                    "id": "ald-6_smt.c",
+                    "name": "item",
+                    "prose": "The keeper inspects the pulley before the stores are opened."
+                  },
+                  {
+                    "id": "ald-6_smt.a",
+                    "name": "item",
+                    "prose": "The lamplighter inspects the harbour log at every change of watch."
+                  },
+                  {
+                    "id": "ald-6_smt.d",
+                    "name": "item",
+                    "prose": "The yard foreman inspects the tide chart whenever a lantern is relit."
+                  },
+                  {
+                    "id": "ald-6_smt.b",
+                    "name": "item",
+                    "prose": "A second steward restocks the harbour log when the tide turns."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quarry",
+        "class": "area",
+        "title": "Quarry yard",
+        "parts": [
+          {
+            "id": "quarry_ovw",
+            "name": "overview",
+            "prose": "The night clerk catalogues the mill wheel whenever a lantern is relit. Each steward labels the mill wheel whenever a lantern is relit."
+          }
+        ],
+        "controls": [
+          {
+            "id": "qua-7",
+            "class": "practice",
+            "title": "Quarry yard 7",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-7"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-7_smt",
+                "name": "statement",
+                "prose": "The keeper records the lantern before the evening bell. The quartermaster inspects the orchard map when the tide turns. Each steward tallies the mill wheel at the start of each season.",
+                "parts": [
+                  {
+                    "id": "qua-7_smt.c",
+                    "name": "item",
+                    "prose": "A second steward verifies the rope locker once per fortnight."
+                  },
+                  {
+                    "id": "qua-7_smt.a",
+                    "name": "item",
+                    "prose": "The night clerk verifies the bell tower before the evening bell."
+                  },
+                  {
+                    "id": "qua-7_smt.d",
+                    "name": "item",
+                    "prose": "The night clerk inspects the relay when the tide turns."
+                  }
+                ]
+              },
+              {
+                "id": "qua-7_gdn",
+                "name": "guidance",
+                "prose": "The night clerk checks the orchard map once per fortnight. The night clerk records the lantern whenever a lantern is relit. The quartermaster polishes the archive box at every change of watch. The yard foreman catalogues the signal flag at the start of each season. The night clerk restocks the lantern at the start of each season. The keeper rotates the mill wheel once per fortnight."
+              }
+            ]
+          },
+          {
+            "id": "qua-8",
+            "class": "practice",
+            "title": "Quarry yard 8",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-8"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-8_smt",
+                "name": "statement",
+                "prose": "The keeper labels the workbench before the stores are opened."
+              },
+              {
+                "id": "qua-8_gdn",
+                "name": "guidance",
+                "prose": "A second steward rotates the archive box at every change of watch. The duty warden rotates the pulley after each storm. Each steward catalogues the sprocket whenever a lantern is relit. The keeper tallies the relay at the start of each season. The lamplighter labels the signal flag before the stores are opened. The yard foreman restocks the relay at every change of watch. The keeper polishes the sprocket at the start of each season."
+              }
+            ],
+            "controls": [
+              {
+                "id": "qua-8.4",
+                "class": "enhancement",
+                "title": "Quarry yard 8.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-8.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-8.4_smt",
+                    "name": "statement",
+                    "prose": "The lamplighter seals the sprocket before the stores are opened. Each steward seals the workbench before the evening bell."
+                  },
+                  {
+                    "id": "qua-8.4_gdn",
+                    "name": "guidance",
+                    "prose": "Each steward labels the signal flag when the tide turns. The quartermaster records the pulley whenever a lantern is relit. The duty warden verifies the pulley when the tide turns. The keeper catalogues the weather vane at the start of each season. A second steward polishes the weather vane before the evening bell. The keeper records the seed vault once per fortnight. The lamplighter checks the tide chart after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "qua-8.2",
+                "class": "enhancement",
+                "title": "Quarry yard 8.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-8.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-8.2_smt",
+                    "name": "statement",
+                    "prose": "The keeper catalogues the signal flag whenever a lantern is relit.",
+                    "parts": [
+                      {
+                        "id": "qua-8.2_smt.c",
+                        "name": "item",
+                        "prose": "A second steward catalogues the weather vane at every change of watch."
+                      },
+                      {
+                        "id": "qua-8.2_smt.a",
+                        "name": "item",
+                        "prose": "A second steward verifies the mill wheel whenever a lantern is relit."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "qua-8.3",
+                "class": "enhancement",
+                "title": "Quarry yard 8.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-8.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-8.3_smt",
+                    "name": "statement",
+                    "prose": "The quartermaster tallies the bell tower when the tide turns. The quartermaster records the lantern at every change of watch. The yard foreman checks the beacon at the start of each season."
+                  },
+                  {
+                    "id": "qua-8.3_gdn",
+                    "name": "guidance",
+                    "prose": "The lamplighter inspects the ledger at every change of watch. The night clerk logs the sprocket after each storm. A second steward rotates the bell tower at every change of watch. Each steward restocks the relay whenever a lantern is relit. The duty warden tallies the mill wheel once per fortnight. The keeper labels the kiln before the evening bell."
+                  }
+                ]
+              },
+              {
+                "id": "qua-8.1",
+                "class": "enhancement",
+                "title": "Quarry yard 8.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-8.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-8.1_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman checks the bell tower at every change of watch."
+                  },
+                  {
+                    "id": "qua-8.1_gdn",
+                    "name": "guidance",
+                    "prose": "The quartermaster labels the relay at every change of watch. The lamplighter labels the tide chart after each storm. The keeper verifies the beacon before the stores are opened. A second steward records the tide chart after each storm. The yard foreman records the rope locker before the stores are opened. The quartermaster restocks the signal flag at the start of each season. The duty warden catalogues the kiln at every change of watch."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "qua-6",
+            "class": "practice",
+            "title": "Quarry yard 6",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-6_smt",
+                "name": "statement",
+                "prose": "The quartermaster checks the pantry after each storm. Each steward labels the beacon whenever a lantern is relit. A second steward seals the lantern before the stores are opened.",
+                "parts": [
+                  {
+                    "id": "qua-6_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman rotates the rope locker before the evening bell."
+                  },
+                  {
+                    "id": "qua-6_smt.a",
+                    "name": "item",
+                    "prose": "A second steward tallies the rope locker after each storm."
+                  },
+                  {
+                    "id": "qua-6_smt.d",
+                    "name": "item",
+                    "prose": "The duty warden rewinds the pulley when the tide turns."
+                  }
+                ]
+              },
+              {
+                "id": "qua-6_gdn",
+                "name": "guidance",
+                "prose": "The keeper tallies the seed vault before the stores are opened. The lamplighter labels the bell tower at every change of watch. The yard foreman logs the beacon at the start of each season. Each steward rotates the lantern at the start of each season."
+              }
+            ]
+          },
+          {
+            "id": "qua-3",
+            "class": "practice",
+            "title": "Quarry yard 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-3_smt",
+                "name": "statement",
+                "prose": "Each steward restocks the rope locker before the stores are opened. A second steward seals the orchard map whenever a lantern is relit. The yard foreman restocks the beacon before the stores are opened.",
+                "parts": [
+                  {
+                    "id": "qua-3_smt.c",
+                    "name": "item",
+                    "prose": "Each steward tallies the workbench at the start of each season."
+                  },
+                  {
+                    "id": "qua-3_smt.a",
+                    "name": "item",
+                    "prose": "The lamplighter tallies the pulley when the tide turns."
+                  }
+                ]
+              },
+              {
+                "id": "qua-3_gdn",
+                "name": "guidance",
+                "prose": "The quartermaster tallies the rope locker once per fortnight. The duty warden labels the mill wheel at every change of watch. The yard foreman restocks the beacon whenever a lantern is relit. The night clerk tallies the signal flag at every change of watch. The duty warden rotates the pulley before the evening bell. The night clerk reconciles the pulley once per fortnight. The night clerk rewinds the harbour log before the evening bell. The keeper rotates the tide chart whenever a lantern is relit."
+              }
+            ],
+            "controls": [
+              {
+                "id": "qua-3.3",
+                "class": "enhancement",
+                "title": "Quarry yard 3.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-3.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-3.3_smt",
+                    "name": "statement",
+                    "prose": "Each steward polishes the sprocket at every change of watch."
+                  },
+                  {
+                    "id": "qua-3.3_gdn",
+                    "name": "guidance",
+                    "prose": "The yard foreman rotates the archive box whenever a lantern is relit. A second steward restocks the weather vane whenever a lantern is relit. The quartermaster tallies the tide chart before the evening bell. The quartermaster rotates the pantry when the tide turns."
+                  }
+                ]
+              },
+              {
+                "id": "qua-3.1",
+                "class": "enhancement",
+                "title": "Quarry yard 3.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-3.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-3.1_smt",
+                    "name": "statement",
+                    "prose": "The night clerk catalogues the sprocket once per fortnight.",
+                    "parts": [
+                      {
+                        "id": "qua-3.1_smt.c",
+                        "name": "item",
+                        "prose": "Each steward inspects the beacon once per fortnight."
+                      },
+                      {
+                        "id": "qua-3.1_smt.a",
+                        "name": "item",
+                        "prose": "The yard foreman rewinds the relay at the start of each season."
+                      },
+                      {
+                        "id": "qua-3.1_smt.d",
+                        "name": "item",
+                        "prose": "A second steward checks the harbour log at the start of each season."
+                      },
+                      {
+                        "id": "qua-3.1_smt.b",
+                        "name": "item",
+                        "prose": "The quartermaster restocks the tide chart at the start of each season."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "qua-3.1_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward inspects the beacon whenever a lantern is relit. A second steward inspects the ledger when the tide turns. A second steward records the harbour log once per fortnight. The lamplighter seals the workbench at every change of watch. The night clerk checks the kiln after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "qua-3.2",
+                "class": "enhancement",
+                "title": "Quarry yard 3.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-3.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-3.2_smt",
+                    "name": "statement",
+                    "prose": "The duty warden catalogues the workbench before the stores are opened. The night clerk seals the lantern once per fortnight. A second steward polishes the pantry at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "qua-3.2_smt.c",
+                        "name": "item",
+                        "prose": "The lamplighter catalogues the mill wheel before the evening bell."
+                      },
+                      {
+                        "id": "qua-3.2_smt.a",
+                        "name": "item",
+                        "prose": "The lamplighter labels the mill wheel whenever a lantern is relit."
+                      },
+                      {
+                        "id": "qua-3.2_smt.d",
+                        "name": "item",
+                        "prose": "The night clerk seals the sprocket after each storm."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "qua-3.2_gdn",
+                    "name": "guidance",
+                    "prose": "Each steward rotates the ledger after each storm. The quartermaster labels the workbench when the tide turns."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "qua-9",
+            "class": "practice",
+            "title": "Quarry yard 9",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-9"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-9_smt",
+                "name": "statement",
+                "prose": "The yard foreman records the seed vault once per fortnight. Each steward inspects the pantry at every change of watch. The keeper verifies the seed vault whenever a lantern is relit.",
+                "parts": [
+                  {
+                    "id": "qua-9_smt.c",
+                    "name": "item",
+                    "prose": "The quartermaster labels the seed vault whenever a lantern is relit."
+                  },
+                  {
+                    "id": "qua-9_smt.a",
+                    "name": "item",
+                    "prose": "A second steward rewinds the harbour log after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "qua-9_gdn",
+                "name": "guidance",
+                "prose": "A second steward checks the beacon before the stores are opened. The night clerk polishes the kiln when the tide turns. The keeper restocks the lantern when the tide turns."
+              }
+            ]
+          },
+          {
+            "id": "qua-4",
+            "class": "practice",
+            "title": "Quarry yard 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-4_smt",
+                "name": "statement",
+                "prose": "The yard foreman catalogues the pulley before the stores are opened. The keeper tallies the workbench at every change of watch.",
+                "parts": [
+                  {
+                    "id": "qua-4_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman labels the harbour log once per fortnight."
+                  },
+                  {
+                    "id": "qua-4_smt.a",
+                    "name": "item",
+                    "prose": "The quartermaster polishes the signal flag when the tide turns."
+                  },
+                  {
+                    "id": "qua-4_smt.d",
+                    "name": "item",
+                    "prose": "The duty warden polishes the ledger at the start of each season."
+                  }
+                ]
+              },
+              {
+                "id": "qua-4_gdn",
+                "name": "guidance",
+                "prose": "The duty warden reconciles the seed vault before the stores are opened. The keeper rewinds the tide chart whenever a lantern is relit. The duty warden rotates the lantern whenever a lantern is relit."
+              }
+            ]
+          },
+          {
+            "id": "qua-2",
+            "class": "practice",
+            "title": "Quarry yard 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-2_smt",
+                "name": "statement",
+                "prose": "The keeper verifies the beacon before the stores are opened.",
+                "parts": [
+                  {
+                    "id": "qua-2_smt.c",
+                    "name": "item",
+                    "prose": "The night clerk checks the ledger at the start of each season."
+                  },
+                  {
+                    "id": "qua-2_smt.a",
+                    "name": "item",
+                    "prose": "The night clerk checks the tool chest once per fortnight."
+                  },
+                  {
+                    "id": "qua-2_smt.d",
+                    "name": "item",
+                    "prose": "The night clerk reconciles the lantern before the evening bell."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "qua-1",
+            "class": "practice",
+            "title": "Quarry yard 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-1_smt",
+                "name": "statement",
+                "prose": "The night clerk seals the weather vane whenever a lantern is relit."
+              },
+              {
+                "id": "qua-1_gdn",
+                "name": "guidance",
+                "prose": "The keeper polishes the signal flag at every change of watch. The lamplighter catalogues the tide chart at the start of each season. The quartermaster polishes the lantern after each storm. The duty warden catalogues the archive box whenever a lantern is relit. A second steward seals the rope locker at the start of each season. A second steward tallies the mill wheel before the evening bell. A second steward inspects the sprocket whenever a lantern is relit. The night clerk records the lantern at the start of each season."
+              }
+            ],
+            "controls": [
+              {
+                "id": "qua-1.3",
+                "class": "enhancement",
+                "title": "Quarry yard 1.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-1.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-1.3_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman records the weather vane once per fortnight."
+                  },
+                  {
+                    "id": "qua-1.3_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward tallies the signal flag at every change of watch. The yard foreman restocks the sprocket when the tide turns. The yard foreman polishes the harbour log after each storm. The duty warden verifies the workbench after each storm. The duty warden rotates the lantern at every change of watch. The night clerk seals the archive box when the tide turns. A second steward rotates the pantry at every change of watch. The night clerk records the tool chest before the stores are opened."
+                  }
+                ]
+              },
+              {
+                "id": "qua-1.1",
+                "class": "enhancement",
+                "title": "Quarry yard 1.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-1.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-1.1_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman checks the tide chart at every change of watch. A second steward reconciles the tool chest when the tide turns. The night clerk logs the harbour log when the tide turns.",
+                    "parts": [
+                      {
+                        "id": "qua-1.1_smt.c",
+                        "name": "item",
+                        "prose": "The night clerk records the mill wheel once per fortnight."
+                      },
+                      {
+                        "id": "qua-1.1_smt.a",
+                        "name": "item",
+                        "prose": "The quartermaster records the tide chart whenever a lantern is relit."
+                      },
+                      {
+                        "id": "qua-1.1_smt.d",
+                        "name": "item",
+                        "prose": "The night clerk checks the weather vane after each storm."
+                      },
+                      {
+                        "id": "qua-1.1_smt.b",
+                        "name": "item",
+                        "prose": "The lamplighter labels the mill wheel at every change of watch."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "qua-1.2",
+                "class": "enhancement",
+                "title": "Quarry yard 1.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "QUA-1.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "qua-1.2_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman catalogues the orchard map once per fortnight."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "qua-5",
+            "class": "practice",
+            "title": "Quarry yard 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "QUA-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "qua-5_smt",
+                "name": "statement",
+                "prose": "Each steward rewinds the workbench at the start of each season. The keeper logs the pulley at the start of each season.",
+                "parts": [
+                  {
+                    "id": "qua-5_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman catalogues the pantry at the start of each season."
+                  },
+                  {
+                    "id": "qua-5_smt.a",
+                    "name": "item",
+                    "prose": "The keeper polishes the seed vault at the start of each season."
+                  },
+                  {
+                    "id": "qua-5_smt.d",
+                    "name": "item",
+                    "prose": "Each steward rewinds the weather vane when the tide turns."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "lighthouse",
+        "class": "area",
+        "title": "Lighthouse",
+        "groups": [
+          {
+            "id": "tower-west",
+            "class": "area",
+            "title": "West tower",
+            "controls": [
+              {
+                "id": "tower-west-3",
+                "class": "practice",
+                "title": "West tower west-3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-WEST-3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-west-3_smt",
+                    "name": "statement",
+                    "prose": "The night clerk polishes the orchard map once per fortnight. The duty warden verifies the ledger after each storm."
+                  },
+                  {
+                    "id": "tower-west-3_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward rotates the seed vault after each storm. A second steward seals the archive box after each storm. The night clerk catalogues the beacon when the tide turns. The duty warden labels the beacon once per fortnight. Each steward polishes the orchard map when the tide turns."
+                  }
+                ]
+              },
+              {
+                "id": "tower-west-4",
+                "class": "practice",
+                "title": "West tower west-4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-WEST-4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-west-4_smt",
+                    "name": "statement",
+                    "prose": "The keeper rotates the seed vault at every change of watch. The night clerk checks the seed vault at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "tower-west-4_smt.c",
+                        "name": "item",
+                        "prose": "The lamplighter rewinds the pulley after each storm."
+                      },
+                      {
+                        "id": "tower-west-4_smt.a",
+                        "name": "item",
+                        "prose": "The yard foreman verifies the beacon when the tide turns."
+                      },
+                      {
+                        "id": "tower-west-4_smt.d",
+                        "name": "item",
+                        "prose": "The keeper catalogues the archive box before the stores are opened."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tower-west-4_gdn",
+                    "name": "guidance",
+                    "prose": "The duty warden records the weather vane after each storm. The lamplighter tallies the archive box once per fortnight."
+                  }
+                ]
+              },
+              {
+                "id": "tower-west-1",
+                "class": "practice",
+                "title": "West tower west-1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-WEST-1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-west-1_smt",
+                    "name": "statement",
+                    "prose": "The keeper labels the orchard map after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "tower-west-2",
+                "class": "practice",
+                "title": "West tower west-2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-WEST-2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-west-2_smt",
+                    "name": "statement",
+                    "prose": "Each steward verifies the relay at the start of each season. The duty warden verifies the signal flag before the stores are opened. The duty warden labels the seed vault once per fortnight.",
+                    "parts": [
+                      {
+                        "id": "tower-west-2_smt.c",
+                        "name": "item",
+                        "prose": "The duty warden labels the rope locker whenever a lantern is relit."
+                      },
+                      {
+                        "id": "tower-west-2_smt.a",
+                        "name": "item",
+                        "prose": "The duty warden verifies the orchard map before the evening bell."
+                      },
+                      {
+                        "id": "tower-west-2_smt.d",
+                        "name": "item",
+                        "prose": "The duty warden verifies the pulley whenever a lantern is relit."
+                      },
+                      {
+                        "id": "tower-west-2_smt.b",
+                        "name": "item",
+                        "prose": "Each steward logs the tide chart once per fortnight."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "tower-east",
+            "class": "area",
+            "title": "East tower",
+            "controls": [
+              {
+                "id": "tower-east-2",
+                "class": "practice",
+                "title": "East tower east-2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-EAST-2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-east-2_smt",
+                    "name": "statement",
+                    "prose": "The quartermaster records the harbour log after each storm. The quartermaster polishes the relay once per fortnight. The lamplighter restocks the workbench whenever a lantern is relit."
+                  }
+                ]
+              },
+              {
+                "id": "tower-east-1",
+                "class": "practice",
+                "title": "East tower east-1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-EAST-1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-east-1_smt",
+                    "name": "statement",
+                    "prose": "The night clerk labels the rope locker when the tide turns.",
+                    "parts": [
+                      {
+                        "id": "tower-east-1_smt.c",
+                        "name": "item",
+                        "prose": "The keeper verifies the seed vault whenever a lantern is relit."
+                      },
+                      {
+                        "id": "tower-east-1_smt.a",
+                        "name": "item",
+                        "prose": "The keeper records the tide chart at every change of watch."
+                      },
+                      {
+                        "id": "tower-east-1_smt.d",
+                        "name": "item",
+                        "prose": "The keeper labels the harbour log whenever a lantern is relit."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tower-east-1_gdn",
+                    "name": "guidance",
+                    "prose": "The night clerk verifies the seed vault before the stores are opened. The quartermaster restocks the seed vault before the stores are opened."
+                  }
+                ]
+              },
+              {
+                "id": "tower-east-3",
+                "class": "practice",
+                "title": "East tower east-3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-EAST-3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-east-3_smt",
+                    "name": "statement",
+                    "prose": "The duty warden rewinds the signal flag before the stores are opened. The night clerk rotates the seed vault after each storm. The duty warden labels the weather vane when the tide turns.",
+                    "parts": [
+                      {
+                        "id": "tower-east-3_smt.c",
+                        "name": "item",
+                        "prose": "The quartermaster records the harbour log when the tide turns."
+                      },
+                      {
+                        "id": "tower-east-3_smt.a",
+                        "name": "item",
+                        "prose": "Each steward checks the workbench whenever a lantern is relit."
+                      },
+                      {
+                        "id": "tower-east-3_smt.d",
+                        "name": "item",
+                        "prose": "The yard foreman tallies the tool chest after each storm."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tower-east-3_gdn",
+                    "name": "guidance",
+                    "prose": "Each steward tallies the pantry after each storm. The quartermaster labels the archive box before the stores are opened. The keeper inspects the tide chart at the start of each season."
+                  }
+                ]
+              },
+              {
+                "id": "tower-east-4",
+                "class": "practice",
+                "title": "East tower east-4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-EAST-4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-east-4_smt",
+                    "name": "statement",
+                    "prose": "The quartermaster catalogues the tide chart after each storm."
+                  },
+                  {
+                    "id": "tower-east-4_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward seals the orchard map when the tide turns. The yard foreman rewinds the harbour log before the stores are opened. The lamplighter rotates the tide chart once per fortnight. The lamplighter verifies the tide chart before the stores are opened. The quartermaster reconciles the bell tower at the start of each season. Each steward labels the kiln at every change of watch. Each steward tallies the orchard map after each storm. A second steward polishes the sprocket before the stores are opened."
+                  }
+                ]
+              },
+              {
+                "id": "tower-east-5",
+                "class": "practice",
+                "title": "East tower east-5",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "TOWER-EAST-5"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "tower-east-5_smt",
+                    "name": "statement",
+                    "prose": "The night clerk restocks the beacon at every change of watch. A second steward rewinds the archive box at every change of watch. The duty warden restocks the rope locker before the stores are opened.",
+                    "parts": [
+                      {
+                        "id": "tower-east-5_smt.c",
+                        "name": "item",
+                        "prose": "The yard foreman tallies the tool chest before the stores are opened."
+                      },
+                      {
+                        "id": "tower-east-5_smt.a",
+                        "name": "item",
+                        "prose": "The lamplighter catalogues the weather vane before the evening bell."
+                      },
+                      {
+                        "id": "tower-east-5_smt.d",
+                        "name": "item",
+                        "prose": "A second steward polishes the mill wheel once per fortnight."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tower-east-5_gdn",
+                    "name": "guidance",
+                    "prose": "The night clerk labels the ledger when the tide turns. Each steward seals the harbour log at every change of watch. The lamplighter logs the signal flag after each storm. The night clerk polishes the archive box once per fortnight. The lamplighter records the sprocket when the tide turns. The night clerk checks the signal flag at the start of each season."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bramble",
+        "class": "area",
+        "title": "Bramble archive",
+        "parts": [
+          {
+            "id": "bramble_ovw",
+            "name": "overview",
+            "prose": "A second steward reconciles the weather vane at every change of watch. The duty warden rotates the kiln after each storm."
+          }
+        ],
+        "controls": [
+          {
+            "id": "bra-4",
+            "class": "practice",
+            "title": "Bramble archive 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "BRA-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "bra-4_smt",
+                "name": "statement",
+                "prose": "The keeper checks the beacon when the tide turns."
+              },
+              {
+                "id": "bra-4_gdn",
+                "name": "guidance",
+                "prose": "The duty warden seals the sprocket at the start of each season. The keeper logs the mill wheel after each storm. The duty warden checks the tide chart after each storm. The duty warden rotates the kiln after each storm."
+              }
+            ]
+          },
+          {
+            "id": "bra-3",
+            "class": "practice",
+            "title": "Bramble archive 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "BRA-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "bra-3_smt",
+                "name": "statement",
+                "prose": "A second steward catalogues the tide chart after each storm. The lamplighter catalogues the pantry at the start of each season. The lamplighter verifies the tide chart once per fortnight.",
+                "parts": [
+                  {
+                    "id": "bra-3_smt.c",
+                    "name": "item",
+                    "prose": "The lamplighter tallies the beacon before the evening bell."
+                  },
+                  {
+                    "id": "bra-3_smt.a",
+                    "name": "item",
+                    "prose": "The quartermaster verifies the ledger at the start of each season."
+                  },
+                  {
+                    "id": "bra-3_smt.d",
+                    "name": "item",
+                    "prose": "A second steward inspects the weather vane whenever a lantern is relit."
+                  },
+                  {
+                    "id": "bra-3_smt.b",
+                    "name": "item",
+                    "prose": "The keeper labels the kiln before the evening bell."
+                  }
+                ]
+              },
+              {
+                "id": "bra-3_gdn",
+                "name": "guidance",
+                "prose": "The keeper reconciles the signal flag once per fortnight. The duty warden records the weather vane before the stores are opened. A second steward rotates the ledger when the tide turns. The quartermaster polishes the relay when the tide turns. The yard foreman restocks the beacon when the tide turns. A second steward tallies the pulley when the tide turns."
+              }
+            ]
+          },
+          {
+            "id": "bra-1",
+            "class": "practice",
+            "title": "Bramble archive 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "BRA-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "bra-1_smt",
+                "name": "statement",
+                "prose": "The lamplighter rotates the archive box before the stores are opened. A second steward inspects the weather vane when the tide turns. A second steward catalogues the pulley once per fortnight."
+              },
+              {
+                "id": "bra-1_gdn",
+                "name": "guidance",
+                "prose": "The duty warden tallies the bell tower at the start of each season. The lamplighter seals the relay when the tide turns. The yard foreman catalogues the relay after each storm. Each steward polishes the beacon when the tide turns."
+              }
+            ],
+            "controls": [
+              {
+                "id": "bra-1.2",
+                "class": "enhancement",
+                "title": "Bramble archive 1.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-1.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-1.2_smt",
+                    "name": "statement",
+                    "prose": "Each steward verifies the relay after each storm. The quartermaster rotates the relay at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "bra-1.4",
+                "class": "enhancement",
+                "title": "Bramble archive 1.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-1.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-1.4_smt",
+                    "name": "statement",
+                    "prose": "The quartermaster records the ledger before the stores are opened. The lamplighter tallies the rope locker whenever a lantern is relit. The yard foreman verifies the ledger before the stores are opened.",
+                    "parts": [
+                      {
+                        "id": "bra-1.4_smt.c",
+                        "name": "item",
+                        "prose": "The duty warden checks the sprocket before the evening bell."
+                      },
+                      {
+                        "id": "bra-1.4_smt.a",
+                        "name": "item",
+                        "prose": "Each steward labels the rope locker before the evening bell."
+                      },
+                      {
+                        "id": "bra-1.4_smt.d",
+                        "name": "item",
+                        "prose": "The lamplighter restocks the tool chest when the tide turns."
+                      },
+                      {
+                        "id": "bra-1.4_smt.b",
+                        "name": "item",
+                        "prose": "The quartermaster labels the weather vane before the stores are opened."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "bra-1.4_gdn",
+                    "name": "guidance",
+                    "prose": "Each steward rewinds the bell tower at the start of each season. Each steward tallies the pulley at the start of each season. The lamplighter tallies the workbench once per fortnight. The yard foreman tallies the ledger after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "bra-1.3",
+                "class": "enhancement",
+                "title": "Bramble archive 1.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-1.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-1.3_smt",
+                    "name": "statement",
+                    "prose": "The night clerk rotates the tool chest after each storm. The lamplighter restocks the harbour log when the tide turns. Each steward labels the workbench at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "bra-1.3_smt.c",
+                        "name": "item",
+                        "prose": "The duty warden logs the signal flag once per fortnight."
+                      },
+                      {
+                        "id": "bra-1.3_smt.a",
+                        "name": "item",
+                        "prose": "The keeper inspects the tool chest before the evening bell."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "bra-1.1",
+                "class": "enhancement",
+                "title": "Bramble archive 1.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-1.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-1.1_smt",
+                    "name": "statement",
+                    "prose": "The keeper catalogues the mill wheel before the stores are opened. Each steward rewinds the beacon whenever a lantern is relit. The night clerk polishes the workbench before the stores are opened."
+                  },
+                  {
+                    "id": "bra-1.1_gdn",
+                    "name": "guidance",
+                    "prose": "The quartermaster labels the signal flag at the start of each season. A second steward tallies the pantry before the evening bell. The night clerk rewinds the workbench when the tide turns."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "bra-5",
+            "class": "practice",
+            "title": "Bramble archive 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "BRA-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "bra-5_smt",
+                "name": "statement",
+                "prose": "A second steward checks the pantry after each storm. A second steward inspects the archive box at every change of watch. The night clerk catalogues the weather vane after each storm."
+              },
+              {
+                "id": "bra-5_gdn",
+                "name": "guidance",
+                "prose": "The night clerk labels the weather vane after each storm. A second steward seals the harbour log after each storm. The yard foreman seals the pantry when the tide turns. The quartermaster catalogues the sprocket after each storm. The quartermaster rewinds the tool chest at the start of each season. The duty warden seals the harbour log at the start of each season. Each steward verifies the tool chest before the stores are opened. The quartermaster catalogues the rope locker before the stores are opened."
+              }
+            ],
+            "controls": [
+              {
+                "id": "bra-5.1",
+                "class": "enhancement",
+                "title": "Bramble archive 5.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-5.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-5.1_smt",
+                    "name": "statement",
+                    "prose": "The duty warden rewinds the bell tower before the stores are opened. The quartermaster verifies the orchard map before the stores are opened. The keeper labels the tide chart whenever a lantern is relit.",
+                    "parts": [
+                      {
+                        "id": "bra-5.1_smt.c",
+                        "name": "item",
+                        "prose": "Each steward rotates the kiln before the evening bell."
+                      },
+                      {
+                        "id": "bra-5.1_smt.a",
+                        "name": "item",
+                        "prose": "Each steward checks the ledger when the tide turns."
+                      },
+                      {
+                        "id": "bra-5.1_smt.d",
+                        "name": "item",
+                        "prose": "The quartermaster records the workbench at the start of each season."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "bra-5.1_gdn",
+                    "name": "guidance",
+                    "prose": "The lamplighter reconciles the workbench before the stores are opened. The yard foreman reconciles the rope locker before the stores are opened. The night clerk verifies the kiln after each storm. The keeper checks the signal flag after each storm."
+                  }
+                ]
+              },
+              {
+                "id": "bra-5.4",
+                "class": "enhancement",
+                "title": "Bramble archive 5.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-5.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-5.4_smt",
+                    "name": "statement",
+                    "prose": "The lamplighter seals the harbour log before the stores are opened. Each steward polishes the relay before the stores are opened. The duty warden labels the pulley when the tide turns.",
+                    "parts": [
+                      {
+                        "id": "bra-5.4_smt.c",
+                        "name": "item",
+                        "prose": "A second steward rotates the pantry after each storm."
+                      },
+                      {
+                        "id": "bra-5.4_smt.a",
+                        "name": "item",
+                        "prose": "The quartermaster catalogues the pulley before the evening bell."
+                      },
+                      {
+                        "id": "bra-5.4_smt.d",
+                        "name": "item",
+                        "prose": "A second steward logs the orchard map before the stores are opened."
+                      },
+                      {
+                        "id": "bra-5.4_smt.b",
+                        "name": "item",
+                        "prose": "Each steward inspects the relay when the tide turns."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "bra-5.2",
+                "class": "enhancement",
+                "title": "Bramble archive 5.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-5.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-5.2_smt",
+                    "name": "statement",
+                    "prose": "The duty warden rotates the seed vault at every change of watch. The keeper restocks the tide chart after each storm. The lamplighter catalogues the mill wheel whenever a lantern is relit."
+                  },
+                  {
+                    "id": "bra-5.2_gdn",
+                    "name": "guidance",
+                    "prose": "The yard foreman reconciles the mill wheel at the start of each season. The night clerk logs the bell tower whenever a lantern is relit. The keeper logs the lantern after each storm. A second steward rewinds the pantry when the tide turns. The night clerk restocks the tool chest at every change of watch. Each steward logs the kiln when the tide turns. Each steward reconciles the pulley before the stores are opened."
+                  }
+                ]
+              },
+              {
+                "id": "bra-5.3",
+                "class": "enhancement",
+                "title": "Bramble archive 5.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-5.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-5.3_smt",
+                    "name": "statement",
+                    "prose": "The lamplighter rewinds the harbour log at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "bra-5.3_smt.c",
+                        "name": "item",
+                        "prose": "The quartermaster polishes the sprocket before the evening bell."
+                      },
+                      {
+                        "id": "bra-5.3_smt.a",
+                        "name": "item",
+                        "prose": "The lamplighter reconciles the signal flag whenever a lantern is relit."
+                      },
+                      {
+                        "id": "bra-5.3_smt.d",
+                        "name": "item",
+                        "prose": "The yard foreman restocks the bell tower when the tide turns."
+                      },
+                      {
+                        "id": "bra-5.3_smt.b",
+                        "name": "item",
+                        "prose": "Each steward reconciles the signal flag once per fortnight."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "bra-2",
+            "class": "practice",
+            "title": "Bramble archive 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "BRA-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "bra-2_smt",
+                "name": "statement",
+                "prose": "The quartermaster rotates the ledger at the start of each season."
+              },
+              {
+                "id": "bra-2_gdn",
+                "name": "guidance",
+                "prose": "A second steward catalogues the kiln once per fortnight. The yard foreman tallies the mill wheel at every change of watch. A second steward rotates the seed vault at the start of each season."
+              }
+            ],
+            "controls": [
+              {
+                "id": "bra-2.2",
+                "class": "enhancement",
+                "title": "Bramble archive 2.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-2.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-2.2_smt",
+                    "name": "statement",
+                    "prose": "The keeper checks the harbour log after each storm. A second steward records the mill wheel whenever a lantern is relit.",
+                    "parts": [
+                      {
+                        "id": "bra-2.2_smt.c",
+                        "name": "item",
+                        "prose": "The keeper catalogues the workbench when the tide turns."
+                      },
+                      {
+                        "id": "bra-2.2_smt.a",
+                        "name": "item",
+                        "prose": "A second steward polishes the seed vault before the stores are opened."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "bra-2.3",
+                "class": "enhancement",
+                "title": "Bramble archive 2.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-2.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-2.3_smt",
+                    "name": "statement",
+                    "prose": "The duty warden checks the tool chest at every change of watch. A second steward inspects the tool chest whenever a lantern is relit."
+                  },
+                  {
+                    "id": "bra-2.3_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward verifies the signal flag before the stores are opened. The quartermaster rotates the pulley at every change of watch. The keeper seals the lantern before the evening bell. The yard foreman restocks the kiln once per fortnight. Each steward verifies the lantern at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "bra-2.1",
+                "class": "enhancement",
+                "title": "Bramble archive 2.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "BRA-2.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "bra-2.1_smt",
+                    "name": "statement",
+                    "prose": "Each steward seals the harbour log when the tide turns."
+                  },
+                  {
+                    "id": "bra-2.1_gdn",
+                    "name": "guidance",
+                    "prose": "The night clerk reconciles the orchard map whenever a lantern is relit. The duty warden catalogues the kiln when the tide turns. Each steward polishes the beacon before the stores are opened."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "harbour",
+        "class": "area",
+        "title": "Harbour signals",
+        "parts": [
+          {
+            "id": "harbour_ovw",
+            "name": "overview",
+            "prose": "The lamplighter catalogues the archive box at every change of watch. The keeper labels the orchard map after each storm."
+          }
+        ],
+        "controls": [
+          {
+            "id": "har-7",
+            "class": "practice",
+            "title": "Harbour signals 7",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-7"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-7_smt",
+                "name": "statement",
+                "prose": "The night clerk logs the bell tower at the start of each season. Each steward rewinds the beacon when the tide turns.",
+                "parts": [
+                  {
+                    "id": "har-7_smt.c",
+                    "name": "item",
+                    "prose": "Each steward records the kiln before the evening bell."
+                  },
+                  {
+                    "id": "har-7_smt.a",
+                    "name": "item",
+                    "prose": "The night clerk rotates the pulley before the evening bell."
+                  },
+                  {
+                    "id": "har-7_smt.d",
+                    "name": "item",
+                    "prose": "The keeper rewinds the sprocket before the stores are opened."
+                  }
+                ]
+              },
+              {
+                "id": "har-7_gdn",
+                "name": "guidance",
+                "prose": "The lamplighter labels the pulley once per fortnight. The duty warden records the seed vault before the evening bell."
+              }
+            ]
+          },
+          {
+            "id": "har-2",
+            "class": "practice",
+            "title": "Harbour signals 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-2_smt",
+                "name": "statement",
+                "prose": "Each steward inspects the tool chest when the tide turns. The yard foreman rewinds the mill wheel at the start of each season."
+              },
+              {
+                "id": "har-2_gdn",
+                "name": "guidance",
+                "prose": "The duty warden polishes the harbour log once per fortnight. A second steward logs the pantry before the stores are opened. The duty warden tallies the archive box at every change of watch. A second steward labels the weather vane at the start of each season."
+              }
+            ]
+          },
+          {
+            "id": "har-1",
+            "class": "practice",
+            "title": "Harbour signals 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-1_smt",
+                "name": "statement",
+                "prose": "Each steward catalogues the relay at the start of each season. Each steward reconciles the pulley when the tide turns."
+              }
+            ]
+          },
+          {
+            "id": "har-4",
+            "class": "practice",
+            "title": "Harbour signals 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-4_smt",
+                "name": "statement",
+                "prose": "The quartermaster inspects the archive box whenever a lantern is relit. The lamplighter checks the tide chart before the evening bell.",
+                "parts": [
+                  {
+                    "id": "har-4_smt.c",
+                    "name": "item",
+                    "prose": "The quartermaster verifies the weather vane when the tide turns."
+                  },
+                  {
+                    "id": "har-4_smt.a",
+                    "name": "item",
+                    "prose": "The duty warden restocks the rope locker at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "har-4_gdn",
+                "name": "guidance",
+                "prose": "The lamplighter polishes the mill wheel before the evening bell. The duty warden rewinds the pulley at every change of watch. The night clerk checks the rope locker once per fortnight. The yard foreman checks the workbench before the evening bell. The yard foreman logs the ledger before the evening bell."
+              }
+            ]
+          },
+          {
+            "id": "har-5",
+            "class": "practice",
+            "title": "Harbour signals 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-5_smt",
+                "name": "statement",
+                "prose": "A second steward reconciles the weather vane at the start of each season. The night clerk records the beacon before the stores are opened. A second steward restocks the weather vane whenever a lantern is relit.",
+                "parts": [
+                  {
+                    "id": "har-5_smt.c",
+                    "name": "item",
+                    "prose": "Each steward verifies the tide chart after each storm."
+                  },
+                  {
+                    "id": "har-5_smt.a",
+                    "name": "item",
+                    "prose": "The lamplighter polishes the weather vane when the tide turns."
+                  },
+                  {
+                    "id": "har-5_smt.d",
+                    "name": "item",
+                    "prose": "A second steward verifies the workbench after each storm."
+                  },
+                  {
+                    "id": "har-5_smt.b",
+                    "name": "item",
+                    "prose": "The duty warden rotates the harbour log at the start of each season."
+                  }
+                ]
+              },
+              {
+                "id": "har-5_gdn",
+                "name": "guidance",
+                "prose": "The quartermaster reconciles the pulley before the stores are opened. The duty warden inspects the pulley at the start of each season. Each steward seals the rope locker whenever a lantern is relit. Each steward reconciles the archive box before the evening bell. The lamplighter reconciles the archive box before the stores are opened. The quartermaster tallies the mill wheel whenever a lantern is relit. A second steward checks the weather vane when the tide turns. The quartermaster checks the pantry before the stores are opened."
+              }
+            ]
+          },
+          {
+            "id": "har-10",
+            "class": "practice",
+            "title": "Harbour signals 10",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-10"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-10_smt",
+                "name": "statement",
+                "prose": "The keeper restocks the lantern before the evening bell.",
+                "parts": [
+                  {
+                    "id": "har-10_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman restocks the kiln at every change of watch."
+                  },
+                  {
+                    "id": "har-10_smt.a",
+                    "name": "item",
+                    "prose": "The keeper records the relay at every change of watch."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "har-3",
+            "class": "practice",
+            "title": "Harbour signals 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-3_smt",
+                "name": "statement",
+                "prose": "A second steward rotates the kiln when the tide turns. The yard foreman inspects the kiln when the tide turns. The yard foreman verifies the orchard map when the tide turns."
+              },
+              {
+                "id": "har-3_gdn",
+                "name": "guidance",
+                "prose": "A second steward records the ledger once per fortnight. The keeper rewinds the kiln at every change of watch."
+              }
+            ]
+          },
+          {
+            "id": "har-6",
+            "class": "practice",
+            "title": "Harbour signals 6",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-6_smt",
+                "name": "statement",
+                "prose": "The quartermaster checks the tide chart at every change of watch."
+              },
+              {
+                "id": "har-6_gdn",
+                "name": "guidance",
+                "prose": "The quartermaster reconciles the archive box at the start of each season. Each steward restocks the sprocket before the stores are opened. The duty warden reconciles the signal flag after each storm. The yard foreman rotates the sprocket at the start of each season."
+              }
+            ]
+          },
+          {
+            "id": "har-8",
+            "class": "practice",
+            "title": "Harbour signals 8",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-8"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-8_smt",
+                "name": "statement",
+                "prose": "The quartermaster checks the ledger before the stores are opened."
+              },
+              {
+                "id": "har-8_gdn",
+                "name": "guidance",
+                "prose": "The duty warden tallies the harbour log at the start of each season. The yard foreman polishes the lantern at every change of watch. The yard foreman polishes the lantern after each storm."
+              }
+            ],
+            "controls": [
+              {
+                "id": "har-8.1",
+                "class": "enhancement",
+                "title": "Harbour signals 8.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-8.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-8.1_smt",
+                    "name": "statement",
+                    "prose": "The yard foreman labels the tool chest whenever a lantern is relit. The quartermaster inspects the seed vault when the tide turns. The keeper inspects the harbour log before the evening bell.",
+                    "parts": [
+                      {
+                        "id": "har-8.1_smt.c",
+                        "name": "item",
+                        "prose": "A second steward logs the kiln once per fortnight."
+                      },
+                      {
+                        "id": "har-8.1_smt.a",
+                        "name": "item",
+                        "prose": "The lamplighter inspects the tool chest after each storm."
+                      },
+                      {
+                        "id": "har-8.1_smt.d",
+                        "name": "item",
+                        "prose": "A second steward records the pantry whenever a lantern is relit."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "har-8.1_gdn",
+                    "name": "guidance",
+                    "prose": "The night clerk catalogues the ledger whenever a lantern is relit. The lamplighter inspects the ledger at the start of each season. The yard foreman records the weather vane after each storm. The night clerk reconciles the beacon after each storm. The duty warden rewinds the pantry whenever a lantern is relit."
+                  }
+                ]
+              },
+              {
+                "id": "har-8.4",
+                "class": "enhancement",
+                "title": "Harbour signals 8.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-8.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-8.4_smt",
+                    "name": "statement",
+                    "prose": "The night clerk checks the weather vane at every change of watch. The quartermaster reconciles the lantern at the start of each season.",
+                    "parts": [
+                      {
+                        "id": "har-8.4_smt.c",
+                        "name": "item",
+                        "prose": "The keeper catalogues the kiln at every change of watch."
+                      },
+                      {
+                        "id": "har-8.4_smt.a",
+                        "name": "item",
+                        "prose": "The keeper rotates the tool chest at the start of each season."
+                      },
+                      {
+                        "id": "har-8.4_smt.d",
+                        "name": "item",
+                        "prose": "A second steward verifies the beacon after each storm."
+                      },
+                      {
+                        "id": "har-8.4_smt.b",
+                        "name": "item",
+                        "prose": "The keeper inspects the workbench at every change of watch."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "har-8.3",
+                "class": "enhancement",
+                "title": "Harbour signals 8.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-8.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-8.3_smt",
+                    "name": "statement",
+                    "prose": "The duty warden records the workbench before the stores are opened.",
+                    "parts": [
+                      {
+                        "id": "har-8.3_smt.c",
+                        "name": "item",
+                        "prose": "A second steward rotates the bell tower when the tide turns."
+                      },
+                      {
+                        "id": "har-8.3_smt.a",
+                        "name": "item",
+                        "prose": "The keeper checks the seed vault after each storm."
+                      },
+                      {
+                        "id": "har-8.3_smt.d",
+                        "name": "item",
+                        "prose": "The duty warden logs the pulley whenever a lantern is relit."
+                      },
+                      {
+                        "id": "har-8.3_smt.b",
+                        "name": "item",
+                        "prose": "The keeper rewinds the harbour log at the start of each season."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "har-8.3_gdn",
+                    "name": "guidance",
+                    "prose": "A second steward polishes the ledger before the stores are opened. The night clerk checks the tide chart once per fortnight."
+                  }
+                ]
+              },
+              {
+                "id": "har-8.2",
+                "class": "enhancement",
+                "title": "Harbour signals 8.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-8.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-8.2_smt",
+                    "name": "statement",
+                    "prose": "A second steward labels the seed vault when the tide turns.",
+                    "parts": [
+                      {
+                        "id": "har-8.2_smt.c",
+                        "name": "item",
+                        "prose": "Each steward polishes the tool chest once per fortnight."
+                      },
+                      {
+                        "id": "har-8.2_smt.a",
+                        "name": "item",
+                        "prose": "A second steward catalogues the orchard map before the evening bell."
+                      },
+                      {
+                        "id": "har-8.2_smt.d",
+                        "name": "item",
+                        "prose": "The yard foreman rotates the harbour log before the evening bell."
+                      },
+                      {
+                        "id": "har-8.2_smt.b",
+                        "name": "item",
+                        "prose": "The night clerk rewinds the pantry at the start of each season."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "har-8.2_gdn",
+                    "name": "guidance",
+                    "prose": "The keeper labels the beacon before the evening bell. Each steward rewinds the harbour log at every change of watch. The lamplighter verifies the bell tower before the stores are opened. The duty warden catalogues the lantern before the stores are opened. The keeper restocks the weather vane once per fortnight."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "har-9",
+            "class": "practice",
+            "title": "Harbour signals 9",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-9"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-9_smt",
+                "name": "statement",
+                "prose": "The duty warden tallies the tide chart before the stores are opened. The duty warden reconciles the kiln when the tide turns."
+              },
+              {
+                "id": "har-9_gdn",
+                "name": "guidance",
+                "prose": "The lamplighter checks the beacon whenever a lantern is relit. The night clerk rotates the rope locker after each storm. The duty warden restocks the workbench whenever a lantern is relit. The night clerk rotates the seed vault before the evening bell."
+              }
+            ]
+          },
+          {
+            "id": "har-11",
+            "class": "practice",
+            "title": "Harbour signals 11",
+            "props": [
+              {
+                "name": "label",
+                "value": "HAR-11"
+              }
+            ],
+            "parts": [
+              {
+                "id": "har-11_smt",
+                "name": "statement",
+                "prose": "The keeper logs the harbour log before the stores are opened. The duty warden records the pulley before the stores are opened.",
+                "parts": [
+                  {
+                    "id": "har-11_smt.c",
+                    "name": "item",
+                    "prose": "The keeper polishes the kiln before the stores are opened."
+                  },
+                  {
+                    "id": "har-11_smt.a",
+                    "name": "item",
+                    "prose": "Each steward verifies the tool chest before the evening bell."
+                  },
+                  {
+                    "id": "har-11_smt.d",
+                    "name": "item",
+                    "prose": "Each steward verifies the harbour log when the tide turns."
+                  },
+                  {
+                    "id": "har-11_smt.b",
+                    "name": "item",
+                    "prose": "The duty warden reconciles the rope locker once per fortnight."
+                  }
+                ]
+              }
+            ],
+            "controls": [
+              {
+                "id": "har-11.1",
+                "class": "enhancement",
+                "title": "Harbour signals 11.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-11.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-11.1_smt",
+                    "name": "statement",
+                    "prose": "The night clerk checks the lantern once per fortnight. The keeper tallies the pulley at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "har-11.4",
+                "class": "enhancement",
+                "title": "Harbour signals 11.4",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-11.4"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-11.4_smt",
+                    "name": "statement",
+                    "prose": "The night clerk polishes the archive box at every change of watch.",
+                    "parts": [
+                      {
+                        "id": "har-11.4_smt.c",
+                        "name": "item",
+                        "prose": "The duty warden records the mill wheel once per fortnight."
+                      },
+                      {
+                        "id": "har-11.4_smt.a",
+                        "name": "item",
+                        "prose": "The lamplighter tallies the bell tower when the tide turns."
+                      },
+                      {
+                        "id": "har-11.4_smt.d",
+                        "name": "item",
+                        "prose": "The yard foreman rotates the harbour log once per fortnight."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "har-11.4_gdn",
+                    "name": "guidance",
+                    "prose": "The night clerk checks the seed vault before the stores are opened. The keeper logs the lantern at the start of each season. The lamplighter logs the weather vane after each storm. The keeper records the mill wheel before the evening bell. The keeper polishes the sprocket at every change of watch. The lamplighter inspects the bell tower at every change of watch. The keeper labels the seed vault at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "har-11.2",
+                "class": "enhancement",
+                "title": "Harbour signals 11.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-11.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-11.2_smt",
+                    "name": "statement",
+                    "prose": "The lamplighter polishes the lantern once per fortnight. The keeper checks the ledger at every change of watch."
+                  }
+                ]
+              },
+              {
+                "id": "har-11.3",
+                "class": "enhancement",
+                "title": "Harbour signals 11.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "HAR-11.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "har-11.3_smt",
+                    "name": "statement",
+                    "prose": "The night clerk seals the harbour log at every change of watch."
+                  },
+                  {
+                    "id": "har-11.3_gdn",
+                    "name": "guidance",
+                    "prose": "The lamplighter polishes the signal flag after each storm. The lamplighter catalogues the pantry before the evening bell."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fennel",
+        "class": "area",
+        "title": "Fennel kitchen",
+        "parts": [
+          {
+            "id": "fennel_ovw",
+            "name": "overview",
+            "prose": "The quartermaster rewinds the mill wheel before the evening bell. The duty warden tallies the kiln at the start of each season."
+          }
+        ],
+        "controls": [
+          {
+            "id": "fen-6",
+            "class": "practice",
+            "title": "Fennel kitchen 6",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-6_smt",
+                "name": "statement",
+                "prose": "A second steward tallies the weather vane before the stores are opened."
+              },
+              {
+                "id": "fen-6_gdn",
+                "name": "guidance",
+                "prose": "The night clerk reconciles the beacon whenever a lantern is relit. The lamplighter rotates the pulley whenever a lantern is relit. A second steward polishes the sprocket at every change of watch. The keeper rotates the signal flag at every change of watch."
+              }
+            ]
+          },
+          {
+            "id": "fen-3",
+            "class": "practice",
+            "title": "Fennel kitchen 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-3_smt",
+                "name": "statement",
+                "prose": "The quartermaster rewinds the archive box at the start of each season. The lamplighter seals the mill wheel when the tide turns. Each steward records the pantry once per fortnight.",
+                "parts": [
+                  {
+                    "id": "fen-3_smt.c",
+                    "name": "item",
+                    "prose": "The keeper labels the bell tower before the evening bell."
+                  },
+                  {
+                    "id": "fen-3_smt.a",
+                    "name": "item",
+                    "prose": "The quartermaster tallies the workbench at the start of each season."
+                  },
+                  {
+                    "id": "fen-3_smt.d",
+                    "name": "item",
+                    "prose": "The keeper labels the mill wheel when the tide turns."
+                  },
+                  {
+                    "id": "fen-3_smt.b",
+                    "name": "item",
+                    "prose": "The lamplighter logs the tide chart at every change of watch."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "fen-2",
+            "class": "practice",
+            "title": "Fennel kitchen 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-2_smt",
+                "name": "statement",
+                "prose": "The keeper tallies the lantern once per fortnight. The night clerk labels the archive box at the start of each season."
+              }
+            ]
+          },
+          {
+            "id": "fen-7",
+            "class": "practice",
+            "title": "Fennel kitchen 7",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-7"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-7_smt",
+                "name": "statement",
+                "prose": "The lamplighter labels the seed vault once per fortnight.",
+                "parts": [
+                  {
+                    "id": "fen-7_smt.c",
+                    "name": "item",
+                    "prose": "The duty warden checks the weather vane at every change of watch."
+                  },
+                  {
+                    "id": "fen-7_smt.a",
+                    "name": "item",
+                    "prose": "The yard foreman checks the harbour log once per fortnight."
+                  }
+                ]
+              },
+              {
+                "id": "fen-7_gdn",
+                "name": "guidance",
+                "prose": "The keeper reconciles the sprocket once per fortnight. The lamplighter tallies the signal flag at every change of watch. The duty warden checks the beacon when the tide turns. The duty warden checks the sprocket when the tide turns."
+              }
+            ]
+          },
+          {
+            "id": "fen-5",
+            "class": "practice",
+            "title": "Fennel kitchen 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-5_smt",
+                "name": "statement",
+                "prose": "The yard foreman catalogues the pantry when the tide turns. A second steward seals the archive box at the start of each season. The keeper verifies the workbench at every change of watch.",
+                "parts": [
+                  {
+                    "id": "fen-5_smt.c",
+                    "name": "item",
+                    "prose": "The lamplighter reconciles the pulley before the stores are opened."
+                  },
+                  {
+                    "id": "fen-5_smt.a",
+                    "name": "item",
+                    "prose": "The yard foreman records the weather vane once per fortnight."
+                  },
+                  {
+                    "id": "fen-5_smt.d",
+                    "name": "item",
+                    "prose": "A second steward verifies the orchard map at the start of each season."
+                  },
+                  {
+                    "id": "fen-5_smt.b",
+                    "name": "item",
+                    "prose": "The keeper logs the archive box before the evening bell."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "fen-4",
+            "class": "practice",
+            "title": "Fennel kitchen 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-4_smt",
+                "name": "statement",
+                "prose": "The duty warden restocks the archive box once per fortnight."
+              }
+            ]
+          },
+          {
+            "id": "fen-1",
+            "class": "practice",
+            "title": "Fennel kitchen 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "FEN-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "fen-1_smt",
+                "name": "statement",
+                "prose": "The lamplighter logs the workbench at every change of watch. The duty warden verifies the weather vane before the evening bell. The keeper restocks the pulley at the start of each season.",
+                "parts": [
+                  {
+                    "id": "fen-1_smt.c",
+                    "name": "item",
+                    "prose": "The quartermaster tallies the beacon before the evening bell."
+                  },
+                  {
+                    "id": "fen-1_smt.a",
+                    "name": "item",
+                    "prose": "The yard foreman checks the harbour log before the stores are opened."
+                  },
+                  {
+                    "id": "fen-1_smt.d",
+                    "name": "item",
+                    "prose": "The yard foreman verifies the pulley before the evening bell."
+                  }
+                ]
+              },
+              {
+                "id": "fen-1_gdn",
+                "name": "guidance",
+                "prose": "The lamplighter labels the pulley at the start of each season. A second steward tallies the tool chest at the start of each season. The keeper rewinds the lantern after each storm. Each steward labels the relay after each storm. The lamplighter reconciles the lantern once per fortnight. Each steward inspects the sprocket whenever a lantern is relit. The duty warden tallies the archive box at the start of each season."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ember",
+        "class": "area",
+        "title": "Ember kilns",
+        "parts": [
+          {
+            "id": "ember_ovw",
+            "name": "overview",
+            "prose": "The quartermaster polishes the ledger when the tide turns. Each steward verifies the kiln whenever a lantern is relit."
+          }
+        ],
+        "controls": [
+          {
+            "id": "emb-1",
+            "class": "practice",
+            "title": "Ember kilns 1",
+            "props": [
+              {
+                "name": "label",
+                "value": "EMB-1"
+              }
+            ],
+            "parts": [
+              {
+                "id": "emb-1_smt",
+                "name": "statement",
+                "prose": "Each steward seals the pantry at the start of each season. The night clerk rewinds the weather vane when the tide turns.",
+                "parts": [
+                  {
+                    "id": "emb-1_smt.c",
+                    "name": "item",
+                    "prose": "Each steward seals the pantry once per fortnight."
+                  },
+                  {
+                    "id": "emb-1_smt.a",
+                    "name": "item",
+                    "prose": "The keeper checks the tide chart once per fortnight."
+                  }
+                ]
+              },
+              {
+                "id": "emb-1_gdn",
+                "name": "guidance",
+                "prose": "The night clerk checks the pantry before the stores are opened. Each steward rewinds the lantern whenever a lantern is relit."
+              }
+            ],
+            "controls": [
+              {
+                "id": "emb-1.2",
+                "class": "enhancement",
+                "title": "Ember kilns 1.2",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "EMB-1.2"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "emb-1.2_smt",
+                    "name": "statement",
+                    "prose": "The lamplighter checks the pulley after each storm. The yard foreman logs the beacon when the tide turns."
+                  }
+                ]
+              },
+              {
+                "id": "emb-1.3",
+                "class": "enhancement",
+                "title": "Ember kilns 1.3",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "EMB-1.3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "emb-1.3_smt",
+                    "name": "statement",
+                    "prose": "The duty warden checks the orchard map whenever a lantern is relit."
+                  }
+                ]
+              },
+              {
+                "id": "emb-1.1",
+                "class": "enhancement",
+                "title": "Ember kilns 1.1",
+                "props": [
+                  {
+                    "name": "label",
+                    "value": "EMB-1.1"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "emb-1.1_smt",
+                    "name": "statement",
+                    "prose": "A second steward labels the orchard map at every change of watch. The quartermaster labels the rope locker when the tide turns."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "emb-2",
+            "class": "practice",
+            "title": "Ember kilns 2",
+            "props": [
+              {
+                "name": "label",
+                "value": "EMB-2"
+              }
+            ],
+            "parts": [
+              {
+                "id": "emb-2_smt",
+                "name": "statement",
+                "prose": "A second steward records the beacon before the stores are opened."
+              },
+              {
+                "id": "emb-2_gdn",
+                "name": "guidance",
+                "prose": "Each steward seals the sprocket after each storm. The lamplighter verifies the bell tower before the stores are opened. The night clerk seals the orchard map when the tide turns. A second steward labels the signal flag before the evening bell. The quartermaster reconciles the bell tower after each storm."
+              }
+            ]
+          },
+          {
+            "id": "emb-4",
+            "class": "practice",
+            "title": "Ember kilns 4",
+            "props": [
+              {
+                "name": "label",
+                "value": "EMB-4"
+              }
+            ],
+            "parts": [
+              {
+                "id": "emb-4_smt",
+                "name": "statement",
+                "prose": "The yard foreman checks the weather vane whenever a lantern is relit."
+              },
+              {
+                "id": "emb-4_gdn",
+                "name": "guidance",
+                "prose": "Each steward reconciles the mill wheel when the tide turns. The keeper rewinds the bell tower before the stores are opened. Each steward rotates the tide chart at every change of watch. A second steward catalogues the relay at the start of each season."
+              }
+            ]
+          },
+          {
+            "id": "emb-3",
+            "class": "practice",
+            "title": "Ember kilns 3",
+            "props": [
+              {
+                "name": "label",
+                "value": "EMB-3"
+              }
+            ],
+            "parts": [
+              {
+                "id": "emb-3_smt",
+                "name": "statement",
+                "prose": "The duty warden logs the signal flag after each storm. The yard foreman polishes the orchard map whenever a lantern is relit.",
+                "parts": [
+                  {
+                    "id": "emb-3_smt.c",
+                    "name": "item",
+                    "prose": "The yard foreman rewinds the pulley at the start of each season."
+                  },
+                  {
+                    "id": "emb-3_smt.a",
+                    "name": "item",
+                    "prose": "The yard foreman restocks the kiln before the stores are opened."
+                  },
+                  {
+                    "id": "emb-3_smt.d",
+                    "name": "item",
+                    "prose": "The yard foreman rewinds the signal flag once per fortnight."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "emb-6",
+            "class": "practice",
+            "title": "Ember kilns 6",
+            "props": [
+              {
+                "name": "label",
+                "value": "EMB-6"
+              }
+            ],
+            "parts": [
+              {
+                "id": "emb-6_smt",
+                "name": "statement",
+                "prose": "Each steward checks the mill wheel when the tide turns. The night clerk restocks the kiln before the evening bell. A second steward restocks the pulley at every change of watch."
+              },
+              {
+                "id": "emb-6_gdn",
+                "name": "guidance",
+                "prose": "Each steward rotates the harbour log once per fortnight. The lamplighter records the workbench whenever a lantern is relit. A second steward rotates the workbench once per fortnight. The keeper restocks the lantern at the start of each season. The lamplighter labels the relay at the start of each season. The lamplighter inspects the weather vane at every change of watch. The keeper seals the seed vault before the evening bell. Each steward reconciles the weather vane before the stores are opened."
+              }
+            ]
+          },
+          {
+            "id": "emb-5",
+            "class": "practice",
+            "title": "Ember kilns 5",
+            "props": [
+              {
+                "name": "label",
+                "value": "EMB-5"
+              }
+            ],
+            "parts": [
+              {
+                "id": "emb-5_smt",
+                "name": "statement",
+                "prose": "The night clerk logs the tide chart once per fortnight. The quartermaster tallies the seed vault at every change of watch. The yard foreman seals the archive box at the start of each season."
+              },
+              {
+                "id": "emb-5_gdn",
+                "name": "guidance",
+                "prose": "Each steward verifies the seed vault at the start of each season. The lamplighter logs the rope locker whenever a lantern is relit. The lamplighter polishes the ledger after each storm. Each steward polishes the bell tower at the start of each season."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "controls": [
+      {
+        "id": "misc-4",
+        "class": "practice",
+        "title": "Loose end 4",
+        "props": [
+          {
+            "name": "label",
+            "value": "MISC-4"
+          }
+        ],
+        "parts": [
+          {
+            "id": "misc-4_smt",
+            "name": "statement",
+            "prose": "The duty warden checks the harbour log after each storm. The keeper rotates the ledger after each storm."
+          }
+        ]
+      },
+      {
+        "id": "misc-2",
+        "class": "practice",
+        "title": "Loose end 2",
+        "props": [
+          {
+            "name": "label",
+            "value": "MISC-2"
+          }
+        ],
+        "parts": [
+          {
+            "id": "misc-2_smt",
+            "name": "statement",
+            "prose": "The duty warden verifies the beacon when the tide turns. The duty warden tallies the seed vault before the stores are opened."
+          }
+        ]
+      },
+      {
+        "id": "misc-3",
+        "class": "practice",
+        "title": "Loose end 3",
+        "props": [
+          {
+            "name": "label",
+            "value": "MISC-3"
+          }
+        ],
+        "parts": [
+          {
+            "id": "misc-3_smt",
+            "name": "statement",
+            "prose": "The night clerk logs the harbour log at the start of each season. A second steward catalogues the lantern at every change of watch."
+          }
+        ]
+      },
+      {
+        "id": "misc-1",
+        "class": "practice",
+        "title": "Loose end 1",
+        "props": [
+          {
+            "name": "label",
+            "value": "MISC-1"
+          }
+        ],
+        "parts": [
+          {
+            "id": "misc-1_smt",
+            "name": "statement",
+            "prose": "A second steward tallies the signal flag before the stores are opened. Each steward polishes the ledger at the start of each season. The lamplighter restocks the pulley once per fortnight.",
+            "parts": [
+              {
+                "id": "misc-1_smt.c",
+                "name": "item",
+                "prose": "The lamplighter records the tool chest at every change of watch."
+              },
+              {
+                "id": "misc-1_smt.a",
+                "name": "item",
+                "prose": "The duty warden tallies the bell tower at the start of each season."
+              }
+            ]
+          },
+          {
+            "id": "misc-1_gdn",
+            "name": "guidance",
+            "prose": "The night clerk catalogues the pantry once per fortnight. The lamplighter seals the lantern whenever a lantern is relit. The night clerk polishes the bell tower at every change of watch."
+          }
+        ]
+      }
+    ],
+    "back-matter": {
+      "resources": [
+        {
+          "uuid": "18bcd59f-f0c3-5b1b-892a-783d5f61f69c",
+          "title": "Keeper Handbook",
+          "description": "The duty warden seals the weather vane at every change of watch.",
+          "rlinks": [
+            {
+              "href": "https://example.com/keeper-handbook.pdf",
+              "media-type": "application/pdf"
+            }
+          ]
+        },
+        {
+          "uuid": "d1729929-a682-5a62-8435-e76869e81e0a",
+          "title": "Tide Tables",
+          "description": "The night clerk rewinds the seed vault before the stores are opened.",
+          "rlinks": [
+            {
+              "href": "https://example.com/tide-tables.pdf",
+              "media-type": "application/pdf"
+            }
+          ]
+        },
+        {
+          "uuid": "87ab84f0-4886-5462-bb21-7f67ee51522b",
+          "title": "Kiln Manual",
+          "description": "The duty warden labels the kiln at the start of each season.",
+          "rlinks": [
+            {
+              "href": "https://example.com/kiln-manual.pdf",
+              "media-type": "application/pdf"
+            }
+          ]
+        },
+        {
+          "uuid": "44b89ed1-b5dc-567f-b32c-90bccbd81e7c",
+          "title": "Signal Codebook",
+          "description": "The keeper reconciles the tide chart at every change of watch.",
+          "rlinks": [
+            {
+              "href": "https://example.com/signal-codebook.pdf",
+              "media-type": "application/pdf"
+            }
+          ]
+        },
+        {
+          "uuid": "d826c574-eba9-5c42-8ddf-cb2e7790c906",
+          "title": "Pantry Inventory",
+          "description": "A second steward tallies the weather vane before the evening bell.",
+          "rlinks": [
+            {
+              "href": "https://example.com/pantry-inventory.pdf",
+              "media-type": "application/pdf"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

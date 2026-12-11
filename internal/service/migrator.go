@@ -528,6 +528,10 @@ func MigrateUpWithConfig(db *gorm.DB, cfg *config.Config) error {
 		if err := migrateComponentDefinitionIdentityKey(db); err != nil {
 			return err
 		}
+
+		if err := relational.MigrateInsertOrder(db); err != nil {
+			return err
+		}
 	}
 	// For SQLite and other databases we do not create functional/unique indexes here.
 	// They will rely on their default query plans; a plain index on control_id

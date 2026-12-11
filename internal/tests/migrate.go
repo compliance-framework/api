@@ -400,6 +400,10 @@ func (t *TestMigrator) Up() error {
 		`).Error; err != nil {
 			return err
 		}
+
+		if err := relational.MigrateInsertOrder(t.db); err != nil {
+			return err
+		}
 	}
 
 	return nil

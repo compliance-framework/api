@@ -99,7 +99,8 @@ make check-diff           # CI's gate on PRs: runs swag, then fails if the tree 
 - **Errors**: return `api.NewError(err)`, `api.Validator(err)`, `api.NotFound()` and the
   like. For 5xx use `api.InternalServerError()`: never put DB or internal errors in a response.
 - **Responses** are wrapped as `GenericDataResponse[T]` / `GenericDataListResponse[T]`. The
-  UI unwraps `.data`.
+  UI unwraps `.data`. The exception is `GET /api/oscal/{type}/{id}/export`, which returns
+  the bare OSCAL document on purpose so other OSCAL tools can read the file.
 - **Tests** are testify suites. Integration suites embed `tests.IntegrationTestSuite` and use
   its helpers (`Migrator`, `GetAuthToken`, `CreateAgent`, `CreateAgentKey`, `GetAgentToken`).
 - **JSON field names**: OSCAL types are kebab-case. Other types vary, so match the

@@ -18,6 +18,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/relational"
 )
 
@@ -41,6 +42,7 @@ func (h *CatalogHandler) Register(api *echo.Group, guard middleware.ResourceGuar
 	api.DELETE("/:id", h.Delete, guard.Delete())
 	api.PUT("/:id/active", h.SetActive, guard.Update())
 	api.GET("/:id/full", h.Full, guard.Read())
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/back-matter", h.GetBackMatter, guard.Read())
 	api.GET("/:id/groups", h.GetGroups, guard.Read())
 	api.POST("/:id/groups", h.CreateGroup, guard.Create())
@@ -1324,4 +1326,22 @@ func (h *CatalogHandler) Full(ctx *echo.Context) error {
 	}
 
 	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.Catalog]{Data: *catalog.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a Catalog as OSCAL
+//	@Description	Returns the catalog as a complete OSCAL 1.1.3 catalog document that passes schema validation, as a file download. The body is the bare OSCAL document ({"catalog": {...}}), not wrapped in the usual data envelope. Groups and controls are nested under their parent at any depth, the whole metadata tree and back-matter are included, required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC.
+//	@Tags			Catalog
+//	@Produce		json
+//	@Param			id	path		string	true	"Catalog ID"
+//	@Success		200	{object}	CatalogDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/catalogs/{id}/export [get]
+func (h *CatalogHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypeCatalog, export.Catalog)
 }

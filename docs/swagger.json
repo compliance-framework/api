@@ -13274,6 +13274,64 @@
                 ]
             }
         },
+        "/oscal/catalogs/{id}/export": {
+            "get": {
+                "description": "Returns the catalog as a complete OSCAL 1.1.3 catalog document that passes schema validation, as a file download. The body is the bare OSCAL document ({\"catalog\": {...}}), not wrapped in the usual data envelope. Groups and controls are nested under their parent at any depth, the whole metadata tree and back-matter are included, required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Export a Catalog as OSCAL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Catalog ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.CatalogDocument"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/catalogs/{id}/groups": {
             "get": {
                 "description": "Retrieves the top-level groups for a given Catalog.",
@@ -46725,6 +46783,14 @@
                 },
                 "profileId": {
                     "type": "string"
+                }
+            }
+        },
+        "oscal.CatalogDocument": {
+            "type": "object",
+            "properties": {
+                "catalog": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.Catalog"
                 }
             }
         },
