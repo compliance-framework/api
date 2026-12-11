@@ -10,6 +10,7 @@ package validation
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -161,8 +162,8 @@ func validate(sch *jsonschema.Schema, inst any) []Problem {
 	if err == nil {
 		return nil
 	}
-	ve, ok := err.(*jsonschema.ValidationError)
-	if !ok {
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
 		return []Problem{{Pointer: "", Message: err.Error()}}
 	}
 	c := collector{seen: map[Problem]struct{}{}}
