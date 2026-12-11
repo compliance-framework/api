@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.23.0](https://github.com/compliance-framework/api/compare/v0.22.6...v0.23.0) (2026-12-11)
+
+
+### Features
+
+* add API specification for saved evidence filter badges ([#586](https://github.com/compliance-framework/api/issues/586)) ([6489b70](https://github.com/compliance-framework/api/commit/6489b7005e62c8931ad36cf4b5803f90bebfab70))
+* effectors ([#643](https://github.com/compliance-framework/api/issues/643)) ([eff3d19](https://github.com/compliance-framework/api/commit/eff3d197d45469e19e15ccc480a4793c188f4e2b))
+* **effectors:** page an effect's changes and history in the UI routes ([#651](https://github.com/compliance-framework/api/issues/651)) ([9f9277f](https://github.com/compliance-framework/api/commit/9f9277f5fd967f01e64aa06b410bce34372ee2d8))
+* **effectors:** paginate effect subjects ([#650](https://github.com/compliance-framework/api/issues/650)) ([d5fd1ed](https://github.com/compliance-framework/api/commit/d5fd1ed667df46c407f4131fa6188a9fec92080f))
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#636](https://github.com/compliance-framework/api/issues/636)) ([e0c6ae7](https://github.com/compliance-framework/api/commit/e0c6ae792b99e6df831b77a9d7f45b544a861dce))
+* **deps:** update aws-sdk-go-v2 monorepo ([#635](https://github.com/compliance-framework/api/issues/635)) ([23b9005](https://github.com/compliance-framework/api/commit/23b90057b75787e349367256892116d41f66e8b1))
+* **deps:** update aws-sdk-go-v2 monorepo ([#641](https://github.com/compliance-framework/api/issues/641)) ([45b9542](https://github.com/compliance-framework/api/commit/45b954226d1db2da7df5e45961af2f822ba5af88))
+* **effector:** build pkg/effector on 32-bit targets ([#644](https://github.com/compliance-framework/api/issues/644)) ([7a72889](https://github.com/compliance-framework/api/commit/7a7288916615111426a4851b7afafa9bbee4e664))
+* **effectors:** report a duplicate rule name with the other field errors ([#653](https://github.com/compliance-framework/api/issues/653)) ([0f0dbc9](https://github.com/compliance-framework/api/commit/0f0dbc9324a0ed16061ade3ffe1b9b4410da0611))
+* **effectors:** validate templates, unique rule names, constant targets and repeat accounting ([#646](https://github.com/compliance-framework/api/issues/646)) ([bef4f6b](https://github.com/compliance-framework/api/commit/bef4f6bfe664878bc6f1b716bc3f772b45fa2255))
+
+
+### Performance Improvements
+
+* **effectors:** coalesce updated deliveries, count trigger.changes from the last generation acted on ([#649](https://github.com/compliance-framework/api/issues/649)) ([b9c8d8a](https://github.com/compliance-framework/api/commit/b9c8d8aee81b604eb32e5ba491d84825149bd635))
+* **effectors:** settle an effect without reloading all its subjects ([#648](https://github.com/compliance-framework/api/issues/648)) ([c54cd90](https://github.com/compliance-framework/api/commit/c54cd9050b648b138a19f552217cf3e901ceb6e8))
+* **effectors:** size the rule engine queues and the database pool ([#647](https://github.com/compliance-framework/api/issues/647)) ([f7a6d5d](https://github.com/compliance-framework/api/commit/f7a6d5d56cd9af49581c6d2cc3b85904f3dc9896))
+
 ## [0.22.6](https://github.com/compliance-framework/api/compare/v0.22.5...v0.22.6) (2026-11-28)
 
 
