@@ -51,6 +51,9 @@ func (r *recordingScheduler) EnqueueDeliver(_ context.Context, d effects.Deliver
 	r.deliveries = append(r.deliveries, d)
 	return nil
 }
+func (r *recordingScheduler) EnqueueUpdate(ctx context.Context, d effects.DeliverArgs) error {
+	return r.EnqueueDeliver(ctx, d)
+}
 
 type EffectorAdminApiSuite struct {
 	tests.IntegrationTestSuite

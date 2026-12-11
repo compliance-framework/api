@@ -21,6 +21,7 @@ func TestLoadEffectorConfigDefaults(t *testing.T) {
 	assert.Equal(t, 20, cfg.RulesQueueWorkers())
 	assert.Equal(t, 2, cfg.BackfillQueueWorkers())
 	assert.Equal(t, 10, cfg.DeliveryQueueWorkers())
+	assert.Equal(t, 2*time.Second, cfg.UpdateDebounce)
 	assert.NoError(t, cfg.Validate())
 }
 
@@ -35,6 +36,7 @@ func TestLoadEffectorConfigOverrides(t *testing.T) {
 	viper.Set("effector_rules_workers", "40")
 	viper.Set("effector_backfill_workers", 1)
 	viper.Set("effector_delivery_workers", 5)
+	viper.Set("effector_update_debounce", "500ms")
 
 	cfg := LoadEffectorConfig()
 
@@ -47,7 +49,26 @@ func TestLoadEffectorConfigOverrides(t *testing.T) {
 	assert.Equal(t, 40, cfg.RulesQueueWorkers())
 	assert.Equal(t, 1, cfg.BackfillQueueWorkers())
 	assert.Equal(t, 5, cfg.DeliveryQueueWorkers())
+	assert.Equal(t, 500*time.Millisecond, cfg.UpdateDebounce)
 	assert.NoError(t, cfg.Validate())
+}
+
+func TestEffectorUpdateDebounce(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	viper.Reset()
+	viper.Set("effector_update_debounce", "0s")
+	cfg := LoadEffectorConfig()
+	assert.Zero(t, cfg.UpdateDebounce, "0 turns coalescing off")
+	assert.NoError(t, cfg.Validate())
+
+	viper.Set("effector_update_debounce", "-1s")
+	assert.ErrorContains(t, LoadEffectorConfig().Validate(), "CCF_EFFECTOR_UPDATE_DEBOUNCE")
+
+	// Not a duration: refused, not read as 0 (off), 2ns or 1m.
+	for _, raw := range []string{"abc", "2", "1m30"} {
+		viper.Set("effector_update_debounce", raw)
+		assert.ErrorContains(t, LoadEffectorConfig().Validate(), "CCF_EFFECTOR_UPDATE_DEBOUNCE", raw)
+	}
 }
 
 func TestEffectorConfigRejectsWorkerCountsBelowOne(t *testing.T) {

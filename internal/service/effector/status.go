@@ -290,6 +290,12 @@ func (s *Service) ReportStatus(ctx context.Context, agentID, effectID uuid.UUID,
 		if e.Held && r.Generation == e.Generation && isFinal(e.State, r.Status) {
 			updates["held"] = false
 		}
+		// A report of acting on a generation moves the start of the documents' changes to it
+		// (effects.changesSince); one of a generation before the effect's latest activation
+		// doesn't.
+		if effects.ActedOn(r.Status) && (e.ChangesFrom == nil || r.Generation > *e.ChangesFrom) {
+			updates["changes_from"] = r.Generation
+		}
 		if e.UndeliveredGeneration != nil && r.Generation >= *e.UndeliveredGeneration {
 			updates["undelivered_generation"], updates["undelivered_at"], updates["undelivered_reason"] = nil, nil, nil
 		}

@@ -208,6 +208,13 @@ type Effect struct {
 	ActiveSince    *time.Time `gorm:""`
 	LastRepeatAt   *time.Time `gorm:""`
 
+	// ChangesFrom is the generation a document's trigger.changes count from (exclusive): the
+	// latest generation the agent reported acting on (applied, waiting or dismissed) since the
+	// effect last activated, or the generation before that activation while it reported none.
+	// A report that isn't acting on one (in-progress, failed, unknown) leaves it, so the
+	// changes of a delivery that failed are sent again. Nil on effects from before it.
+	ChangesFrom *int64 `gorm:""`
+
 	// Applied* are what the agent last reported, and only that.
 	AppliedGeneration *int64         `gorm:""`
 	AppliedStatus     *string        `gorm:"type:text"`

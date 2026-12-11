@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"time"
@@ -101,6 +102,20 @@ func tickInsertOpts(at time.Time) *river.InsertOpts {
 		UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
+// deliverLatestInsertOpts schedule effects.deliver-latest at `at`, the end of the effect's
+// update debounce window: one per effect while it waits or runs, so updates meanwhile join it.
+func deliverLatestInsertOpts(at time.Time) *river.InsertOpts {
+	return &river.InsertOpts{Queue: EffectsQueue, MaxAttempts: 10, ScheduledAt: at,
+		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: activeJobStates}}
+}
+
+// runningDuplicate reports whether an insert was skipped for a job that is running: it may
+// have read its subject or effect before the change that asked for the job, so the change's
+// outbox row is kept and enqueued again later.
+func runningDuplicate(r *rivertype.JobInsertResult) bool {
+	return r != nil && r.UniqueSkippedAsDuplicate && r.Job != nil && r.Job.State == rivertype.JobStateRunning
+}
+
 // deliverMaxAttempts is above the attempts 24h of capped backoff takes (about 35); the 24h
 // limit is what gives up.
 const deliverMaxAttempts = 50
@@ -127,8 +142,10 @@ func backfillInsertOpts(eventID int64) *river.InsertOpts {
 	return opts
 }
 
-// engineJobParams turns an outbox job row into its River job.
-func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
+// engineJobParams turns an outbox job row into its River job. An updated generation's
+// delivery is coalesced per effect when updateDebounce is set (effects.deliver-latest at the
+// end of the window), else delivered at once like any other.
+func engineJobParams(j outbox.Job, updateDebounce time.Duration) (river.InsertManyParams, error) {
 	switch j.Kind {
 	case effectors.DomainEventEffectTick:
 		var p effects.TickPayload
@@ -140,6 +157,9 @@ func engineJobParams(j outbox.Job) (river.InsertManyParams, error) {
 		var p effects.DeliverPayload
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
 			return river.InsertManyParams{}, fmt.Errorf("deliver payload: %w", err)
+		}
+		if p.Update && updateDebounce > 0 {
+			return river.InsertManyParams{Args: effects.DeliverLatestArgs{EffectID: j.SubjectID}, InsertOpts: deliverLatestInsertOpts(time.Now().Add(updateDebounce))}, nil
 		}
 		return river.InsertManyParams{Args: effects.DeliverArgs{EffectID: j.SubjectID, Generation: p.Generation, Resend: p.Resend}, InsertOpts: deliverInsertOpts()}, nil
 	case effectors.DomainEventRuleBackfill:
@@ -177,6 +197,8 @@ type DomainEventsDispatchWorker struct {
 	river.WorkerDefaults[DomainEventsDispatchArgs]
 	pool   *pgxpool.Pool
 	logger *zap.SugaredLogger
+	// updateDebounce coalesces updated generations' deliveries (engineJobParams).
+	updateDebounce time.Duration
 	// inserter overrides the River client from the job context (tests).
 	inserter txInserter
 }
@@ -206,7 +228,7 @@ func (w *DomainEventsDispatchWorker) Work(ctx context.Context, _ *river.Job[Doma
 		client = fromCtx
 	}
 	enqueue := func(ctx context.Context, tx pgx.Tx, batch outbox.Batch) ([]int64, error) {
-		return dispatchBatch(ctx, client, tx, batch, w.logger)
+		return dispatchBatch(ctx, client, tx, batch, w.updateDebounce, w.logger)
 	}
 	for range maxDispatchBatches {
 		n, err := w.dispatchOnce(ctx, enqueue)
@@ -230,8 +252,8 @@ func (w *DomainEventsDispatchWorker) Work(ctx context.Context, _ *river.Job[Doma
 // fail every later dispatch the same way. Identical tick rows are the normal case: every
 // transaction that settles an effect writes its next tick. Expiries are folded per subject,
 // the others by their args (River's unique key); a folded row is marked processed with the
-// batch.
-func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outbox.Batch, logger *zap.SugaredLogger) ([]int64, error) {
+// batch. A coalesced delivery that is running keeps its row too, as a running evaluation does.
+func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outbox.Batch, updateDebounce time.Duration, logger *zap.SugaredLogger) ([]int64, error) {
 	params := make([]river.InsertManyParams, 0, len(batch.Subjects)+len(batch.Jobs))
 	jobAt := map[int]outbox.Job{}                  // param index -> its engine job row
 	expiryAt := map[rules.EvaluateExpiryArgs]int{} // (source, subject) -> param index of its earliest expiry
@@ -243,7 +265,7 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 		})
 	}
 	for _, j := range batch.Jobs {
-		p, err := engineJobParams(j)
+		p, err := engineJobParams(j, updateDebounce)
 		if err != nil {
 			if logger != nil {
 				logger.Errorw("Dropping an engine job with a bad outbox row", "event_id", j.EventID, "kind", j.Kind, "error", err)
@@ -281,14 +303,20 @@ func dispatchBatch(ctx context.Context, client txInserter, tx pgx.Tx, batch outb
 		if i >= len(results) || results[i] == nil {
 			continue
 		}
-		r := results[i]
-		if r.UniqueSkippedAsDuplicate && r.Job != nil && r.Job.State == rivertype.JobStateRunning {
+		if runningDuplicate(results[i]) {
 			keep = append(keep, s.LastEventID)
 		}
 	}
 	for i, j := range jobAt {
+		if i >= len(results) {
+			continue
+		}
+		if _, ok := params[i].Args.(effects.DeliverLatestArgs); ok && runningDuplicate(results[i]) {
+			keep = append(keep, j.EventID)
+			continue
+		}
 		args, ok := params[i].Args.(rules.EvaluateExpiryArgs)
-		if !ok || i >= len(results) {
+		if !ok {
 			continue
 		}
 		retry, later := expiryDuplicate(results[i], args.At)
@@ -553,6 +581,34 @@ func (w *EffectsDeliverWorker) Work(ctx context.Context, job *river.Job[effects.
 	}
 }
 
+// EffectsDeliverLatestWorker ends an effect's update debounce window: when the effect's latest
+// generation is an updated one, it enqueues that generation's delivery (effects.deliver, with
+// its own retries; one per generation, so one already delivered isn't sent again). The
+// updated generations before it are skipped, as a superseded delivery is: the document carries
+// every change since the generation the agent last acted on. Any other latest generation has
+// its own delivery job.
+type EffectsDeliverLatestWorker struct {
+	river.WorkerDefaults[effects.DeliverLatestArgs]
+	db        *gorm.DB
+	scheduler effects.Scheduler
+}
+
+// Work implements river.Worker.
+func (w *EffectsDeliverLatestWorker) Work(ctx context.Context, job *river.Job[effects.DeliverLatestArgs]) error {
+	var e effectors.Effect
+	err := w.db.WithContext(ctx).Select("id", "generation", "transition").First(&e, "id = ?", job.Args.EffectID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load effect: %w", err)
+	}
+	if e.Transition != effects.TransitionUpdated {
+		return nil
+	}
+	return w.scheduler.EnqueueDeliver(ctx, effects.DeliverArgs{EffectID: e.ID, Generation: e.Generation})
+}
+
 // deliveryBackoff is 2^attempt seconds with ±10% jitter, capped at effector.MaxRetryDelay.
 func deliveryBackoff(attempt int) time.Duration {
 	if attempt < 1 {
@@ -590,6 +646,8 @@ func (w *EffectorVerifyWorker) Work(ctx context.Context, job *river.Job[effector
 // riverEffectScheduler enqueues the engine's jobs with the River client, once it exists.
 type riverEffectScheduler struct {
 	client *river.Client[pgx.Tx]
+	// updateDebounce coalesces updated generations' deliveries per effect (0: off).
+	updateDebounce time.Duration
 }
 
 func (s *riverEffectScheduler) insert(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) error {
@@ -609,6 +667,27 @@ func (s *riverEffectScheduler) EnqueueTick(ctx context.Context, effectID uuid.UU
 // and one per re-send of it.
 func (s *riverEffectScheduler) EnqueueDeliver(ctx context.Context, d effects.DeliverArgs) error {
 	return s.insert(ctx, d, deliverInsertOpts())
+}
+
+// EnqueueUpdate enqueues the delivery of an updated generation: with an update debounce, the
+// effect's effects.deliver-latest at the end of the window, which updates meanwhile join
+// (ErrEnqueueLater when it is running, so the outbox row stays for the dispatcher); without
+// one, at once (EnqueueDeliver).
+func (s *riverEffectScheduler) EnqueueUpdate(ctx context.Context, d effects.DeliverArgs) error {
+	if s.updateDebounce <= 0 {
+		return s.EnqueueDeliver(ctx, d)
+	}
+	if s.client == nil {
+		return fmt.Errorf("river client not initialized")
+	}
+	res, err := s.client.Insert(ctx, effects.DeliverLatestArgs{EffectID: d.EffectID}, deliverLatestInsertOpts(time.Now().Add(s.updateDebounce)))
+	if err != nil {
+		return err
+	}
+	if runningDuplicate(res) {
+		return effects.ErrEnqueueLater
+	}
+	return nil
 }
 
 // EnqueueEffectorVerify enqueues effector.verify for an agent; at most one per agent per

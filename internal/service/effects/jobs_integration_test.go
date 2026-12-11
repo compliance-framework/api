@@ -46,6 +46,11 @@ func (f *fakeScheduler) EnqueueDeliver(_ context.Context, d effects.DeliverArgs)
 	return nil
 }
 
+// EnqueueUpdate records an updated generation's delivery as any other (not coalesced).
+func (f *fakeScheduler) EnqueueUpdate(ctx context.Context, d effects.DeliverArgs) error {
+	return f.EnqueueDeliver(ctx, d)
+}
+
 func (f *fakeScheduler) EnqueueBackfill(_ context.Context, ruleID uuid.UUID, actionID *uuid.UUID, eventID int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -72,6 +77,10 @@ func (failingScheduler) EnqueueTick(context.Context, uuid.UUID, time.Time) error
 }
 
 func (failingScheduler) EnqueueDeliver(context.Context, effects.DeliverArgs) error {
+	return errors.New("queue down")
+}
+
+func (failingScheduler) EnqueueUpdate(context.Context, effects.DeliverArgs) error {
 	return errors.New("queue down")
 }
 

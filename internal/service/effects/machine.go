@@ -407,10 +407,17 @@ func (m *Machine) Settle(e *effectors.Effect, rule *effectors.Rule, action *effe
 			return err
 		}
 	}
+	if transition == TransitionActivated {
+		// A new activation: its documents' changes count from it until the agent reports
+		// acting on one of its generations (effector.ReportStatus moves ChangesFrom on).
+		from := e.Generation - 1
+		e.ChangesFrom = &from
+	}
 	if err := m.tx.Model(&effectors.Effect{}).Where("id = ?", e.ID).Updates(map[string]any{
 		"state": e.State, "generation": e.Generation, "transition": e.Transition,
 		"repeat_count": e.RepeatCount, "retry_count": e.RetryCount, "repeats_stopped": e.RepeatsStopped,
-		"active_since": e.ActiveSince, "last_repeat_at": e.LastRepeatAt, "held": e.Held, "updated_at": m.now,
+		"active_since": e.ActiveSince, "last_repeat_at": e.LastRepeatAt, "held": e.Held,
+		"changes_from": e.ChangesFrom, "updated_at": m.now,
 	}).Error; err != nil {
 		return fmt.Errorf("save effect: %w", err)
 	}
@@ -518,7 +525,8 @@ func hasRepeatsLeft(e *effectors.Effect, action *effectors.RuleAction) bool {
 		e.RetryCount <= retryCap(action) && !e.RepeatsStopped
 }
 
-// bump records a delivered transition: generation + 1, a history row and a delivery job.
+// bump records a delivered transition: generation + 1, a history row and a delivery job (for
+// an updated generation, one that may be coalesced with the effect's next updates).
 // Every delivered generation is in the agent's held set until the agent reports it final
 // (wire-interface.md "What the agent holds").
 func (m *Machine) bump(e *effectors.Effect, transition string, entered, left []string) error {
@@ -535,7 +543,11 @@ func (m *Machine) bump(e *effectors.Effect, transition string, entered, left []s
 	if err := m.tx.Create(&history).Error; err != nil {
 		return fmt.Errorf("record effect history: %w", err)
 	}
-	m.out.deliver(e.ID, e.Generation)
+	if transition == TransitionUpdated {
+		m.out.update(e.ID, e.Generation)
+	} else {
+		m.out.deliver(e.ID, e.Generation)
+	}
 	return nil
 }
 
