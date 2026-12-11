@@ -5542,6 +5542,11 @@ definitions:
       catalog:
         $ref: '#/definitions/oscalTypes_1_1_3.Catalog'
     type: object
+  oscal.ComponentDefinitionDocument:
+    properties:
+      component-definition:
+        $ref: '#/definitions/oscalTypes_1_1_3.ComponentDefinition'
+    type: object
   oscal.ControlExportOffer:
     properties:
       componentTitle:
@@ -5787,6 +5792,11 @@ definitions:
         type: integer
       unknown:
         type: integer
+    type: object
+  oscal.ProfileDocument:
+    properties:
+      profile:
+        $ref: '#/definitions/oscalTypes_1_1_3.Profile'
     type: object
   oscal.ProfileHandler:
     type: object
@@ -24850,6 +24860,48 @@ paths:
       summary: Get statements for a defined component
       tags:
       - Component Definitions
+  /oscal/component-definitions/{id}/export:
+    get:
+      description: 'Returns the component definition as a complete OSCAL 1.1.3 component-definition
+        document that passes schema validation, as a file download. The body is the
+        bare OSCAL document ({"component-definition": {...}}), not wrapped in the
+        usual data envelope. The whole metadata tree, back-matter and the parties
+        of every responsible role are included, required metadata a draft lacks is
+        filled in, oscal-version is 1.1.3 and datetimes are in UTC.'
+      parameters:
+      - description: Component Definition ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/oscal.ComponentDefinitionDocument'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Export a Component Definition as OSCAL
+      tags:
+      - Component Definitions
   /oscal/component-definitions/{id}/full:
     get:
       description: Retrieves a complete Component Definition by its ID, including
@@ -26712,6 +26764,49 @@ paths:
       security:
       - OAuth2Password: []
       summary: Get compliance progress for a Profile
+      tags:
+      - Profile
+  /oscal/profiles/{id}/export:
+    get:
+      description: 'Returns the profile as a complete OSCAL 1.1.3 profile document
+        that passes schema validation, as a file download. The body is the bare OSCAL
+        document ({"profile": {...}}), not wrapped in the usual data envelope. The
+        whole metadata tree and back-matter are included, required metadata a draft
+        lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. A profile
+        with no imports gets one import of a back-matter resource marked with the
+        placeholder prop (ns https://compliance-framework.github.io/ns/oscal).'
+      parameters:
+      - description: Profile ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/oscal.ProfileDocument'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Export a Profile as OSCAL
       tags:
       - Profile
   /oscal/profiles/{id}/full:

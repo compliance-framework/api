@@ -12,6 +12,7 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/relational"
 	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
@@ -77,6 +78,7 @@ func (h *ProfileHandler) Register(api *echo.Group, guard middleware.ResourceGuar
 	api.GET("/:id/back-matter", h.GetBackmatter, guard.Read())
 	api.POST("/:id/resolve", h.Resolve, guard.Create())
 	api.GET("/:id/full", h.GetFull, guard.Read())
+	api.GET("/:id/export", h.Export, guard.Read())
 
 	// imports
 	api.GET("/:id/imports", h.ListImports, guard.Read())
@@ -1799,4 +1801,22 @@ func importExistsInProfile(profile *relational.Profile, idFragment string) bool 
 		}
 	}
 	return false
+}
+
+// Export godoc
+//
+//	@Summary		Export a Profile as OSCAL
+//	@Description	Returns the profile as a complete OSCAL 1.1.3 profile document that passes schema validation, as a file download. The body is the bare OSCAL document ({"profile": {...}}), not wrapped in the usual data envelope. The whole metadata tree and back-matter are included, required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. A profile with no imports gets one import of a back-matter resource marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).
+//	@Tags			Profile
+//	@Produce		json
+//	@Param			id	path		string	true	"Profile ID"
+//	@Success		200	{object}	ProfileDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/profiles/{id}/export [get]
+func (h *ProfileHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypeProfile, export.Profile)
 }
