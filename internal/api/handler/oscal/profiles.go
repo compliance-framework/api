@@ -1814,6 +1814,7 @@ func importExistsInProfile(profile *relational.Profile, idFragment string) bool 
 //	@Failure		400	{object}	api.Error
 //	@Failure		401	{object}	api.Error
 //	@Failure		404	{object}	api.Error
+//	@Failure		422	{object}	api.Error	"The stored profile fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)"
 //	@Failure		500	{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/oscal/profiles/{id}/export [get]

@@ -15453,6 +15453,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/api.Error"
                         }
                     },
+                    "422": {
+                        "description": "The stored component definition fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -18381,6 +18387,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "The stored profile fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
                         }
