@@ -10,3 +10,7 @@ Decided by the reviewer: an export that fails validation because of stored conte
 **Severity basis:** no rule matched; decision tree: wrong behaviour or missing companion change.
 
 <sub>ccf-review · fb1e31918fd8 · rules@567886e300eb</sub>
+
+lisa-design:
+- History of #655/#656 rewritten (2026-12-13) to drop testdata/oscal/SOC2-catalog.json, a copy of third-party copyrighted SOC 2 criteria text that must not be in this public repo. Commits were re-applied linearly on gc-oscal-validation; trees are unchanged apart from the fixture swap.
+- Its ordering coverage moved to testdata/oscal/insert_order_catalog.json: synthetic, made-up content, 108 controls in 10 groups (one with subgroups), enhancements, statement items, 5 back-matter resources, all listed in neither id (lexical or numeric) nor uuid order. Its round trip fails if the export drops the seq ordering (index order) or orders by ctid (physical order). Never vendor third-party standard text as a fixture; write synthetic content.
