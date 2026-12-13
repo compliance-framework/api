@@ -1,3 +1,6 @@
 lisa-addressed:
 - selfreview pass 1 (a): TestSystemSecurityPlanDraftWithEveryForm attaches a profile of insert_order_catalog.json with misc-1 and misc-4 and expects misc-4; verified it fails with ORDER BY control_id.
 - selfreview pass 1 (b): TestSystemSecurityPlanRoundTrip sets time.Local to UTC-5 for its duration; verified goodread and synthetic fail without the toUTC call.
+
+lisa-selfreview:
+- pass 2: approve, no findings. Re-read ssp.go, the handler route and the tests after the pass-1 fixes; mutation checks confirm the insert-order column, the catalog-order first control and the UTC date fix are each caught by a test. Gates at HEAD: make swag clean, make lint = the 6 known pre-existing issues, go vet -tags integration ./... clean, go test ./... green, integration green for internal/oscal/..., internal/api/handler/oscal/... and sspservice.
