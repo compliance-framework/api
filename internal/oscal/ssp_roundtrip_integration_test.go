@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -22,6 +23,12 @@ import (
 const sspCollection = "system-security-plans"
 
 func (s *RoundTripSuite) TestSystemSecurityPlanRoundTrip() {
+	// Read timestamps come back in time.Local. West of UTC, a date-authorized stored as UTC
+	// midnight is the day before there, so pin a western zone to catch that.
+	local := time.Local
+	time.Local = time.FixedZone("UTC-5", -5*60*60)
+	defer func() { time.Local = local }()
+
 	for _, name := range []string{
 		"ent_logging_ssp.json", // NIST oscal-content ssp-example.json
 		"goodread_ssp.json",    // NIST oscal-content ifa_ssp-example.json
@@ -169,7 +176,8 @@ func (s *RoundTripSuite) TestSystemSecurityPlanDraft() {
 }
 
 // fillSSPForms fills every form the UI has for an SSP, through the UI's routes, and attaches
-// a profile that includes s2.1.1 and s1.1.2 of the basic catalog. It returns the profile's
+// a profile that includes misc-1 and misc-4 of the insert-order catalog, where misc-4 comes
+// first. It returns the profile's
 // UUID.
 func (s *RoundTripSuite) fillSSPForms(id string) string {
 	base := "/api/oscal/system-security-plans/" + id
@@ -197,10 +205,10 @@ func (s *RoundTripSuite) fillSSPForms(id string) string {
 		"party-uuid":%q,"date-authorized":"2026-01-15"}`, uuid.NewString(), party))
 	put("/control-implementation", `{"description":"How the system implements its controls"}`)
 
-	s.importDocument("catalog.json", s.fixture("basic-catalog.json"))
+	s.importDocument("catalog.json", s.fixture("oscal/insert_order_catalog.json"))
 	profile := uuid.NewString()
 	s.create("/api/oscal/profiles", profileDraft(profile))
-	rec := s.do(http.MethodPost, "/api/oscal/profiles/"+profile+"/imports/add", []byte(`{"type":"catalog","uuid":"74c8ba1e-5cd4-4ad1-bbfd-d888e2f6c724"}`), echo.MIMEApplicationJSON)
+	rec := s.do(http.MethodPost, "/api/oscal/profiles/"+profile+"/imports/add", []byte(`{"type":"catalog","uuid":"30615b17-abf6-5d34-9fa3-392d4374ec7e"}`), echo.MIMEApplicationJSON)
 	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
 	var added struct {
 		Data struct {
@@ -209,7 +217,7 @@ func (s *RoundTripSuite) fillSSPForms(id string) string {
 	}
 	s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &added))
 	rec = s.do(http.MethodPut, "/api/oscal/profiles/"+profile+"/imports/"+url.PathEscape(added.Data.Href),
-		fmt.Appendf(nil, `{"href":%q,"include-controls":[{"with-ids":["s2.1.1","s1.1.2"]}]}`, added.Data.Href), echo.MIMEApplicationJSON)
+		fmt.Appendf(nil, `{"href":%q,"include-controls":[{"with-ids":["misc-1","misc-4"]}]}`, added.Data.Href), echo.MIMEApplicationJSON)
 	s.Require().Equal(http.StatusOK, rec.Code, rec.Body.String())
 	s.create(base+"/profiles", fmt.Sprintf(`{"profileId":%q}`, profile))
 
@@ -218,7 +226,7 @@ func (s *RoundTripSuite) fillSSPForms(id string) string {
 	s.Require().NotEmpty(requirements)
 	reqBase := base + "/control-implementation/implemented-requirements/" + requirements[0]
 	statement := uuid.NewString()
-	s.create(reqBase+"/statements", fmt.Sprintf(`{"uuid":%q,"statement-id":"s1.1.2_smt"}`, statement))
+	s.create(reqBase+"/statements", fmt.Sprintf(`{"uuid":%q,"statement-id":"misc_smt"}`, statement))
 	s.create(reqBase+"/statements/"+statement+"/by-components", fmt.Sprintf(`{"uuid":%q,"component-uuid":%q,
 		"description":"The app does it","implementation-status":{"state":"implemented"}}`, uuid.NewString(), component))
 	return profile
@@ -268,7 +276,7 @@ func (s *RoundTripSuite) TestSystemSecurityPlanDraftWithEveryForm() {
 		doc := s.export(sspCollection, export.TypeSystemSecurityPlan, id)
 		got := s.parseSSP(doc)
 		s.Require().Len(got.SSP.ControlImplementation.ImplementedRequirements, 1)
-		s.Equal("s1.1.2", got.SSP.ControlImplementation.ImplementedRequirements[0].ControlID, "the profile's first control in catalog order")
+		s.Equal("misc-4", got.SSP.ControlImplementation.ImplementedRequirements[0].ControlID, "the profile's first control in catalog order")
 		s.Equal([]string{
 			"/system-security-plan/control-implementation/implemented-requirements/0",
 			"/system-security-plan/system-characteristics/system-information/information-types/0",
