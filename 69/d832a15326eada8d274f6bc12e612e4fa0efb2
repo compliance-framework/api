@@ -1,0 +1,12 @@
+lisa-addressed:
+---
+Comment (internal/api/handler/oscal/export.go:45):
+**[Must-fix] Answer 422 with the problems when an export fails validation**
+
+Decided by the reviewer: an export that fails validation because of stored content returns **422 with the problems**, not a generic 500. Stored data can't always be made valid: the create routes accept an empty control, group or catalog title, and phase 5 keeps documents imported in warn mode. Today such a document 500s forever on `/export`, and the only trace is a server log line.
+
+**Why:** Users must be able to see which field breaks the export and fix their data. A permanent 500 hides that.
+**Fix:** In `serveExport`, answer an `*export.InvalidError` with 422 and a body listing the problems (`pointer` and `message`, at most `validation.MaxProblems`), for example `api.Error` with the problems as details. Keep 500 (`api.InternalServerError()`) for the other errors: DB, marshal, schema compile. Add `@Failure 422` to the swag annotations of every `/export` route (#656 adds two), run `make swag`, and update `docs/oscal-validation.md` (pipeline step 6). Test it with a catalog that has a control created with an empty title.
+**Severity basis:** no rule matched; decision tree: wrong behaviour or missing companion change.
+
+<sub>ccf-review · fb1e31918fd8 · rules@567886e300eb</sub>
