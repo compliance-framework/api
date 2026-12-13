@@ -1,6 +1,6 @@
 # Plan: complete, validated OSCAL import and export
 
-Status: plan, 2026-12-11. Phases 1 and 2 are being implemented; see [Phases](#phases).
+Status: plan, 2026-12-11. Phases 1 to 3 are being implemented; see [Phases](#phases).
 
 ## Goal
 
@@ -179,11 +179,11 @@ import**. Exporting and re-importing a draft doesn't add made-up items to it.
 | SSP `system-name` | `metadata.title` | derived |
 | SSP `system-ids` | `[{ "identifier-type": "https://ietf.org/rfc/rfc4122", "id": <SSP uuid> }]` | derived |
 | SSP `status.state` | `other`, with `status.remarks` "Not set in CCF" | derived |
-| SSP `import-profile.href` | `#<resource uuid>` of a back-matter resource that links each profile attached to the SSP. The link uses the `application/ccf+oscal+json` convention profiles already use for catalogs. | derived |
+| SSP `import-profile.href` | `#<resource uuid>` of a back-matter resource that links each profile attached to the SSP. The link uses the `application/ccf+oscal+json` convention profiles already use for catalogs. With no profile attached, the resource is marked as a placeholder. | derived, else placeholder |
 | SSP `information-types` | one information type titled "Unspecified" | placeholder |
 | SSP `users` | one user titled "Unspecified" | placeholder |
 | SSP `components` | one `this-system` component (the OSCAL convention), with the system's title and status | placeholder |
-| SSP `implemented-requirements` | one requirement, `control-id` set to the first control of the attached profiles (or `"placeholder"` when there is none) | placeholder |
+| SSP `implemented-requirements` | one requirement, `control-id` set to the first control of the attached profiles in catalog order (or `"placeholder"` when there is none) | placeholder |
 | Profile `imports` | an import of a back-matter resource marked as a placeholder | placeholder |
 | AP `import-ssp.href`, AR `import-ap.href` | the stored link, otherwise a back-matter resource for CCF's linked SSP or AP | derived, else placeholder |
 | AP and AR `control-selections` | the stored selections, otherwise `include-all` | placeholder |

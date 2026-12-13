@@ -33,6 +33,7 @@ const (
 	TypeCatalog             = "catalog"
 	TypeProfile             = "profile"
 	TypeComponentDefinition = "component-definition"
+	TypeSystemSecurityPlan  = "system-security-plan"
 )
 
 // Placeholder props mark values CCF made up so a draft exports as a valid document. Import

@@ -20,6 +20,7 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/outbox"
 	"github.com/compliance-framework/api/internal/service/relational"
 	evidencesvc "github.com/compliance-framework/api/internal/service/relational/evidence"
@@ -459,6 +460,7 @@ func (h *SystemSecurityPlanHandler) Register(api *echo.Group, guard middleware.R
 	api.DELETE("/:id/profiles/:profileId", h.RemoveProfile, guard.Delete())
 	api.DELETE("/:id", h.Delete, guard.Delete())
 	api.GET("/:id/full", h.Full, guard.Read())
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.PUT("/:id/metadata", h.UpdateMetadata, guard.Update())
 	api.GET("/:id/import-profile", h.GetImportProfile, guard.Read())
@@ -1937,6 +1939,25 @@ func (h *SystemSecurityPlanHandler) Full(ctx *echo.Context) error {
 	}
 
 	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.SystemSecurityPlan]{Data: *ssp.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a System Security Plan as OSCAL
+//	@Description	Returns the SSP as a complete OSCAL 1.1.3 system security plan document that passes schema validation, as a file download. The body is the bare OSCAL document ({"system-security-plan": {...}}), not wrapped in the usual data envelope. Unlike /full, every implemented requirement is included, not only those of the attached profiles' controls. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. Required fields CCF can derive are derived: system-name from the title, a system-id from the SSP's UUID, status "other", and import-profile pointing at a back-matter resource that links the attached profiles. Required lists a draft lacks (information types, users, components, implemented requirements, and the import-profile resource when no profile is attached) get one item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).
+//	@Tags			System Security Plans
+//	@Produce		json
+//	@Param			id	path		string	true	"System Security Plan ID"
+//	@Success		200	{object}	SystemSecurityPlanDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		422	{object}	api.Error	"The stored SSP fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)"
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/system-security-plans/{id}/export [get]
+func (h *SystemSecurityPlanHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypeSystemSecurityPlan, export.SystemSecurityPlan)
 }
 
 // Update godoc

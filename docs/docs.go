@@ -25087,6 +25087,70 @@ const docTemplate = `{
                 ]
             }
         },
+        "/oscal/system-security-plans/{id}/export": {
+            "get": {
+                "description": "Returns the SSP as a complete OSCAL 1.1.3 system security plan document that passes schema validation, as a file download. The body is the bare OSCAL document ({\"system-security-plan\": {...}}), not wrapped in the usual data envelope. Unlike /full, every implemented requirement is included, not only those of the attached profiles' controls. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. Required fields CCF can derive are derived: system-name from the title, a system-id from the SSP's UUID, status \"other\", and import-profile pointing at a back-matter resource that links the attached profiles. Required lists a draft lacks (information types, users, components, implemented requirements, and the import-profile resource when no profile is attached) get one item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "System Security Plans"
+                ],
+                "summary": "Export a System Security Plan as OSCAL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "System Security Plan ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.SystemSecurityPlanDocument"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "The stored SSP fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/system-security-plans/{id}/export-offerings": {
             "get": {
                 "description": "Retrieves every export offering curated for a given system security plan.",
@@ -47522,6 +47586,14 @@ const docTemplate = `{
                 },
                 "uuid": {
                     "type": "string"
+                }
+            }
+        },
+        "oscal.SystemSecurityPlanDocument": {
+            "type": "object",
+            "properties": {
+                "system-security-plan": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.SystemSecurityPlan"
                 }
             }
         },

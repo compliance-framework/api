@@ -35,6 +35,12 @@ type ComponentDefinitionDocument struct {
 	ComponentDefinition oscalTypes_1_1_3.ComponentDefinition `json:"component-definition"`
 }
 
+// SystemSecurityPlanDocument is the body of GET /oscal/system-security-plans/{id}/export: a
+// bare OSCAL system security plan document, without the data envelope.
+type SystemSecurityPlanDocument struct {
+	SystemSecurityPlan oscalTypes_1_1_3.SystemSecurityPlan `json:"system-security-plan"`
+}
+
 type exporter func(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error)
 
 // serveExport answers an /export route. It returns the bare OSCAL document as an

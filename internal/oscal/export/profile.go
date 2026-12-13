@@ -51,23 +51,29 @@ func fillProfileImports(doc *oscalTypes_1_1_3.Profile, id uuid.UUID) {
 	if len(doc.Imports) > 0 {
 		return
 	}
-	resourceID := uuid.NewSHA1(placeholderNamespace, []byte("profile-import:"+id.String())).String()
+	resourceID := placeholderUUID("profile-import", id)
 	doc.Imports = []oscalTypes_1_1_3.Import{{
 		Href:       "#" + resourceID,
 		IncludeAll: &oscalTypes_1_1_3.IncludeAll{},
 	}}
-	if doc.BackMatter == nil {
-		doc.BackMatter = &oscalTypes_1_1_3.BackMatter{}
-	}
-	var resources []oscalTypes_1_1_3.Resource
-	if doc.BackMatter.Resources != nil {
-		resources = *doc.BackMatter.Resources
-	}
-	resources = append(resources, oscalTypes_1_1_3.Resource{
+	addResource(&doc.BackMatter, oscalTypes_1_1_3.Resource{
 		UUID:        resourceID,
 		Title:       "Placeholder import",
 		Description: "The profile imports nothing in CCF. OSCAL requires at least one import, so CCF added this placeholder.",
 		Props:       &[]oscalTypes_1_1_3.Property{PlaceholderProp()},
 	})
-	doc.BackMatter.Resources = &resources
+}
+
+// addResource appends a resource to a document's back-matter, creating the back-matter if
+// the document has none.
+func addResource(backMatter **oscalTypes_1_1_3.BackMatter, resource oscalTypes_1_1_3.Resource) {
+	if *backMatter == nil {
+		*backMatter = &oscalTypes_1_1_3.BackMatter{}
+	}
+	var resources []oscalTypes_1_1_3.Resource
+	if (*backMatter).Resources != nil {
+		resources = *(*backMatter).Resources
+	}
+	resources = append(resources, resource)
+	(*backMatter).Resources = &resources
 }
