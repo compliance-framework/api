@@ -1,0 +1,12 @@
+lisa-addressed:
+---
+Comment (internal/config/oscal.go:34):
+**[Must-fix] CCF_OSCAL_IMPORT_VALIDATION is never read from the environment**
+
+The global viper has no `AutomaticEnv`: it only sees the `CCF_*` variables that `bindEnvironmentVariables` in `cmd/root.go` binds with `viper.MustBindEnv`. `oscal_import_validation` isn't bound, here or later in the stack (#655, #656), so `v.GetString("oscal_import_validation")` is always empty in the running API. Setting `CCF_OSCAL_IMPORT_VALIDATION=enforce` (as `.env.example` documents) is silently ignored, and an unknown value doesn't stop startup as the PR body says. `oscal_test.go` uses a fresh `viper.New()` with `v.Set`, so it never exercises the binding.
+
+**Why:** The setting the PR adds can't be set by an operator; phase 5 would then always run in warn mode whatever the deployment asks for.
+**Fix:** Add `viper.MustBindEnv("oscal_import_validation")` to `bindEnvironmentVariables` in `cmd/root.go`, and cover it in `cmd/root_test.go`'s `TestBindEnvironmentVariables_ConfigLoadersReadEnv` (set `CCF_OSCAL_IMPORT_VALIDATION=enforce`, assert `config.LoadOSCALConfig()` returns enforce).
+**Severity basis:** no rule matched; decision tree: wrong behaviour or missing companion change.
+
+<sub>ccf-review · f991eefc5c71 · rules@567886e300eb</sub>
