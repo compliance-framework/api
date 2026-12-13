@@ -1,0 +1,3 @@
+lisa-addressed:
+- selfreview pass 1 (a): TestSystemSecurityPlanDraftWithEveryForm attaches a profile of insert_order_catalog.json with misc-1 and misc-4 and expects misc-4; verified it fails with ORDER BY control_id.
+- selfreview pass 1 (b): TestSystemSecurityPlanRoundTrip sets time.Local to UTC-5 for its duration; verified goodread and synthetic fail without the toUTC call.
