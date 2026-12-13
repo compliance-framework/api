@@ -141,9 +141,22 @@ New package `internal/oscal/export`. It has one exporter per type, and each runs
 5. **Normalize:**
    - `metadata.oscal-version` is always `"1.1.3"`;
    - every datetime is in UTC (`Z`).
-6. **Validate** with the 1.1.3 validator. A document that fails here is a CCF bug: answer with
-   `api.InternalServerError()` and log the problems with the type and ID. The route's request
-   metrics already count the 500. The round-trip tests make this rare.
+6. **Validate** with the 1.1.3 validator. A document that fails here comes from stored content
+   CCF accepted (for example a control id that isn't an OSCAL token, or a document imported in
+   `warn` mode) or from a CCF bug. Answer with a **422** whose body lists the problems, so the
+   user can see which fields break the export and fix them, and log the problems with the type
+   and ID:
+
+   ```json
+   {"errors": {
+     "body": "exported catalog <uuid> fails OSCAL 1.1.3 validation with 1 problem(s)",
+     "problems": [{"pointer": "/catalog/controls/0/id", "message": "'1 bad id' does not match pattern ..."}]
+   }}
+   ```
+
+   `problems` holds at most `validation.MaxProblems` (100) entries, each an RFC 6901 `pointer`
+   and a `message`. Every other failure (database, marshal, schema compile) is a 500 with
+   `api.InternalServerError()`.
 
 The new route serves the result, and the `oscal export` CLI uses the same exporter.
 
@@ -233,7 +246,7 @@ New package `internal/oscal/validation`:
 
 | Change | Notes |
 |---|---|
-| New `GET /api/oscal/{type}/{id}/export` for the 7 types | Returns the **bare OSCAL document** (`{"system-security-plan": {...}}`) as `application/json` with `Content-Disposition: attachment`. Decided: the goal is OSCAL compatibility, so the response is the document itself, with no `GenericDataResponse` envelope. Note this exception in `AGENTS.md` under Conventions. Register it in each handler's `Register` with `guard.Read()` on the type's existing resource (no new authz action), with swag annotations and `make swag`. |
+| New `GET /api/oscal/{type}/{id}/export` for the 7 types | Returns the **bare OSCAL document** (`{"system-security-plan": {...}}`) as `application/json` with `Content-Disposition: attachment`. A document that fails validation is a 422 listing the problems (pipeline step 6). Decided: the goal is OSCAL compatibility, so the response is the document itself, with no `GenericDataResponse` envelope. Note this exception in `AGENTS.md` under Conventions. Register it in each handler's `Register` with `guard.Read()` on the type's existing resource (no new authz action), with swag annotations and `make swag`. |
 | `POST /api/oscal/import` | Same request. Each result gains `problems`. In `enforce` mode, invalid files fail. Re-importing an existing UUID now replaces the document; the result message says "replaced" instead of today's "nothing was written". |
 | `ccf oscal import` | Calls the shared importer and prints the problems. |
 | `ccf oscal export` | Calls the exporter and writes **one valid OSCAL file per document** (`<type>-<uuid>.json`) into a directory. Today it writes a JSON array of root-less documents, which isn't valid OSCAL. Nothing in local-dev or the Helm charts calls it. |
@@ -307,6 +320,9 @@ Decided on 2026-12-11:
 3. **Required lists a draft doesn't have get a marked placeholder**, and an SSP's implemented
    requirements work the same way. They can't be left out or empty: OSCAL 1.1.3 and 1.2.3 both
    require at least one item. Import removes placeholders.
+4. **An export that fails validation is a 422 with the problems**, not a 500 (decided on
+   2026-12-13). Stored data can't always be made valid, and the user needs to see which field
+   breaks the export to fix it.
 
 ## Out of scope
 

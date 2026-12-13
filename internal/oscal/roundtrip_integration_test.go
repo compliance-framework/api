@@ -340,6 +340,30 @@ func (s *RoundTripSuite) TestExportErrors() {
 		rec := s.do(http.MethodGet, "/api/oscal/catalogs/not-a-uuid/export", nil, "")
 		s.Equal(http.StatusBadRequest, rec.Code)
 	})
+	s.Run("stored content that fails validation is a 422 listing the problems", func() {
+		// The create routes accept a control id that isn't an OSCAL token. (An empty title
+		// doesn't do: 1.1.3's markup-line has no pattern, so "" is valid.)
+		id := uuid.NewString()
+		s.create("/api/oscal/catalogs", fmt.Sprintf(`{"uuid":%q,"metadata":{"title":"Draft catalog"}}`, id))
+		s.create("/api/oscal/catalogs/"+id+"/controls", `{"id":"1 bad id","title":"Control 1"}`)
+
+		rec := s.do(http.MethodGet, "/api/oscal/catalogs/"+id+"/export", nil, "")
+		s.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		s.Empty(rec.Header().Get(echo.HeaderContentDisposition))
+		var body struct {
+			Errors struct {
+				Body     string                `json:"body"`
+				Problems []api.DocumentProblem `json:"problems"`
+			} `json:"errors"`
+		}
+		s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
+		s.Contains(body.Errors.Body, id)
+		s.Require().NotEmpty(body.Errors.Problems)
+		for _, p := range body.Errors.Problems {
+			s.Equal("/catalog/controls/0/id", p.Pointer, p.Message)
+			s.NotEmpty(p.Message)
+		}
+	})
 	s.Run("unauthenticated", func() {
 		req := httptest.NewRequest(http.MethodGet, "/api/oscal/catalogs/"+uuid.NewString()+"/export", nil)
 		rec := httptest.NewRecorder()

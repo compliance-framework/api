@@ -13,6 +13,7 @@ import (
 
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/oscal/export"
+	"github.com/compliance-framework/api/internal/oscal/validation"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 )
 
@@ -26,8 +27,9 @@ type exporter func(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, erro
 
 // serveExport answers an /export route. It returns the bare OSCAL document as an
 // attachment, not wrapped in GenericDataResponse: the point of the route is a file other
-// OSCAL tools accept. A document that fails validation is a CCF bug, so its problems are
-// logged and the caller gets a 500.
+// OSCAL tools accept. A document that fails validation is answered with a 422 that lists
+// its problems, so the caller can see which stored fields break it and fix them; the
+// problems are logged too. Every other failure is a 500.
 func serveExport(ctx *echo.Context, sugar *zap.SugaredLogger, db *gorm.DB, typ string, run exporter) error {
 	idParam := ctx.Param("id")
 	id, err := uuid.Parse(idParam)
@@ -43,11 +45,18 @@ func serveExport(ctx *echo.Context, sugar *zap.SugaredLogger, db *gorm.DB, typ s
 		case errors.Is(err, export.ErrNotFound):
 			return ctx.JSON(http.StatusNotFound, api.NotFound())
 		case errors.As(err, &invalid):
-			problems := make([]string, len(invalid.Problems))
-			for i, p := range invalid.Problems {
-				problems[i] = p.String()
+			problems := invalid.Problems
+			if len(problems) > validation.MaxProblems {
+				problems = problems[:validation.MaxProblems]
 			}
-			sugar.Errorw("OSCAL export failed schema validation", "type", typ, "id", id, "problems", problems)
+			logged := make([]string, len(problems))
+			body := make([]api.DocumentProblem, len(problems))
+			for i, p := range problems {
+				logged[i] = p.String()
+				body[i] = api.DocumentProblem{Pointer: p.Pointer, Message: p.Message}
+			}
+			sugar.Errorw("OSCAL export failed schema validation", "type", typ, "id", id, "problems", logged)
+			return ctx.JSON(http.StatusUnprocessableEntity, api.InvalidDocument(invalid.Error(), body))
 		default:
 			sugar.Errorw("OSCAL export failed", "type", typ, "id", id, "error", err)
 		}

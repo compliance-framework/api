@@ -11,8 +11,9 @@
 //  4. Normalize: oscal-version is always 1.1.3, and every datetime is in UTC.
 //  5. Prune every null and every empty array. Empty objects stay: "include-all": {} and
 //     "as-is" carry meaning.
-//  6. Validate against the 1.1.3 schema. A document that fails is a CCF bug, returned as an
-//     *InvalidError.
+//  6. Validate against the 1.1.3 schema. A document that fails is returned as an
+//     *InvalidError: stored content CCF accepted (an empty title, a document imported in
+//     warn mode) or a CCF bug.
 package export
 
 import (
@@ -48,8 +49,8 @@ const DefaultVersion = "1.0.0"
 // ErrNotFound is returned when the document doesn't exist.
 var ErrNotFound = errors.New("document not found")
 
-// InvalidError is returned when the exported document fails schema validation. That is a
-// CCF bug: the caller should answer with a 500 and log the problems.
+// InvalidError is returned when the exported document fails schema validation. The route
+// answers it with a 422 that lists the problems, so the user can fix the stored fields.
 type InvalidError struct {
 	Type     string
 	ID       string

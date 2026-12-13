@@ -60,6 +60,24 @@ func InternalServerError() Error {
 	return e
 }
 
+// DocumentProblem is one way a document breaks its schema: where (an RFC 6901 JSON
+// pointer, "" for the root) and what is wrong.
+type DocumentProblem struct {
+	Pointer string `json:"pointer" yaml:"pointer"`
+	Message string `json:"message" yaml:"message"`
+}
+
+// InvalidDocument is the body of a 422 for a stored document that fails schema validation:
+// errors.body says what failed and errors.problems lists each problem, so the caller can
+// find and fix the fields that break it.
+func InvalidDocument(msg string, problems []DocumentProblem) Error {
+	e := Error{}
+	e.Errors = make(map[string]any)
+	e.Errors["body"] = msg
+	e.Errors["problems"] = problems
+	return e
+}
+
 func NotFound() Error {
 	e := Error{}
 	e.Errors = make(map[string]any)

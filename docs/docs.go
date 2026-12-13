@@ -13324,6 +13324,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/api.Error"
                         }
                     },
+                    "422": {
+                        "description": "The stored catalog fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {

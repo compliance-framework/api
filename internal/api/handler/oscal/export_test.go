@@ -2,7 +2,9 @@ package oscal
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"gorm.io/gorm"
@@ -59,21 +62,47 @@ func TestServeExport(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
-	t.Run("an invalid export is a 500 that logs its problems, not the client's", func(t *testing.T) {
+	t.Run("an invalid export is a 422 that lists and logs its problems", func(t *testing.T) {
 		rec, logs := serveFake(t, id.String(), func(context.Context, *gorm.DB, uuid.UUID) ([]byte, error) {
 			return nil, &export.InvalidError{Type: export.TypeCatalog, ID: id.String(), Problems: []validation.Problem{
 				{Pointer: "/catalog/metadata", Message: "missing property 'version'"},
+				{Pointer: "/catalog/controls/0/id", Message: "'1 bad id' does not match pattern"},
 			}}
 		})
-		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.JSONEq(t, `{"errors":{"body":"internal server error"}}`, rec.Body.String())
-		assert.NotContains(t, rec.Body.String(), "version")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"errors":{
+			"body":"exported catalog `+id.String()+` fails OSCAL 1.1.3 validation with 2 problem(s)",
+			"problems":[
+				{"pointer":"/catalog/metadata","message":"missing property 'version'"},
+				{"pointer":"/catalog/controls/0/id","message":"'1 bad id' does not match pattern"}
+			]}}`, rec.Body.String())
 		entries := logs.All()
 		if assert.Len(t, entries, 1) {
 			fields := entries[0].ContextMap()
 			assert.Equal(t, export.TypeCatalog, fields["type"])
-			assert.Equal(t, []any{"/catalog/metadata: missing property 'version'"}, fields["problems"])
+			assert.Equal(t, []any{
+				"/catalog/metadata: missing property 'version'",
+				"/catalog/controls/0/id: '1 bad id' does not match pattern",
+			}, fields["problems"])
 		}
+	})
+
+	t.Run("an invalid export lists at most MaxProblems problems", func(t *testing.T) {
+		problems := make([]validation.Problem, validation.MaxProblems+5)
+		for i := range problems {
+			problems[i] = validation.Problem{Pointer: fmt.Sprintf("/catalog/controls/%d/id", i), Message: "does not match pattern"}
+		}
+		rec, _ := serveFake(t, id.String(), func(context.Context, *gorm.DB, uuid.UUID) ([]byte, error) {
+			return nil, &export.InvalidError{Type: export.TypeCatalog, ID: id.String(), Problems: problems}
+		})
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		var body struct {
+			Errors struct {
+				Problems []validation.Problem `json:"problems"`
+			} `json:"errors"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, problems[:validation.MaxProblems], body.Errors.Problems)
 	})
 
 	t.Run("any other failure is a generic 500", func(t *testing.T) {
