@@ -128,6 +128,7 @@ func bindEnvironmentVariables() {
 	viper.MustBindEnv("ssp_template_stale_after")
 	viper.MustBindEnv("lineage_cache_ttl")
 	viper.MustBindEnv("lineage_cache_max_entries")
+	viper.MustBindEnv("oscal_import_validation")
 }
 
 func init() {

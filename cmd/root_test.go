@@ -21,6 +21,7 @@ func TestBindEnvironmentVariables_ConfigLoadersReadEnv(t *testing.T) {
 	t.Setenv("CCF_SSP_SCOPE_AUTO_FILTERS_SCHEDULE", "0 6 * * * *")
 	t.Setenv("CCF_SSP_TEMPLATE_DISCOVERY_SCHEDULE", "0 7 * * * *")
 	t.Setenv("CCF_SSP_TEMPLATE_STALE_AFTER", "48h")
+	t.Setenv("CCF_OSCAL_IMPORT_VALIDATION", "enforce")
 
 	batch, err := config.LoadEvidenceBatchConfig()
 	require.NoError(t, err)
@@ -37,6 +38,10 @@ func TestBindEnvironmentVariables_ConfigLoadersReadEnv(t *testing.T) {
 	template, err := config.LoadSSPTemplateConfig()
 	require.NoError(t, err)
 	require.Equal(t, &config.SSPTemplateConfig{DiscoverySchedule: "0 7 * * * *", StaleAfter: 48 * time.Hour}, template)
+
+	oscalCfg, err := config.LoadOSCALConfig()
+	require.NoError(t, err)
+	require.Equal(t, &config.OSCALConfig{ImportValidation: config.OSCALImportValidationEnforce}, oscalCfg)
 }
 
 func TestBindEnvironmentVariables_DBPoolConfigReadsEnv(t *testing.T) {
