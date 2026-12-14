@@ -1,0 +1,3 @@
+lisa-design:
+- Supersedes the PR A note on profile sync errors: syncing a profile's controls is best effort. The importer logs the error (Options.Logger) and sets Result.ControlsUnresolved; the message says the profile lists no controls yet. The error text stays in the logs (it can be a database error).
+- Only import is best effort. The profile routes that call SyncProfileControls keep failing on it; the resolution logic itself is out of scope.

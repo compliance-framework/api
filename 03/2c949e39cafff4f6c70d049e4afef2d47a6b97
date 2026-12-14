@@ -1,0 +1,4 @@
+lisa-design:
+- logged_bies, related_tasks, identified_subjects had never been migrated, so there are no rows to keep: LoggedBy gains an id and IdentifiedSubject.Subjects moves to identified_subject_subjects (it shared related_task_subjects with RelatedTask.Subjects) without a data migration.
+- The log entry uuid is stored in UnmarshalOscal; MarshalOscal still leaves it out (only the exporter adds it), so /full is unchanged.
+- go-oscal's single LocalDefinitions type drops a result's tasks and assessment-assets while parsing: a parser limitation, documented in docs/oscal-validation.md and the round-trip test, left as it is.
