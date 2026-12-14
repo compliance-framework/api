@@ -19,6 +19,7 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/relational"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 )
@@ -62,6 +63,7 @@ func (h *PlanOfActionAndMilestonesHandler) Register(api *echo.Group, guard middl
 	api.PUT("/:id", h.Update, guard.Update())    // PUT /oscal/plan-of-action-and-milestones/:id
 	api.DELETE("/:id", h.Delete, guard.Delete()) // DELETE /oscal/plan-of-action-and-milestones/:id
 	api.GET("/:id/full", h.Full, guard.Read())   // GET /oscal/plan-of-action-and-milestones/:id/full
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.PUT("/:id/metadata", h.UpdateMetadata, guard.Update())
 	api.GET("/:id/import-ssp", h.GetImportSsp, guard.Read())
@@ -1201,6 +1203,25 @@ func (h *PlanOfActionAndMilestonesHandler) DeleteBackMatter(ctx *echo.Context) e
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
 	return ctx.NoContent(http.StatusNoContent)
+}
+
+// Export godoc
+//
+//	@Summary		Export a POA&M as OSCAL
+//	@Description	Returns the plan of action and milestones as a complete OSCAL 1.1.3 document that passes schema validation, as a file download. The body is the bare OSCAL document ({"plan-of-action-and-milestones": {...}}), not wrapped in the usual data envelope. Unlike /full, it includes the whole metadata tree, and POA&M items, observations, risks and findings come back in the order they were created or imported. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. A POA&M without items gets one item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).
+//	@Tags			Plan Of Action and Milestones
+//	@Produce		json
+//	@Param			id	path		string	true	"POA&M ID"
+//	@Success		200	{object}	PlanOfActionAndMilestonesDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		422	{object}	api.Error	"The stored POA&M fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)"
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/plan-of-action-and-milestones/{id}/export [get]
+func (h *PlanOfActionAndMilestonesHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypePlanOfActionAndMilestones, export.PlanOfActionAndMilestones)
 }
 
 // Create godoc

@@ -71,6 +71,7 @@ trips of phases 2 to 4 list what import itself doesn't store, for phase 5 to fix
 |---|---|
 | AP | `assessment-assets.components`; `tasks[].dependencies[].task-uuid` (the column also holds the owning task); the `type` of `include-subjects`/`exclude-subjects`, and which of the two lists a subject is in (an AP that has them exports as a 422); a `uuid` is added to terms-and-conditions parts that have none. Back-matter was dropped too; phase 4 stores it on import. |
 | AR | logged-by and related tasks of assessment log entries (their tables are never migrated, so importing them fails); the `uuid` of assessment log entries (the export uses the row's); a `uuid` is added to attestation parts that have none; go-oscal's single LocalDefinitions type drops a result's `tasks` and `assessment-assets` while parsing. Back-matter was dropped too; phase 4 stores it on import. |
+| POA&M | Nothing found. The order of POA&M items was lost (`goodread_poam.json` came back reordered); phase 4 orders them. |
 
 Two other differences:
 - **Datetimes:** exported in the server's timezone (`+01:00`) instead of the original offset, and

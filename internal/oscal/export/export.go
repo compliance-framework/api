@@ -30,12 +30,13 @@ import (
 
 // Document root keys, which are also the {type} of the export route's file names.
 const (
-	TypeCatalog             = "catalog"
-	TypeProfile             = "profile"
-	TypeComponentDefinition = "component-definition"
-	TypeSystemSecurityPlan  = "system-security-plan"
-	TypeAssessmentPlan      = "assessment-plan"
-	TypeAssessmentResults   = "assessment-results"
+	TypeCatalog                   = "catalog"
+	TypeProfile                   = "profile"
+	TypeComponentDefinition       = "component-definition"
+	TypeSystemSecurityPlan        = "system-security-plan"
+	TypeAssessmentPlan            = "assessment-plan"
+	TypeAssessmentResults         = "assessment-results"
+	TypePlanOfActionAndMilestones = "plan-of-action-and-milestones"
 )
 
 // Placeholder props mark values CCF made up so a draft exports as a valid document. Import

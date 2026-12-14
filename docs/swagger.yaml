@@ -5655,6 +5655,11 @@ definitions:
       uuid:
         type: string
     type: object
+  oscal.PlanOfActionAndMilestonesDocument:
+    properties:
+      plan-of-action-and-milestones:
+        $ref: '#/definitions/oscalTypes_1_1_3.PlanOfActionAndMilestones'
+    type: object
   oscal.ProfileComplianceControl:
     properties:
       catalogId:
@@ -25742,6 +25747,55 @@ paths:
           schema:
             $ref: '#/definitions/api.Error'
       summary: Update a back-matter resource for a POA&M
+      tags:
+      - Plan Of Action and Milestones
+  /oscal/plan-of-action-and-milestones/{id}/export:
+    get:
+      description: 'Returns the plan of action and milestones as a complete OSCAL
+        1.1.3 document that passes schema validation, as a file download. The body
+        is the bare OSCAL document ({"plan-of-action-and-milestones": {...}}), not
+        wrapped in the usual data envelope. Unlike /full, it includes the whole metadata
+        tree, and POA&M items, observations, risks and findings come back in the order
+        they were created or imported. Required metadata a draft lacks is filled in,
+        oscal-version is 1.1.3 and datetimes are in UTC. A POA&M without items gets
+        one item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).'
+      parameters:
+      - description: POA&M ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/oscal.PlanOfActionAndMilestonesDocument'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: 'The stored POA&M fails OSCAL 1.1.3 validation: errors.problems
+            lists each problem''s pointer and message (at most 100)'
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Export a POA&M as OSCAL
       tags:
       - Plan Of Action and Milestones
   /oscal/plan-of-action-and-milestones/{id}/findings:

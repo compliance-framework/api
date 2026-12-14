@@ -1,0 +1,627 @@
+{
+  "plan-of-action-and-milestones": {
+    "uuid": "96e073f2-b002-41ca-9ace-7614d50b7f62",
+    "metadata": {
+      "title": "Ledgerline Plan of Action and Milestones",
+      "published": "2026-02-10T08:30:00.25-08:00",
+      "last-modified": "2026-04-01T16:05:09.123456-08:00",
+      "version": "1.4.0",
+      "oscal-version": "1.1.3",
+      "revisions": [
+        {
+          "title": "First draft",
+          "published": "2026-02-10T08:30:00-08:00",
+          "version": "1.0.0",
+          "oscal-version": "1.1.3"
+        },
+        {
+          "title": "Reviewed",
+          "last-modified": "2026-03-15T12:00:00-08:00",
+          "version": "1.4.0",
+          "oscal-version": "1.1.3",
+          "remarks": "Reviewed by the system owner."
+        }
+      ],
+      "roles": [
+        {
+          "id": "lead-assessor",
+          "title": "Lead Assessor"
+        },
+        {
+          "id": "system-owner",
+          "title": "System Owner",
+          "description": "Owns the Ledgerline system."
+        },
+        {
+          "id": "assessment-team",
+          "title": "Assessment Team",
+          "short-name": "Team"
+        }
+      ],
+      "locations": [
+        {
+          "uuid": "4b1605b1-d28b-486f-9eda-0d1187ec0fb2",
+          "title": "Quarry Lane head office",
+          "address": {
+            "type": "work",
+            "addr-lines": [
+              "7 Example Row"
+            ],
+            "city": "Sampleville",
+            "postal-code": "00000",
+            "country": "US"
+          }
+        }
+      ],
+      "parties": [
+        {
+          "uuid": "caae28f5-0e8e-46ec-9bbb-f5dbca22a274",
+          "type": "organization",
+          "name": "Quarry Lane Analytics",
+          "short-name": "QLA",
+          "links": [
+            {
+              "href": "https://example.com/qla",
+              "rel": "homepage"
+            }
+          ],
+          "email-addresses": [
+            "compliance@example.com"
+          ],
+          "addresses": [
+            {
+              "type": "work",
+              "addr-lines": [
+                "7 Example Row",
+                "Suite 2"
+              ],
+              "city": "Sampleville",
+              "state": "SV",
+              "postal-code": "00000",
+              "country": "US"
+            }
+          ],
+          "location-uuids": [
+            "4b1605b1-d28b-486f-9eda-0d1187ec0fb2"
+          ]
+        },
+        {
+          "uuid": "b7343297-9489-4ae8-be35-38134f9dffc8",
+          "type": "organization",
+          "name": "Example Assurance Partners"
+        },
+        {
+          "uuid": "8db451aa-2f8d-4670-8c17-e63eb6bdca6e",
+          "type": "person",
+          "name": "Riley Placeholder",
+          "email-addresses": [
+            "riley@example.com"
+          ],
+          "member-of-organizations": [
+            "b7343297-9489-4ae8-be35-38134f9dffc8"
+          ]
+        }
+      ],
+      "responsible-parties": [
+        {
+          "role-id": "system-owner",
+          "party-uuids": [
+            "caae28f5-0e8e-46ec-9bbb-f5dbca22a274"
+          ]
+        },
+        {
+          "role-id": "lead-assessor",
+          "party-uuids": [
+            "8db451aa-2f8d-4670-8c17-e63eb6bdca6e"
+          ]
+        }
+      ],
+      "remarks": "An invented POA&M used to test OSCAL round trips."
+    },
+    "import-ssp": {
+      "href": "https://example.com/ledgerline/ssp.json",
+      "remarks": "The system's SSP."
+    },
+    "system-id": {
+      "identifier-type": "https://ietf.org/rfc/rfc4122",
+      "id": "36747c14-7359-487f-927f-34b622f55f5b"
+    },
+    "local-definitions": {
+      "components": [
+        {
+          "uuid": "b3a9033b-5d7c-430c-b7de-9e4fcd8a4a31",
+          "type": "service",
+          "title": "Ledger API",
+          "description": "Serves ledger entries.",
+          "status": {
+            "state": "operational"
+          }
+        }
+      ],
+      "inventory-items": [
+        {
+          "uuid": "702e726d-3dac-4e4f-937b-fc6daa92e149",
+          "description": "API host",
+          "implemented-components": [
+            {
+              "component-uuid": "b3a9033b-5d7c-430c-b7de-9e4fcd8a4a31"
+            }
+          ]
+        }
+      ],
+      "remarks": "Only what the POA&M refers to."
+    },
+    "observations": [
+      {
+        "uuid": "9417fae6-5920-411e-8f6b-255235f9f0f1",
+        "title": "Reversal without review",
+        "description": "Invented observation.",
+        "methods": [
+          "TEST"
+        ],
+        "collected": "2026-05-05T10:00:00+01:00",
+        "props": [
+          {
+            "name": "tool",
+            "value": "example-scanner"
+          }
+        ]
+      }
+    ],
+    "risks": [
+      {
+        "uuid": "3e0f64be-e06b-45e2-8a90-ab0736d02493",
+        "title": "Stale balances",
+        "description": "Invented risk for the round trip.",
+        "statement": "If exploited, ledger entries could be changed without review.",
+        "status": "investigating",
+        "props": [
+          {
+            "name": "label",
+            "value": "risk-2"
+          }
+        ],
+        "threat-ids": [
+          {
+            "system": "https://example.com/threats",
+            "id": "https://example.com/threats/T-risk-2",
+            "href": "https://example.com/threats/risk-2"
+          }
+        ],
+        "characterizations": [
+          {
+            "props": [
+              {
+                "name": "method",
+                "value": "workshop"
+              }
+            ],
+            "origin": {
+              "actors": [
+                {
+                  "type": "party",
+                  "actor-uuid": "8db451aa-2f8d-4670-8c17-e63eb6bdca6e",
+                  "role-id": "lead-assessor",
+                  "props": [
+                    {
+                      "name": "team",
+                      "value": "red"
+                    }
+                  ]
+                }
+              ]
+            },
+            "facets": [
+              {
+                "name": "likelihood",
+                "system": "https://example.com/scales",
+                "value": "low",
+                "props": [
+                  {
+                    "name": "basis",
+                    "value": "history"
+                  }
+                ]
+              },
+              {
+                "name": "impact",
+                "system": "https://example.com/scales",
+                "value": "high"
+              }
+            ]
+          }
+        ],
+        "mitigating-factors": [
+          {
+            "uuid": "73e27f99-e7cf-49f9-9ff0-3ecff21b2f7a",
+            "description": "Entries are reviewed weekly."
+          }
+        ],
+        "deadline": "2026-09-30T17:00:00-04:00",
+        "remediations": [
+          {
+            "uuid": "259193d4-8416-4dca-85bc-0506b5b98529",
+            "lifecycle": "planned",
+            "title": "Restrict reversals",
+            "description": "Only operators may reverse.",
+            "props": [
+              {
+                "name": "type",
+                "value": "mitigate"
+              }
+            ],
+            "required-assets": [
+              {
+                "uuid": "2ada9283-4c63-49a8-8b0c-0f8fd66c34fd",
+                "description": "Two days of engineering time.",
+                "subjects": [
+                  {
+                    "subject-uuid": "b3a9033b-5d7c-430c-b7de-9e4fcd8a4a31",
+                    "type": "component"
+                  }
+                ]
+              }
+            ],
+            "tasks": [
+              {
+                "uuid": "579dcd35-2436-4857-926f-d95951f7437c",
+                "type": "milestone",
+                "title": "Change deployed",
+                "timing": {
+                  "on-date": {
+                    "date": "2026-09-01T12:00:00-04:00"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "risk-log": {
+          "entries": [
+            {
+              "uuid": "a32f660d-a2aa-4f3a-b734-48e782e448a6",
+              "title": "Remediation planned",
+              "start": "2026-04-02T10:00:00-04:00",
+              "status-change": "open",
+              "related-responses": [
+                {
+                  "response-uuid": "259193d4-8416-4dca-85bc-0506b5b98529",
+                  "remarks": "Plan agreed."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "uuid": "917bbb90-5338-4a4f-8c17-93752565a954",
+        "title": "Unreviewed reversals",
+        "description": "Invented risk for the round trip.",
+        "statement": "If exploited, ledger entries could be changed without review.",
+        "status": "open",
+        "props": [
+          {
+            "name": "label",
+            "value": "risk-1"
+          }
+        ],
+        "threat-ids": [
+          {
+            "system": "https://example.com/threats",
+            "id": "https://example.com/threats/T-risk-1",
+            "href": "https://example.com/threats/risk-1"
+          }
+        ],
+        "characterizations": [
+          {
+            "props": [
+              {
+                "name": "method",
+                "value": "workshop"
+              }
+            ],
+            "origin": {
+              "actors": [
+                {
+                  "type": "party",
+                  "actor-uuid": "8db451aa-2f8d-4670-8c17-e63eb6bdca6e",
+                  "role-id": "lead-assessor",
+                  "props": [
+                    {
+                      "name": "team",
+                      "value": "red"
+                    }
+                  ]
+                }
+              ]
+            },
+            "facets": [
+              {
+                "name": "likelihood",
+                "system": "https://example.com/scales",
+                "value": "low",
+                "props": [
+                  {
+                    "name": "basis",
+                    "value": "history"
+                  }
+                ]
+              },
+              {
+                "name": "impact",
+                "system": "https://example.com/scales",
+                "value": "high"
+              }
+            ]
+          }
+        ],
+        "mitigating-factors": [
+          {
+            "uuid": "010583f8-4633-4dea-87e1-8c51c38f7016",
+            "description": "Entries are reviewed weekly."
+          }
+        ],
+        "deadline": "2026-09-30T17:00:00-04:00",
+        "remediations": [
+          {
+            "uuid": "7b378a52-59a9-42f8-a62d-ac9713a5c7a2",
+            "lifecycle": "planned",
+            "title": "Restrict reversals",
+            "description": "Only operators may reverse.",
+            "props": [
+              {
+                "name": "type",
+                "value": "mitigate"
+              }
+            ],
+            "required-assets": [
+              {
+                "uuid": "00a681da-0eb7-40b1-bdda-9a6be4e45c7e",
+                "description": "Two days of engineering time.",
+                "subjects": [
+                  {
+                    "subject-uuid": "b3a9033b-5d7c-430c-b7de-9e4fcd8a4a31",
+                    "type": "component"
+                  }
+                ]
+              }
+            ],
+            "tasks": [
+              {
+                "uuid": "2b66ed1e-6c5b-4871-b018-61305a28224d",
+                "type": "milestone",
+                "title": "Change deployed",
+                "timing": {
+                  "on-date": {
+                    "date": "2026-09-01T12:00:00-04:00"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "risk-log": {
+          "entries": [
+            {
+              "uuid": "220d9179-590a-48fb-9c03-9117b71fac05",
+              "title": "Remediation planned",
+              "start": "2026-04-02T10:00:00-04:00",
+              "status-change": "open",
+              "related-responses": [
+                {
+                  "response-uuid": "7b378a52-59a9-42f8-a62d-ac9713a5c7a2",
+                  "remarks": "Plan agreed."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "findings": [
+      {
+        "uuid": "28ae34b5-7317-4707-ab54-f5d89918cac1",
+        "title": "Reversals bypass review",
+        "description": "Any user can reverse an entry.",
+        "target": {
+          "type": "objective-id",
+          "target-id": "ex-2_obj",
+          "status": {
+            "state": "not-satisfied"
+          }
+        },
+        "related-observations": [
+          {
+            "observation-uuid": "9417fae6-5920-411e-8f6b-255235f9f0f1"
+          }
+        ]
+      }
+    ],
+    "poam-items": [
+      {
+        "uuid": "112ba272-ab99-44bc-9073-9b862e57a62f",
+        "title": "Restrict reversals",
+        "description": "Invented POA&M item.",
+        "props": [
+          {
+            "name": "label",
+            "value": "item-c"
+          }
+        ],
+        "links": [
+          {
+            "href": "https://example.com/items/item-c",
+            "rel": "reference"
+          }
+        ],
+        "origins": [
+          {
+            "actors": [
+              {
+                "type": "party",
+                "actor-uuid": "b7343297-9489-4ae8-be35-38134f9dffc8",
+                "props": [
+                  {
+                    "name": "source",
+                    "value": "audit"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "related-observations": [
+          {
+            "observation-uuid": "9417fae6-5920-411e-8f6b-255235f9f0f1"
+          }
+        ],
+        "related-risks": [
+          {
+            "risk-uuid": "917bbb90-5338-4a4f-8c17-93752565a954"
+          }
+        ],
+        "remarks": "Tracked weekly."
+      },
+      {
+        "uuid": "50cf7778-e905-4a43-94ea-d7d5334d4daa",
+        "title": "Expire cached balances",
+        "description": "Invented POA&M item.",
+        "props": [
+          {
+            "name": "label",
+            "value": "item-a"
+          }
+        ],
+        "links": [
+          {
+            "href": "https://example.com/items/item-a",
+            "rel": "reference"
+          }
+        ],
+        "origins": [
+          {
+            "actors": [
+              {
+                "type": "party",
+                "actor-uuid": "b7343297-9489-4ae8-be35-38134f9dffc8",
+                "props": [
+                  {
+                    "name": "source",
+                    "value": "audit"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "related-observations": [
+          {
+            "observation-uuid": "9417fae6-5920-411e-8f6b-255235f9f0f1"
+          }
+        ],
+        "related-risks": [
+          {
+            "risk-uuid": "917bbb90-5338-4a4f-8c17-93752565a954"
+          }
+        ],
+        "remarks": "Tracked weekly."
+      },
+      {
+        "uuid": "77941d90-323b-41bb-be96-b1878b0f1367",
+        "title": "Review the access policy",
+        "description": "Invented POA&M item.",
+        "props": [
+          {
+            "name": "label",
+            "value": "item-b"
+          }
+        ],
+        "links": [
+          {
+            "href": "https://example.com/items/item-b",
+            "rel": "reference"
+          }
+        ],
+        "origins": [
+          {
+            "actors": [
+              {
+                "type": "party",
+                "actor-uuid": "b7343297-9489-4ae8-be35-38134f9dffc8",
+                "props": [
+                  {
+                    "name": "source",
+                    "value": "audit"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "related-observations": [
+          {
+            "observation-uuid": "9417fae6-5920-411e-8f6b-255235f9f0f1"
+          }
+        ],
+        "related-risks": [
+          {
+            "risk-uuid": "917bbb90-5338-4a4f-8c17-93752565a954"
+          }
+        ],
+        "remarks": "Tracked weekly."
+      }
+    ],
+    "back-matter": {
+      "resources": [
+        {
+          "uuid": "ff9e56f0-d2ee-4bba-b9e4-08f3094d1c5a",
+          "title": "Rules of engagement letter",
+          "description": "Signed by both parties.",
+          "props": [
+            {
+              "name": "type",
+              "value": "agreement"
+            }
+          ],
+          "document-ids": [
+            {
+              "scheme": "https://example.com/doc-ids",
+              "identifier": "ROE-3"
+            }
+          ],
+          "citation": {
+            "text": "Quarry Lane Analytics, Rules of engagement, 2026.",
+            "props": [
+              {
+                "name": "year",
+                "value": "2026"
+              }
+            ]
+          },
+          "rlinks": [
+            {
+              "href": "https://example.com/roe.pdf",
+              "media-type": "application/pdf",
+              "hashes": [
+                {
+                  "algorithm": "SHA-256",
+                  "value": "a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2"
+                }
+              ]
+            }
+          ],
+          "remarks": "Stored by the system owner."
+        },
+        {
+          "uuid": "3aeb21b4-b5ce-401f-8333-0f99bad16407",
+          "title": "Scanner configuration",
+          "base64": {
+            "filename": "scan.txt",
+            "media-type": "text/plain",
+            "value": "TGVkZ2VybGluZSBzY2FuIHByb2ZpbGU="
+          }
+        }
+      ]
+    }
+  }
+}

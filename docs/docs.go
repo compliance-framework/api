@@ -16687,6 +16687,70 @@ const docTemplate = `{
                 }
             }
         },
+        "/oscal/plan-of-action-and-milestones/{id}/export": {
+            "get": {
+                "description": "Returns the plan of action and milestones as a complete OSCAL 1.1.3 document that passes schema validation, as a file download. The body is the bare OSCAL document ({\"plan-of-action-and-milestones\": {...}}), not wrapped in the usual data envelope. Unlike /full, it includes the whole metadata tree, and POA\u0026M items, observations, risks and findings come back in the order they were created or imported. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. A POA\u0026M without items gets one item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Plan Of Action and Milestones"
+                ],
+                "summary": "Export a POA\u0026M as OSCAL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "POA\u0026M ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.PlanOfActionAndMilestonesDocument"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "The stored POA\u0026M fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/plan-of-action-and-milestones/{id}/findings": {
             "get": {
                 "description": "Retrieves all findings for a given POA\u0026M.",
@@ -47296,6 +47360,14 @@ const docTemplate = `{
                 },
                 "uuid": {
                     "type": "string"
+                }
+            }
+        },
+        "oscal.PlanOfActionAndMilestonesDocument": {
+            "type": "object",
+            "properties": {
+                "plan-of-action-and-milestones": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.PlanOfActionAndMilestones"
                 }
             }
         },

@@ -53,6 +53,13 @@ type AssessmentResultsDocument struct {
 	AssessmentResults oscalTypes_1_1_3.AssessmentResults `json:"assessment-results"`
 }
 
+// PlanOfActionAndMilestonesDocument is the body of GET
+// /oscal/plan-of-action-and-milestones/{id}/export: a bare OSCAL plan of action and
+// milestones document, without the data envelope.
+type PlanOfActionAndMilestonesDocument struct {
+	PlanOfActionAndMilestones oscalTypes_1_1_3.PlanOfActionAndMilestones `json:"plan-of-action-and-milestones"`
+}
+
 type exporter func(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error)
 
 // serveExport answers an /export route. It returns the bare OSCAL document as an

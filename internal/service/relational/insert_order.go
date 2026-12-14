@@ -14,7 +14,7 @@ import (
 // components, inventory items, leveraged authorizations and control implementation tree,
 // an assessment plan's tasks, subjects, local definitions, assets, reviewed controls and
 // terms-and-conditions parts, and assessment results' results, attestations, log entries,
-// observations, findings and risks. Ordering siblings by it gives them back in the order they were
+// observations, findings and risks, and a POA&M's items. Ordering siblings by it gives them back in the order they were
 // imported or created. Physical row order doesn't: Postgres puts new rows wherever a page
 // has room.
 //
@@ -79,6 +79,8 @@ var insertOrderTables = []string{
 	"observations",
 	"findings",
 	"risks",
+	// plan of action and milestones
+	"poam_items",
 }
 
 // MigrateInsertOrder adds InsertOrderColumn to the tables that need it, in one statement:
