@@ -164,6 +164,11 @@ func MigrateUpWithConfig(db *gorm.DB, cfg *config.Config) error {
 		&relational.Result{},
 		&relational.AssessmentLog{},
 		&relational.AssessmentLogEntry{},
+		// An assessment log entry's logged-by and related tasks (with their identified
+		// subjects) are has-many rows AutoMigrate doesn't reach from the entry.
+		&relational.LoggedBy{},
+		&relational.RelatedTask{},
+		&relational.IdentifiedSubject{},
 		&relational.TermsAndConditions{},
 		&relational.Attestation{},
 
@@ -1135,6 +1140,12 @@ func MigrateDown(db *gorm.DB) error {
 		&relational.Result{},
 		&relational.AssessmentLog{},
 		&relational.AssessmentLogEntry{},
+		&relational.LoggedBy{},
+		&relational.RelatedTask{},
+		&relational.IdentifiedSubject{},
+		"related_task_responsible_parties",
+		"related_task_subjects",
+		"identified_subject_subjects",
 		"assessed_controls_select_control_by_id_statements",
 
 		&relational.PlanOfActionAndMilestones{},

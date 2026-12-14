@@ -19,7 +19,7 @@ const arCollection = "assessment-results"
 // arTables hold the arrays of assessment results whose items have no position of their
 // own.
 var arTables = []string{
-	"results", "attestations", "assessment_log_entries", "observations", "findings", "risks",
+	"results", "attestations", "assessment_log_entries", "logged_bies", "related_tasks", "observations", "findings", "risks",
 	"responsible_parties", "local_objectives", "activities", "steps", "control_selections",
 	"assessed_controls_select_control_by_ids", "control_objective_selections", "select_objective_by_ids",
 	"system_components", "inventory_items", "system_users", "back_matter_resources",
@@ -35,20 +35,17 @@ func (s *RoundTripSuite) TestAssessmentResultsRoundTrip() {
 	for name, losses := range map[string]storeLosses{
 		// NIST oscal-content examples/ar/json/ifa_assessment-results-example.json, as is.
 		"goodread_ar.json": {
-			// The result's local definitions hold only tasks, so none are left.
+			// The result's local definitions hold only tasks, so none are left. go-oscal
+			// parses a result's local definitions into the document's LocalDefinitions
+			// type, which has neither tasks nor assessment-assets: a parser limitation,
+			// left as it is.
 			"/assessment-results/results/0/local-definitions": "go-oscal's 1.1.3 LocalDefinitions has no tasks, so parsing drops them",
 		},
 		// Synthetic: every assessment results collection CCF stores (local definitions,
-		// reviewed controls, attestations, assessment log, observations, findings, risks,
-		// back-matter), with siblings in neither uuid nor title order. No logged-by or
-		// related tasks: their tables are never migrated, so importing them fails.
-		"oscal/synthetic_ar.json": {
-			"/assessment-results/results/0/assessment-log/entries/0/uuid":       "AssessmentLogEntry.UnmarshalOscal drops the uuid",
-			"/assessment-results/results/0/assessment-log/entries/1/uuid":       "AssessmentLogEntry.UnmarshalOscal drops the uuid",
-			"/assessment-results/results/0/attestations/0/parts/0/uuid":         "a part without a uuid is given one",
-			"/assessment-results/results/0/attestations/0/parts/0/parts/0/uuid": "a part without a uuid is given one",
-			"/assessment-results/results/0/attestations/0/parts/1/uuid":         "a part without a uuid is given one",
-		},
+		// reviewed controls, attestations, an assessment log with logged-by and related
+		// tasks, observations, findings, risks, back-matter), with siblings in neither uuid
+		// nor title order.
+		"oscal/synthetic_ar.json": nil,
 	} {
 		s.Run(name, func() {
 			s.SetupTest()

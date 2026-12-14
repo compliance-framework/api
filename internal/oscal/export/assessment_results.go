@@ -11,9 +11,7 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational"
 )
 
-// assessmentResultsPaths are the preload paths of assessment results. The assessment log's
-// logged-by and related tasks are left out: their tables are never migrated, so CCF can't
-// store them (importing them fails) and preloading them would fail every export.
+// assessmentResultsPaths are the preload paths of assessment results.
 var assessmentResultsPaths = func() assessmentPaths {
 	var a assessmentPaths
 	a.localDefinitions("LocalDefinitions")
@@ -21,11 +19,16 @@ var assessmentResultsPaths = func() assessmentPaths {
 		"Results",
 		"Results.Attestations",
 		"Results.AssessmentLog.Entries",
+		"Results.AssessmentLog.Entries.LoggedBy",
+		"Results.AssessmentLog.Entries.RelatedTasks",
 		"Results.Observations",
 		"Results.Findings",
 		"Results.Risks",
 	)
-	a.plain = append(a.plain, "Results.AssessmentLog")
+	a.plain = append(a.plain, "Results.AssessmentLog", "Results.AssessmentLog.Entries.RelatedTasks.IdentifiedSubject")
+	a.withRoles("Results.AssessmentLog.Entries.RelatedTasks", "ResponsibleParties")
+	a.subjects("Results.AssessmentLog.Entries.RelatedTasks.Subjects")
+	a.subjects("Results.AssessmentLog.Entries.RelatedTasks.IdentifiedSubject.Subjects")
 	a.withRoles("Results.Attestations", "ResponsibleParties")
 	a.localDefinitions("Results.LocalDefinitions")
 	a.reviewedControls("Results.ReviewedControls")
@@ -65,6 +68,12 @@ func completeAssessmentResults(doc *oscalTypes_1_1_3.AssessmentResults, ar *rela
 		if result.AssessmentLog != nil {
 			for j := range result.AssessmentLog.Entries {
 				result.AssessmentLog.Entries[j].UUID = ar.Results[i].AssessmentLog.Entries[j].ID.String()
+			}
+		}
+		if result.Attestations != nil {
+			attestations := *result.Attestations
+			for j := range min(len(attestations), len(ar.Results[i].Attestations)) {
+				dropGeneratedPartUUIDs(ar.Results[i].Attestations[j].Parts, attestations[j].Parts)
 			}
 		}
 	}

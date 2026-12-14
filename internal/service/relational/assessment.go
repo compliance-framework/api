@@ -360,7 +360,9 @@ type AssessmentLogEntry struct {
 }
 
 func (i *AssessmentLogEntry) UnmarshalOscal(op oscalTypes_1_1_3.AssessmentLogEntry) *AssessmentLogEntry {
+	id := uuid.MustParse(op.UUID)
 	*i = AssessmentLogEntry{
+		UUIDModel:   UUIDModel{ID: &id},
 		Title:       &op.Title,
 		Description: &op.Description,
 		Remarks:     &op.Remarks,
@@ -430,6 +432,9 @@ func (i *AssessmentLogEntry) MarshalOscal() *oscalTypes_1_1_3.AssessmentLogEntry
 }
 
 type LoggedBy struct {
+	// UUIDModel is the row's own key: OSCAL's logged-by has no uuid, and saving rows
+	// through an association needs one.
+	UUIDModel
 	PartyID uuid.UUID
 	Party   Party
 
@@ -521,6 +526,13 @@ func (i *RelatedTask) MarshalOscal() *oscalTypes_1_1_3.RelatedTask {
 		}
 		ret.ResponsibleParties = &rps
 	}
+	if len(i.Subjects) > 0 {
+		subjects := make([]oscalTypes_1_1_3.AssessmentSubject, len(i.Subjects))
+		for idx := range i.Subjects {
+			subjects[idx] = *i.Subjects[idx].MarshalOscal()
+		}
+		ret.Subjects = &subjects
+	}
 	if i.IdentifiedSubject != nil {
 		is := i.IdentifiedSubject.MarshalOscal()
 		ret.IdentifiedSubject = is
@@ -532,11 +544,12 @@ type IdentifiedSubject struct {
 	UUIDModel
 	RelatedTaskID        uuid.UUID
 	SubjectPlaceholderID uuid.UUID
-	Subjects             []AssessmentSubject `gorm:"many2many:related_task_subjects;"`
+	// Its own join table: related_task_subjects joins a related task's subjects.
+	Subjects []AssessmentSubject `gorm:"many2many:identified_subject_subjects;"`
 }
 
 func (i *IdentifiedSubject) UnmarshalOscal(op oscalTypes_1_1_3.IdentifiedSubject) *IdentifiedSubject {
-	*i = IdentifiedSubject{}
+	*i = IdentifiedSubject{SubjectPlaceholderID: uuid.MustParse(op.SubjectPlaceholderUuid)}
 	// Subjects
 	if op.Subjects != nil {
 		i.Subjects = make([]AssessmentSubject, len(op.Subjects))
@@ -548,7 +561,7 @@ func (i *IdentifiedSubject) UnmarshalOscal(op oscalTypes_1_1_3.IdentifiedSubject
 }
 
 func (i *IdentifiedSubject) MarshalOscal() *oscalTypes_1_1_3.IdentifiedSubject {
-	ret := &oscalTypes_1_1_3.IdentifiedSubject{}
+	ret := &oscalTypes_1_1_3.IdentifiedSubject{SubjectPlaceholderUuid: i.SubjectPlaceholderID.String()}
 	if len(i.Subjects) > 0 {
 		subs := make([]oscalTypes_1_1_3.AssessmentSubject, len(i.Subjects))
 		for idx := range i.Subjects {

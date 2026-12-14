@@ -73,6 +73,12 @@ trips of phases 2 to 4 list what import itself doesn't store, for phase 5 to fix
 | AR | logged-by and related tasks of assessment log entries (their tables are never migrated, so importing them fails); the `uuid` of assessment log entries (the export uses the row's); a `uuid` is added to attestation parts that have none; go-oscal's single LocalDefinitions type drops a result's `tasks` and `assessment-assets` while parsing. Back-matter was dropped too; phase 4 stores it on import. |
 | POA&M | Nothing found. The order of POA&M items was lost (`goodread_poam.json` came back reordered); phase 4 orders them. |
 
+Phase 5 stores all of these except one: go-oscal's single 1.1.3 `LocalDefinitions` type has no
+`tasks` or `assessment-assets`, so a result's are dropped while the document is parsed, before CCF
+sees them. That is a parser limitation, left as it is. An AP's include and exclude subjects stored
+before phase 5 have no `type` and no list; nothing guesses them, so those plans export as a 422
+until they are imported again.
+
 Two other differences:
 - **Datetimes:** exported in the server's timezone (`+01:00`) instead of the original offset, and
   fractions are cut to microseconds.

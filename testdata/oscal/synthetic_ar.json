@@ -277,12 +277,77 @@
                   "value": "example-scanner"
                 }
               ],
+              "logged-by": [
+                {
+                  "party-uuid": "f8224f20-b9ff-4f69-83c3-33d4f6b0e786",
+                  "role-id": "lead-assessor"
+                },
+                {
+                  "party-uuid": "be2195da-1516-419a-9a39-9a0fca20bde4"
+                }
+              ],
+              "related-tasks": [
+                {
+                  "task-uuid": "e7a1c3f9-2b4d-4c6e-8f0a-1d3b5c7e9f21",
+                  "props": [
+                    {
+                      "name": "phase",
+                      "value": "testing"
+                    }
+                  ],
+                  "links": [
+                    {
+                      "href": "https://example.com/scan-task",
+                      "rel": "reference"
+                    }
+                  ],
+                  "responsible-parties": [
+                    {
+                      "role-id": "assessment-team",
+                      "party-uuids": [
+                        "be2195da-1516-419a-9a39-9a0fca20bde4"
+                      ]
+                    }
+                  ],
+                  "subjects": [
+                    {
+                      "type": "component",
+                      "include-all": {}
+                    }
+                  ],
+                  "identified-subject": {
+                    "subject-placeholder-uuid": "9c2e4a6b-8d0f-4e1a-b3c5-d7e9f1a3b5c7",
+                    "subjects": [
+                      {
+                        "type": "inventory-item",
+                        "include-all": {}
+                      }
+                    ]
+                  },
+                  "remarks": "The scan task of the plan."
+                }
+              ],
               "remarks": "No interruptions."
             },
             {
               "uuid": "0ff763b1-7af6-4894-b57a-9b32c62f4101",
               "title": "Kick-off held",
-              "start": "2026-05-04T09:00:00+01:00"
+              "start": "2026-05-04T09:00:00+01:00",
+              "logged-by": [
+                {
+                  "party-uuid": "56c907c8-cbc9-4b6e-bd03-dd1b78aa394c",
+                  "role-id": "system-owner"
+                }
+              ],
+              "related-tasks": [
+                {
+                  "task-uuid": "f3b5d7e9-1a2c-4e6f-8b0d-2c4e6a8b0d1f"
+                },
+                {
+                  "task-uuid": "a1c3e5f7-9b2d-4f6a-8c0e-3d5f7b9d1e2a",
+                  "remarks": "Planning."
+                }
+              ]
             }
           ]
         },

@@ -13,8 +13,8 @@ import (
 // components, capabilities and control implementations, and an SSP's diagrams, users,
 // components, inventory items, leveraged authorizations and control implementation tree,
 // an assessment plan's tasks, subjects, local definitions, assets, reviewed controls and
-// terms-and-conditions parts, and assessment results' results, attestations, log entries,
-// observations, findings and risks, and a POA&M's items. Ordering siblings by it gives them back in the order they were
+// terms-and-conditions parts, and assessment results' results, attestations, log entries
+// with their logged-by and related tasks, observations, findings and risks, and a POA&M's items. Ordering siblings by it gives them back in the order they were
 // imported or created. Physical row order doesn't: Postgres puts new rows wherever a page
 // has room.
 //
@@ -76,6 +76,8 @@ var insertOrderTables = []string{
 	"results",
 	"attestations",
 	"assessment_log_entries",
+	"logged_bies",
+	"related_tasks",
 	"observations",
 	"findings",
 	"risks",

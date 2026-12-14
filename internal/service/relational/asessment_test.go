@@ -77,3 +77,24 @@ func TestAssessmentPart_UUIDGenerated(t *testing.T) {
 	given := (&AssessmentPart{}).UnmarshalOscal(oscalTypes_1_1_3.AssessmentPart{Name: "method", UUID: "c0b1d2e3-f405-4a6b-8c7d-9e0f1a2b3c4d"})
 	assert.False(t, given.UUIDGenerated)
 }
+
+// An assessment log entry keeps its uuid, and a related task its subjects and the
+// identified subject's placeholder uuid.
+func TestAssessmentLogEntry_Keeps(t *testing.T) {
+	entry := (&AssessmentLogEntry{}).UnmarshalOscal(oscalTypes_1_1_3.AssessmentLogEntry{
+		UUID: "715c47a8-05df-4b51-a68c-a7d6b6b8fd4e",
+		RelatedTasks: &[]oscalTypes_1_1_3.RelatedTask{{
+			TaskUuid: "e7a1c3f9-2b4d-4c6e-8f0a-1d3b5c7e9f21",
+			Subjects: &[]oscalTypes_1_1_3.AssessmentSubject{{Type: "component", IncludeAll: &oscalTypes_1_1_3.IncludeAll{}}},
+			IdentifiedSubject: &oscalTypes_1_1_3.IdentifiedSubject{
+				SubjectPlaceholderUuid: "9c2e4a6b-8d0f-4e1a-b3c5-d7e9f1a3b5c7",
+				Subjects:               []oscalTypes_1_1_3.AssessmentSubject{{Type: "inventory-item", IncludeAll: &oscalTypes_1_1_3.IncludeAll{}}},
+			},
+		}},
+	})
+	assert.Equal(t, "715c47a8-05df-4b51-a68c-a7d6b6b8fd4e", entry.ID.String())
+	task := entry.MarshalOscal()
+	related := (*task.RelatedTasks)[0]
+	assert.Equal(t, "component", (*related.Subjects)[0].Type)
+	assert.Equal(t, "9c2e4a6b-8d0f-4e1a-b3c5-d7e9f1a3b5c7", related.IdentifiedSubject.SubjectPlaceholderUuid)
+}
