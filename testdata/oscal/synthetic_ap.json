@@ -436,6 +436,54 @@
             "value": "hosts"
           }
         ]
+      },
+      {
+        "type": "component",
+        "description": "Every component except the ledger database.",
+        "include-all": {},
+        "exclude-subjects": [
+          {
+            "subject-uuid": "b528bb85-daea-4379-a9f2-fe991d66931e",
+            "type": "component",
+            "remarks": "Assessed last year."
+          }
+        ]
+      },
+      {
+        "type": "party",
+        "description": "The people and hosts named here.",
+        "include-subjects": [
+          {
+            "subject-uuid": "94b80460-ed5d-4d97-86f1-e90d297d49ed",
+            "type": "inventory-item"
+          },
+          {
+            "subject-uuid": "75ab4a44-72c4-479b-ad0b-d64d25eb603c",
+            "type": "user",
+            "props": [
+              {
+                "name": "scope",
+                "value": "operators"
+              }
+            ]
+          },
+          {
+            "subject-uuid": "3b3d7ccc-9e9a-4ac2-8bb2-4062f82a91ff",
+            "type": "party",
+            "links": [
+              {
+                "href": "https://example.com/assessors",
+                "rel": "reference"
+              }
+            ]
+          }
+        ],
+        "exclude-subjects": [
+          {
+            "subject-uuid": "74475f67-ce95-4af6-bb0c-f7c2833de38b",
+            "type": "component"
+          }
+        ]
       }
     ],
     "assessment-assets": {
@@ -548,6 +596,19 @@
           {
             "type": "inventory-item",
             "include-all": {}
+          },
+          {
+            "type": "component",
+            "include-subjects": [
+              {
+                "subject-uuid": "74475f67-ce95-4af6-bb0c-f7c2833de38b",
+                "type": "component"
+              },
+              {
+                "subject-uuid": "b528bb85-daea-4379-a9f2-fe991d66931e",
+                "type": "component"
+              }
+            ]
           }
         ],
         "responsible-roles": [

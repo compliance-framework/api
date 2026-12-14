@@ -39,7 +39,7 @@ func AssessmentResults(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, 
 
 	var ar relational.AssessmentResult
 	paths := assessmentResultsPaths
-	if err := first(preloadDocument(db, paths.plain, paths.ordered), &ar, TypeAssessmentResults, id); err != nil {
+	if err := first(paths.preload(db), &ar, TypeAssessmentResults, id); err != nil {
 		return nil, err
 	}
 

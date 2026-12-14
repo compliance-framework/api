@@ -648,6 +648,9 @@ func (i *TermsAndConditions) MarshalOscal() *oscalTypes_1_1_3.AssessmentPlanTerm
 
 type AssessmentPart struct {
 	UUIDModel
+	// UUIDGenerated is set when the document gave the part no uuid (it's optional), so
+	// ID is CCF's own key: an export leaves it out.
+	UUIDGenerated    bool
 	Name             string
 	NS               string
 	Class            string
@@ -663,6 +666,7 @@ func (p *AssessmentPart) UnmarshalOscal(data oscalTypes_1_1_3.AssessmentPart) *A
 	id, err := uuid.Parse(data.UUID)
 	if err != nil {
 		if data.UUID == "" {
+			// The row needs a key; UUIDGenerated keeps it out of exports.
 			id = uuid.New()
 		} else {
 			panic(err)
@@ -672,13 +676,14 @@ func (p *AssessmentPart) UnmarshalOscal(data oscalTypes_1_1_3.AssessmentPart) *A
 		UUIDModel: UUIDModel{
 			ID: &id,
 		},
-		Name:  data.Name,
-		NS:    data.Ns,
-		Class: data.Class,
-		Title: data.Title,
-		Prose: data.Prose,
-		Props: ConvertOscalToProps(data.Props),
-		Links: ConvertOscalToLinks(data.Links),
+		UUIDGenerated: data.UUID == "",
+		Name:          data.Name,
+		NS:            data.Ns,
+		Class:         data.Class,
+		Title:         data.Title,
+		Prose:         data.Prose,
+		Props:         ConvertOscalToProps(data.Props),
+		Links:         ConvertOscalToLinks(data.Links),
 		Parts: ConvertList(data.Parts, func(data oscalTypes_1_1_3.AssessmentPart) AssessmentPart {
 			output := AssessmentPart{}
 			output.UnmarshalOscal(data)
@@ -1044,22 +1049,33 @@ func (i *Task) MarshalOscal() *oscalTypes_1_1_3.Task {
 
 type TaskDependency struct {
 	UUIDModel
-	TaskID  uuid.UUID
-	Task    Task
-	Remarks *string
+	// TaskID is the task that has the dependency.
+	TaskID uuid.UUID
+	Task   Task
+	// DependsOnTaskID is the task it depends on: OSCAL's task-uuid. Rows stored before
+	// it was kept have none; their task-uuid is lost, and they export TaskID as before.
+	DependsOnTaskID *uuid.UUID `gorm:"type:uuid"`
+	Remarks         *string
 }
 
 func (i *TaskDependency) UnmarshalOscal(op oscalTypes_1_1_3.TaskDependency) *TaskDependency {
+	dependsOn := uuid.MustParse(op.TaskUuid)
 	*i = TaskDependency{
-		TaskID:  uuid.MustParse(op.TaskUuid),
-		Remarks: &op.Remarks,
+		// Saved through Task.Dependencies, TaskID becomes the owning task.
+		TaskID:          dependsOn,
+		DependsOnTaskID: &dependsOn,
+		Remarks:         &op.Remarks,
 	}
 	return i
 }
 
 func (i *TaskDependency) MarshalOscal() *oscalTypes_1_1_3.TaskDependency {
+	taskUUID := i.TaskID
+	if i.DependsOnTaskID != nil {
+		taskUUID = *i.DependsOnTaskID
+	}
 	return &oscalTypes_1_1_3.TaskDependency{
-		TaskUuid: i.TaskID.String(),
+		TaskUuid: taskUUID.String(),
 		Remarks:  *i.Remarks,
 	}
 }
@@ -1076,6 +1092,12 @@ type AssessmentAsset struct {
 
 func (i *AssessmentAsset) UnmarshalOscal(op oscalTypes_1_1_3.AssessmentAssets) *AssessmentAsset {
 	*i = AssessmentAsset{}
+	if op.Components != nil {
+		i.Components = make([]SystemComponent, len(*op.Components))
+		for idx, c := range *op.Components {
+			i.Components[idx] = *(&SystemComponent{}).UnmarshalOscal(c)
+		}
+	}
 	// AssessmentPlatforms
 	if op.AssessmentPlatforms != nil {
 		i.AssessmentPlatforms = make([]AssessmentPlatform, len(op.AssessmentPlatforms))
@@ -1260,12 +1282,14 @@ func (i *AssessmentSubject) UnmarshalOscal(op oscalTypes_1_1_3.AssessmentSubject
 		i.IncludeSubjects = make([]SelectSubjectById, len(*op.IncludeSubjects))
 		for idx, ss := range *op.IncludeSubjects {
 			i.IncludeSubjects[idx] = *(&SelectSubjectById{}).UnmarshalOscal(ss)
+			i.IncludeSubjects[idx].Selection = SubjectSelectionInclude
 		}
 	}
 	if op.ExcludeSubjects != nil {
 		i.ExcludeSubjects = make([]SelectSubjectById, len(*op.ExcludeSubjects))
 		for idx, ss := range *op.ExcludeSubjects {
 			i.ExcludeSubjects[idx] = *(&SelectSubjectById{}).UnmarshalOscal(ss)
+			i.ExcludeSubjects[idx].Selection = SubjectSelectionExclude
 		}
 	}
 	return i
@@ -1308,21 +1332,37 @@ func (i *AssessmentSubject) MarshalOscal() *oscalTypes_1_1_3.AssessmentSubject {
 	return ret
 }
 
+// Which of its assessment subject's lists a SelectSubjectById is in.
+const (
+	SubjectSelectionInclude = "include"
+	SubjectSelectionExclude = "exclude"
+)
+
 type SelectSubjectById struct {
 	UUIDModel
+	// AssessmentSubjectID is the subject whose include-subjects or exclude-subjects list
+	// holds the row. Both lists are read through it, so a loader that needs them apart
+	// filters on Selection.
 	AssessmentSubjectID uuid.UUID
+	// Selection is SubjectSelectionInclude or SubjectSelectionExclude. Rows stored before
+	// it was kept, and rows evidence stores, have none: both lists read them.
+	Selection string
 
 	// SubjectUUID technically represents a UUID of a component, party, location, user, or inventory item.
 	// It will likely be updated once we can map it correctly
 	SubjectUUID uuid.UUID
-	Remarks     *string
-	Props       datatypes.JSONSlice[Prop]
-	Links       datatypes.JSONSlice[Link]
+	// Type is the kind of subject (component, inventory-item, location, party, user,
+	// resource). Rows stored before it was kept have none.
+	Type    string
+	Remarks *string
+	Props   datatypes.JSONSlice[Prop]
+	Links   datatypes.JSONSlice[Link]
 }
 
 func (i *SelectSubjectById) UnmarshalOscal(op oscalTypes_1_1_3.SelectSubjectById) *SelectSubjectById {
 	*i = SelectSubjectById{
 		SubjectUUID: uuid.MustParse(op.SubjectUuid),
+		Type:        op.Type,
 	}
 	i.Remarks = &op.Remarks
 	if op.Props != nil {
@@ -1337,6 +1377,7 @@ func (i *SelectSubjectById) UnmarshalOscal(op oscalTypes_1_1_3.SelectSubjectById
 func (i *SelectSubjectById) MarshalOscal() *oscalTypes_1_1_3.SelectSubjectById {
 	ret := &oscalTypes_1_1_3.SelectSubjectById{
 		SubjectUuid: i.SubjectUUID.String(),
+		Type:        i.Type,
 	}
 	if i.Remarks != nil {
 		ret.Remarks = *i.Remarks

@@ -17,6 +17,27 @@ import (
 // are arrays, loaded in insert order.
 type assessmentPaths struct {
 	plain, ordered []string
+	// selections are the include-subjects and exclude-subjects lists, loaded in insert
+	// order and filtered on their selection.
+	selections []selectionPath
+}
+
+// selectionPath is a subject list and the selection that puts a row in it.
+type selectionPath struct {
+	path, selection string
+}
+
+// preload preloads the document's metadata, back-matter and a's paths.
+func (a *assessmentPaths) preload(db *gorm.DB) *gorm.DB {
+	db = preloadDocument(db, a.plain, a.ordered)
+	for _, s := range a.selections {
+		db = db.Preload(s.path, func(tx *gorm.DB) *gorm.DB {
+			// Rows stored before the selection was kept have none, and both lists read
+			// them, as they always have.
+			return inInsertOrder(tx).Where("selection IN ?", []string{"", s.selection})
+		})
+	}
+	return db
 }
 
 // withRoles adds the responsible roles (or parties) field of p in insert order, and their
@@ -43,9 +64,13 @@ func (a *assessmentPaths) reviewedControls(p string) {
 }
 
 // subjects adds a list of assessment subjects at p, with the subjects they include and
-// exclude.
+// exclude. Both lists hang off the same foreign key, so each reads only its own rows.
 func (a *assessmentPaths) subjects(p string) {
-	a.ordered = append(a.ordered, p, p+".IncludeSubjects", p+".ExcludeSubjects")
+	a.ordered = append(a.ordered, p)
+	a.selections = append(a.selections,
+		selectionPath{p + ".IncludeSubjects", relational.SubjectSelectionInclude},
+		selectionPath{p + ".ExcludeSubjects", relational.SubjectSelectionExclude},
+	)
 }
 
 // localDefinitions adds the local definitions at p: components, inventory items, users,
@@ -161,7 +186,7 @@ func AssessmentPlan(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, err
 	}
 	paths := assessmentPlanPaths(taskDepth, partDepth)
 	var plan relational.AssessmentPlan
-	if err := first(preloadDocument(db, paths.plain, paths.ordered), &plan, TypeAssessmentPlan, id); err != nil {
+	if err := first(paths.preload(db), &plan, TypeAssessmentPlan, id); err != nil {
 		return nil, err
 	}
 
@@ -171,6 +196,9 @@ func AssessmentPlan(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, err
 		doc.BackMatter = plan.BackMatter.MarshalOscal()
 	}
 	doc.LocalDefinitions = nonEmpty(doc.LocalDefinitions) // MarshalOscal always returns one
+	if plan.TermsAndConditions != nil && doc.TermsAndConditions != nil && doc.TermsAndConditions.Parts != nil {
+		dropGeneratedPartUUIDs(plan.TermsAndConditions.Parts, *doc.TermsAndConditions.Parts)
+	}
 	fillMetadata(&doc.Metadata, time.Now())
 	fillAssessmentPlan(doc, id)
 	return finish(TypeAssessmentPlan, id.String(), doc)
@@ -210,4 +238,17 @@ func addPlaceholderResource(backMatter **oscalTypes_1_1_3.BackMatter, resourceID
 		Props:       &[]oscalTypes_1_1_3.Property{PlaceholderProp()},
 	})
 	return resourceID
+}
+
+// dropGeneratedPartUUIDs leaves out the uuid of each part the document gave none: CCF
+// generated it as the row's key. /full, which uses MarshalOscal, keeps showing it.
+func dropGeneratedPartUUIDs(stored []relational.AssessmentPart, parts []oscalTypes_1_1_3.AssessmentPart) {
+	for i := range min(len(stored), len(parts)) {
+		if stored[i].UUIDGenerated {
+			parts[i].UUID = ""
+		}
+		if parts[i].Parts != nil {
+			dropGeneratedPartUUIDs(stored[i].Parts, *parts[i].Parts)
+		}
+	}
 }

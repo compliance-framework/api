@@ -21,7 +21,7 @@ const apCollection = "assessment-plans"
 
 // apTables hold an assessment plan's arrays whose items have no position of their own.
 var apTables = []string{
-	"tasks", "task_dependencies", "associated_activities", "assessment_subjects", "local_objectives",
+	"tasks", "task_dependencies", "associated_activities", "assessment_subjects", "select_subject_by_ids", "local_objectives",
 	"activities", "steps", "control_selections", "assessed_controls_select_control_by_ids",
 	"control_objective_selections", "select_objective_by_ids", "assessment_platforms", "uses_components",
 	"responsible_parties", "responsible_roles", "assessment_parts", "system_components", "inventory_items",
@@ -50,17 +50,10 @@ func (s *RoundTripSuite) TestAssessmentPlanRoundTrip() {
 		// UUID of the activity its task references corrected.
 		"goodread_ap.json": nil,
 		// Synthetic: every assessment plan collection CCF stores (local definitions, terms
-		// and conditions, assets, reviewed controls, nested tasks, back-matter), with
-		// siblings in neither uuid nor title order.
-		"oscal/synthetic_ap.json": {
-			"/assessment-plan/assessment-assets/components":                      "AssessmentAsset.UnmarshalOscal drops components",
-			"/assessment-plan/tasks/0/dependencies/0/task-uuid":                  "TaskDependency.TaskID holds the owning task, not the dependency",
-			"/assessment-plan/terms-and-conditions/parts/0/uuid":                 "a part without a uuid is given one",
-			"/assessment-plan/terms-and-conditions/parts/0/parts/0/uuid":         "a part without a uuid is given one",
-			"/assessment-plan/terms-and-conditions/parts/0/parts/0/parts/0/uuid": "a part without a uuid is given one",
-			"/assessment-plan/terms-and-conditions/parts/0/parts/1/uuid":         "a part without a uuid is given one",
-			"/assessment-plan/terms-and-conditions/parts/1/uuid":                 "a part without a uuid is given one",
-		},
+		// and conditions, assets, reviewed controls, nested tasks, subjects that include
+		// and exclude subjects by id, back-matter), with siblings in neither uuid nor
+		// title order.
+		"oscal/synthetic_ap.json": nil,
 	} {
 		s.Run(name, func() {
 			s.SetupTest()
@@ -145,4 +138,30 @@ func (s *RoundTripSuite) assertInvalidExport(collection, id, pointer string) {
 
 	rec = s.do(http.MethodGet, "/api/oscal/"+collection+"/"+uuid.NewString()+"/export", nil, "")
 	s.Equal(http.StatusNotFound, rec.Code)
+}
+
+// TestAssessmentPlanLegacySubjects: include and exclude subjects stored before CCF kept
+// their type and list are left as they are (nothing guesses either): both lists read
+// them, without a type, so the plan exports as a 422 until it is imported again.
+func (s *RoundTripSuite) TestAssessmentPlanLegacySubjects() {
+	doc := s.fixture("oscal/synthetic_ap.json")
+	s.importDocument("ap.json", doc)
+	s.Require().NoError(s.DB.Exec(`UPDATE select_subject_by_ids SET selection = '', type = ''`).Error)
+
+	rec := s.do(http.MethodGet, "/api/oscal/"+apCollection+"/"+rootUUID(doc, export.TypeAssessmentPlan)+"/export", nil, "")
+	s.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	var body struct {
+		Errors struct {
+			Problems []api.DocumentProblem `json:"problems"`
+		} `json:"errors"`
+	}
+	s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &body))
+	s.Require().NotEmpty(body.Errors.Problems)
+	pointers := map[string]bool{}
+	for _, p := range body.Errors.Problems {
+		pointers[p.Pointer] = true
+	}
+	// The subject that only excluded one subject now includes it as well.
+	s.True(pointers["/assessment-plan/assessment-subjects/2/include-subjects/0/type"], body.Errors.Problems)
+	s.True(pointers["/assessment-plan/assessment-subjects/2/exclude-subjects/0/type"], body.Errors.Problems)
 }
