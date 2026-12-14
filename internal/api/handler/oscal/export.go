@@ -47,6 +47,12 @@ type AssessmentPlanDocument struct {
 	AssessmentPlan oscalTypes_1_1_3.AssessmentPlan `json:"assessment-plan"`
 }
 
+// AssessmentResultsDocument is the body of GET /oscal/assessment-results/{id}/export: a
+// bare OSCAL assessment results document, without the data envelope.
+type AssessmentResultsDocument struct {
+	AssessmentResults oscalTypes_1_1_3.AssessmentResults `json:"assessment-results"`
+}
+
 type exporter func(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, error)
 
 // serveExport answers an /export route. It returns the bare OSCAL document as an

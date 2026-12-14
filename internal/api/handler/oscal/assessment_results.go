@@ -16,6 +16,7 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/relational"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 )
@@ -59,6 +60,7 @@ func (h *AssessmentResultsHandler) Register(api *echo.Group, guard middleware.Re
 	api.PUT("/:id", h.Update, guard.Update())    // PUT /oscal/assessment-results/:id
 	api.DELETE("/:id", h.Delete, guard.Delete()) // DELETE /oscal/assessment-results/:id
 	api.GET("/:id/full", h.Full, guard.Read())   // GET /oscal/assessment-results/:id/full
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.PUT("/:id/metadata", h.UpdateMetadata, guard.Update())
 	api.GET("/:id/import-ap", h.GetImportAp, guard.Read())
@@ -338,6 +340,25 @@ func (h *AssessmentResultsHandler) Full(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
 	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.AssessmentResults]{Data: *ar.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export Assessment Results as OSCAL
+//	@Description	Returns the assessment results as a complete OSCAL 1.1.3 assessment results document that passes schema validation, as a file download. The body is the bare OSCAL document ({"assessment-results": {...}}), not wrapped in the usual data envelope. Unlike /full, it includes the whole metadata tree, back-matter and local definitions, and for each result its local definitions, reviewed controls, attestations, assessment log, observations, findings and risks. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. Required fields a draft lacks (import-ap.href, results, each result's reviewed-controls.control-selections) get an item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).
+//	@Tags			Assessment Results
+//	@Produce		json
+//	@Param			id	path		string	true	"Assessment Results ID"
+//	@Success		200	{object}	AssessmentResultsDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		422	{object}	api.Error	"The stored assessment results fail OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)"
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/assessment-results/{id}/export [get]
+func (h *AssessmentResultsHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypeAssessmentResults, export.AssessmentResults)
 }
 
 // Create godoc

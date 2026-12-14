@@ -10046,6 +10046,70 @@ const docTemplate = `{
                 ]
             }
         },
+        "/oscal/assessment-results/{id}/export": {
+            "get": {
+                "description": "Returns the assessment results as a complete OSCAL 1.1.3 assessment results document that passes schema validation, as a file download. The body is the bare OSCAL document ({\"assessment-results\": {...}}), not wrapped in the usual data envelope. Unlike /full, it includes the whole metadata tree, back-matter and local definitions, and for each result its local definitions, reviewed controls, attestations, assessment log, observations, findings and risks. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. Required fields a draft lacks (import-ap.href, results, each result's reviewed-controls.control-selections) get an item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Assessment Results"
+                ],
+                "summary": "Export Assessment Results as OSCAL",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Assessment Results ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.AssessmentResultsDocument"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "The stored assessment results fail OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/assessment-results/{id}/findings": {
             "get": {
                 "description": "Retrieves all findings in the system that can be associated with results.",
@@ -47018,6 +47082,14 @@ const docTemplate = `{
             "properties": {
                 "assessment-plan": {
                     "$ref": "#/definitions/oscalTypes_1_1_3.AssessmentPlan"
+                }
+            }
+        },
+        "oscal.AssessmentResultsDocument": {
+            "type": "object",
+            "properties": {
+                "assessment-results": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.AssessmentResults"
                 }
             }
         },

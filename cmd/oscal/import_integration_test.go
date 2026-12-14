@@ -109,3 +109,16 @@ func (s *ImportSuite) TestImportedAssessmentPlanKeepsItsBackMatter() {
 	s.Require().NotNil(plan.BackMatter)
 	s.Len(plan.BackMatter.Resources, 2)
 }
+
+// The CLI stores assessment results' back-matter, which UnmarshalOscal leaves out.
+func (s *ImportSuite) TestImportedAssessmentResultsKeepTheirBackMatter() {
+	f, err := os.Open(filepath.Join("..", "..", "testdata", "oscal", "synthetic_ar.json"))
+	s.Require().NoError(err)
+	defer func() { _ = f.Close() }()
+	s.Require().NoError(importFile(s.DB, zap.NewNop().Sugar(), f, false))
+
+	var ar relational.AssessmentResult
+	s.Require().NoError(s.DB.Preload("BackMatter.Resources").First(&ar).Error)
+	s.Require().NotNil(ar.BackMatter)
+	s.Len(ar.BackMatter.Resources, 2)
+}

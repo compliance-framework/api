@@ -11,8 +11,9 @@ import (
 // back-matter resources, a profile's imports and modifications, a component definition's
 // components, capabilities and control implementations, and an SSP's diagrams, users,
 // components, inventory items, leveraged authorizations and control implementation tree,
-// and an assessment plan's tasks, subjects, local definitions, assets, reviewed controls and
-// terms-and-conditions parts. Ordering siblings by it gives them back in the order they were
+// an assessment plan's tasks, subjects, local definitions, assets, reviewed controls and
+// terms-and-conditions parts, and assessment results' results, attestations, log entries,
+// observations, findings and risks. Ordering siblings by it gives them back in the order they were
 // imported or created. Physical row order doesn't: Postgres puts new rows wherever a page
 // has room.
 //
@@ -70,6 +71,13 @@ var insertOrderTables = []string{
 	"uses_components",
 	"responsible_parties",
 	"assessment_parts",
+	// assessment results
+	"results",
+	"attestations",
+	"assessment_log_entries",
+	"observations",
+	"findings",
+	"risks",
 }
 
 // MigrateInsertOrder adds InsertOrderColumn to the tables that need it. It is a no-op once

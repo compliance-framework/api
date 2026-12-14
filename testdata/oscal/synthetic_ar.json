@@ -1,0 +1,647 @@
+{
+  "assessment-results": {
+    "uuid": "c3b9c32b-4fa3-44e7-b41c-8a4c7fdafa89",
+    "metadata": {
+      "title": "Ledgerline Assessment Results, Spring 2026",
+      "published": "2026-02-10T08:30:00.25-08:00",
+      "last-modified": "2026-04-01T16:05:09.123456-08:00",
+      "version": "1.4.0",
+      "oscal-version": "1.1.3",
+      "revisions": [
+        {
+          "title": "First draft",
+          "published": "2026-02-10T08:30:00-08:00",
+          "version": "1.0.0",
+          "oscal-version": "1.1.3"
+        },
+        {
+          "title": "Reviewed",
+          "last-modified": "2026-03-15T12:00:00-08:00",
+          "version": "1.4.0",
+          "oscal-version": "1.1.3",
+          "remarks": "Reviewed by the system owner."
+        }
+      ],
+      "roles": [
+        {
+          "id": "lead-assessor",
+          "title": "Lead Assessor"
+        },
+        {
+          "id": "system-owner",
+          "title": "System Owner",
+          "description": "Owns the Ledgerline system."
+        },
+        {
+          "id": "assessment-team",
+          "title": "Assessment Team",
+          "short-name": "Team"
+        }
+      ],
+      "locations": [
+        {
+          "uuid": "5c917a6b-444a-4dbd-bd5d-3a73369018cc",
+          "title": "Quarry Lane head office",
+          "address": {
+            "type": "work",
+            "addr-lines": [
+              "7 Example Row"
+            ],
+            "city": "Sampleville",
+            "postal-code": "00000",
+            "country": "US"
+          }
+        }
+      ],
+      "parties": [
+        {
+          "uuid": "56c907c8-cbc9-4b6e-bd03-dd1b78aa394c",
+          "type": "organization",
+          "name": "Quarry Lane Analytics",
+          "short-name": "QLA",
+          "links": [
+            {
+              "href": "https://example.com/qla",
+              "rel": "homepage"
+            }
+          ],
+          "email-addresses": [
+            "compliance@example.com"
+          ],
+          "addresses": [
+            {
+              "type": "work",
+              "addr-lines": [
+                "7 Example Row",
+                "Suite 2"
+              ],
+              "city": "Sampleville",
+              "state": "SV",
+              "postal-code": "00000",
+              "country": "US"
+            }
+          ],
+          "location-uuids": [
+            "5c917a6b-444a-4dbd-bd5d-3a73369018cc"
+          ]
+        },
+        {
+          "uuid": "be2195da-1516-419a-9a39-9a0fca20bde4",
+          "type": "organization",
+          "name": "Example Assurance Partners"
+        },
+        {
+          "uuid": "f8224f20-b9ff-4f69-83c3-33d4f6b0e786",
+          "type": "person",
+          "name": "Riley Placeholder",
+          "email-addresses": [
+            "riley@example.com"
+          ],
+          "member-of-organizations": [
+            "be2195da-1516-419a-9a39-9a0fca20bde4"
+          ]
+        }
+      ],
+      "responsible-parties": [
+        {
+          "role-id": "system-owner",
+          "party-uuids": [
+            "56c907c8-cbc9-4b6e-bd03-dd1b78aa394c"
+          ]
+        },
+        {
+          "role-id": "lead-assessor",
+          "party-uuids": [
+            "f8224f20-b9ff-4f69-83c3-33d4f6b0e786"
+          ]
+        }
+      ],
+      "remarks": "Invented assessment results used to test OSCAL round trips."
+    },
+    "import-ap": {
+      "href": "https://example.com/ledgerline/ap.json",
+      "remarks": "The plan these results follow."
+    },
+    "local-definitions": {
+      "objectives-and-methods": [
+        {
+          "control-id": "ex-2",
+          "description": "Reversals need the operator role.",
+          "parts": [
+            {
+              "name": "objective",
+              "prose": "Check who can reverse entries."
+            }
+          ]
+        }
+      ],
+      "activities": [
+        {
+          "uuid": "a65b6d40-a854-41e6-9845-15aa39d54596",
+          "title": "Review reversal logs",
+          "description": "Read a week of reversal logs.",
+          "steps": [
+            {
+              "uuid": "d48c416d-aa96-4517-bb9e-477b8f1b2630",
+              "description": "Export the logs."
+            }
+          ]
+        }
+      ],
+      "remarks": "Shared by every result."
+    },
+    "results": [
+      {
+        "uuid": "ea4134f1-f292-4678-9614-1f827dd7b550",
+        "title": "Spring assessment",
+        "description": "Results of the spring assessment.",
+        "start": "2026-05-04T18:00:00.5+01:00",
+        "end": "2026-05-08T23:00:00+01:00",
+        "props": [
+          {
+            "name": "cycle",
+            "value": "spring"
+          }
+        ],
+        "links": [
+          {
+            "href": "https://example.com/report",
+            "rel": "reference"
+          }
+        ],
+        "local-definitions": {
+          "components": [
+            {
+              "uuid": "3e26a3f0-529a-49d4-be29-1e9d0c640954",
+              "type": "software",
+              "title": "Ledger cache",
+              "description": "Caches balances.",
+              "status": {
+                "state": "operational"
+              }
+            }
+          ],
+          "inventory-items": [
+            {
+              "uuid": "8d9de3f9-7b76-48a1-861d-74ef4745643f",
+              "description": "Cache host",
+              "implemented-components": [
+                {
+                  "component-uuid": "3e26a3f0-529a-49d4-be29-1e9d0c640954"
+                }
+              ]
+            }
+          ],
+          "users": [
+            {
+              "uuid": "eb62c31c-3a55-40b6-b769-2cf894d99a91",
+              "title": "Operator",
+              "role-ids": [
+                "system-owner"
+              ]
+            }
+          ]
+        },
+        "reviewed-controls": {
+          "description": "Controls tested this cycle.",
+          "control-selections": [
+            {
+              "include-controls": [
+                {
+                  "control-id": "ex-3"
+                },
+                {
+                  "control-id": "ex-1"
+                }
+              ]
+            },
+            {
+              "include-all": {},
+              "exclude-controls": [
+                {
+                  "control-id": "ex-9"
+                }
+              ]
+            }
+          ],
+          "control-objective-selections": [
+            {
+              "include-objectives": [
+                {
+                  "objective-id": "ex-3_obj.a"
+                }
+              ]
+            }
+          ]
+        },
+        "attestations": [
+          {
+            "responsible-parties": [
+              {
+                "role-id": "lead-assessor",
+                "party-uuids": [
+                  "f8224f20-b9ff-4f69-83c3-33d4f6b0e786"
+                ]
+              }
+            ],
+            "parts": [
+              {
+                "name": "attestation",
+                "title": "Assessor statement",
+                "prose": "We ran the tests in the plan.",
+                "parts": [
+                  {
+                    "name": "limitation",
+                    "prose": "The cache was not tested under load."
+                  }
+                ]
+              },
+              {
+                "name": "sign-off",
+                "prose": "Signed on the last day."
+              }
+            ]
+          }
+        ],
+        "assessment-log": {
+          "entries": [
+            {
+              "uuid": "715c47a8-05df-4b51-a68c-a7d6b6b8fd4e",
+              "title": "Scan started",
+              "description": "Authenticated scan of the hosts.",
+              "start": "2026-05-04T18:05:00+01:00",
+              "end": "2026-05-04T21:40:00+01:00",
+              "props": [
+                {
+                  "name": "tool",
+                  "value": "example-scanner"
+                }
+              ],
+              "remarks": "No interruptions."
+            },
+            {
+              "uuid": "0ff763b1-7af6-4894-b57a-9b32c62f4101",
+              "title": "Kick-off held",
+              "start": "2026-05-04T09:00:00+01:00"
+            }
+          ]
+        },
+        "observations": [
+          {
+            "uuid": "9c9247c6-a96f-4f4a-bef0-f551deed63a2",
+            "title": "Reversal without review",
+            "description": "Invented observation.",
+            "methods": [
+              "TEST",
+              "EXAMINE"
+            ],
+            "types": [
+              "finding"
+            ],
+            "collected": "2026-05-05T10:00:00+01:00",
+            "expires": "2026-12-31T00:00:00+02:00",
+            "props": [
+              {
+                "name": "tool",
+                "value": "example-scanner"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://example.com/scan/obs-2",
+                "rel": "evidence"
+              }
+            ],
+            "origins": [
+              {
+                "actors": [
+                  {
+                    "type": "party",
+                    "actor-uuid": "f8224f20-b9ff-4f69-83c3-33d4f6b0e786",
+                    "props": [
+                      {
+                        "name": "shift",
+                        "value": "night"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "subjects": [
+              {
+                "subject-uuid": "8f67a3d4-1624-437f-8461-c741b45fb401",
+                "type": "component",
+                "title": "Ledger API"
+              }
+            ],
+            "relevant-evidence": [
+              {
+                "href": "https://example.com/evidence/obs-2",
+                "description": "Scanner report."
+              }
+            ],
+            "remarks": "Seen on two hosts."
+          },
+          {
+            "uuid": "5d27bab2-2656-46e6-bc39-f171cf4989ce",
+            "title": "Stale cache entries",
+            "description": "Invented observation.",
+            "methods": [
+              "TEST",
+              "EXAMINE"
+            ],
+            "types": [
+              "finding"
+            ],
+            "collected": "2026-05-06T11:30:00.75+01:00",
+            "expires": "2026-12-31T00:00:00+02:00",
+            "props": [
+              {
+                "name": "tool",
+                "value": "example-scanner"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://example.com/scan/obs-1",
+                "rel": "evidence"
+              }
+            ],
+            "origins": [
+              {
+                "actors": [
+                  {
+                    "type": "party",
+                    "actor-uuid": "f8224f20-b9ff-4f69-83c3-33d4f6b0e786",
+                    "props": [
+                      {
+                        "name": "shift",
+                        "value": "night"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "subjects": [
+              {
+                "subject-uuid": "8f67a3d4-1624-437f-8461-c741b45fb401",
+                "type": "component",
+                "title": "Ledger API"
+              }
+            ],
+            "relevant-evidence": [
+              {
+                "href": "https://example.com/evidence/obs-1",
+                "description": "Scanner report."
+              }
+            ],
+            "remarks": "Seen on two hosts."
+          }
+        ],
+        "findings": [
+          {
+            "uuid": "9a91be1a-9814-400c-87c5-28c29d732a6a",
+            "title": "Reversals bypass review",
+            "description": "Any user can reverse an entry.",
+            "target": {
+              "type": "objective-id",
+              "target-id": "ex-2_obj",
+              "status": {
+                "state": "not-satisfied",
+                "reason": "fail"
+              },
+              "implementation-status": {
+                "state": "partial"
+              }
+            },
+            "props": [
+              {
+                "name": "severity",
+                "value": "high"
+              }
+            ],
+            "origins": [
+              {
+                "actors": [
+                  {
+                    "type": "party",
+                    "actor-uuid": "be2195da-1516-419a-9a39-9a0fca20bde4"
+                  }
+                ]
+              }
+            ],
+            "related-observations": [
+              {
+                "observation-uuid": "9c9247c6-a96f-4f4a-bef0-f551deed63a2"
+              }
+            ],
+            "related-risks": [
+              {
+                "risk-uuid": "27664fa8-c2ba-456c-94a6-6ebac89cc16c"
+              }
+            ],
+            "remarks": "Confirmed twice."
+          }
+        ],
+        "risks": [
+          {
+            "uuid": "27664fa8-c2ba-456c-94a6-6ebac89cc16c",
+            "title": "Unreviewed reversals",
+            "description": "Invented risk for the round trip.",
+            "statement": "If exploited, ledger entries could be changed without review.",
+            "status": "open",
+            "props": [
+              {
+                "name": "label",
+                "value": "risk-1"
+              }
+            ],
+            "threat-ids": [
+              {
+                "system": "https://example.com/threats",
+                "id": "https://example.com/threats/T-risk-1",
+                "href": "https://example.com/threats/risk-1"
+              }
+            ],
+            "characterizations": [
+              {
+                "props": [
+                  {
+                    "name": "method",
+                    "value": "workshop"
+                  }
+                ],
+                "origin": {
+                  "actors": [
+                    {
+                      "type": "party",
+                      "actor-uuid": "f8224f20-b9ff-4f69-83c3-33d4f6b0e786",
+                      "role-id": "lead-assessor",
+                      "props": [
+                        {
+                          "name": "team",
+                          "value": "red"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "facets": [
+                  {
+                    "name": "likelihood",
+                    "system": "https://example.com/scales",
+                    "value": "low",
+                    "props": [
+                      {
+                        "name": "basis",
+                        "value": "history"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "impact",
+                    "system": "https://example.com/scales",
+                    "value": "high"
+                  }
+                ]
+              }
+            ],
+            "mitigating-factors": [
+              {
+                "uuid": "2250f149-59fa-4f86-aaf3-78b4240700fd",
+                "description": "Entries are reviewed weekly."
+              }
+            ],
+            "deadline": "2026-09-30T17:00:00-04:00",
+            "remediations": [
+              {
+                "uuid": "9e2ccc59-a567-43d6-8aee-f939a91bb1d4",
+                "lifecycle": "planned",
+                "title": "Restrict reversals",
+                "description": "Only operators may reverse.",
+                "props": [
+                  {
+                    "name": "type",
+                    "value": "mitigate"
+                  }
+                ],
+                "required-assets": [
+                  {
+                    "uuid": "13ff572e-9de8-497c-b30f-860130ce06d9",
+                    "description": "Two days of engineering time.",
+                    "subjects": [
+                      {
+                        "subject-uuid": "8f67a3d4-1624-437f-8461-c741b45fb401",
+                        "type": "component"
+                      }
+                    ]
+                  }
+                ],
+                "tasks": [
+                  {
+                    "uuid": "12a71f2b-2462-4313-981b-304c115a8940",
+                    "type": "milestone",
+                    "title": "Change deployed",
+                    "timing": {
+                      "on-date": {
+                        "date": "2026-09-01T12:00:00-04:00"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "risk-log": {
+              "entries": [
+                {
+                  "uuid": "dd6d2161-d7ae-4efd-9ba8-3d34320f0010",
+                  "title": "Remediation planned",
+                  "start": "2026-04-02T10:00:00-04:00",
+                  "status-change": "open",
+                  "related-responses": [
+                    {
+                      "response-uuid": "9e2ccc59-a567-43d6-8aee-f939a91bb1d4",
+                      "remarks": "Plan agreed."
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "remarks": "First full cycle."
+      },
+      {
+        "uuid": "72c66977-edff-49c2-995a-0a26fb312d2d",
+        "title": "Follow-up",
+        "description": "Re-test of the spring findings.",
+        "start": "2026-06-01T09:00:00-03:00",
+        "reviewed-controls": {
+          "control-selections": [
+            {
+              "include-controls": [
+                {
+                  "control-id": "ex-2"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "back-matter": {
+      "resources": [
+        {
+          "uuid": "7cfe8335-8296-431a-89f5-14712fcdaaec",
+          "title": "Rules of engagement letter",
+          "description": "Signed by both parties.",
+          "props": [
+            {
+              "name": "type",
+              "value": "agreement"
+            }
+          ],
+          "document-ids": [
+            {
+              "scheme": "https://example.com/doc-ids",
+              "identifier": "ROE-3"
+            }
+          ],
+          "citation": {
+            "text": "Quarry Lane Analytics, Rules of engagement, 2026.",
+            "props": [
+              {
+                "name": "year",
+                "value": "2026"
+              }
+            ]
+          },
+          "rlinks": [
+            {
+              "href": "https://example.com/roe.pdf",
+              "media-type": "application/pdf",
+              "hashes": [
+                {
+                  "algorithm": "SHA-256",
+                  "value": "a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2"
+                }
+              ]
+            }
+          ],
+          "remarks": "Stored by the system owner."
+        },
+        {
+          "uuid": "1b67c3c1-59f3-48b8-a04c-b98c1eb40759",
+          "title": "Scanner configuration",
+          "base64": {
+            "filename": "scan.txt",
+            "media-type": "text/plain",
+            "value": "TGVkZ2VybGluZSBzY2FuIHByb2ZpbGU="
+          }
+        }
+      ]
+    }
+  }
+}

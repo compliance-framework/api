@@ -170,9 +170,7 @@ func AssessmentPlan(ctx context.Context, db *gorm.DB, id uuid.UUID) ([]byte, err
 	if plan.BackMatter != nil {
 		doc.BackMatter = plan.BackMatter.MarshalOscal()
 	}
-	if doc.LocalDefinitions != nil && *doc.LocalDefinitions == (oscalTypes_1_1_3.LocalDefinitions{}) {
-		doc.LocalDefinitions = nil // MarshalOscal always returns one
-	}
+	doc.LocalDefinitions = nonEmpty(doc.LocalDefinitions) // MarshalOscal always returns one
 	fillMetadata(&doc.Metadata, time.Now())
 	fillAssessmentPlan(doc, id)
 	return finish(TypeAssessmentPlan, id.String(), doc)
