@@ -31,7 +31,9 @@ func NewImportHandler(l *zap.SugaredLogger, db *gorm.DB, validationMode string, 
 	return &ImportHandler{
 		sugar: l,
 		importer: importer.New(db, importer.Options{
-			Validation:   validationMode,
+			Validation: validationMode,
+			// Re-importing a stored UUID writes nothing, as this route always has.
+			Existing:     importer.KeepExisting,
 			DomainEvents: domainEvents,
 			SyncProfileControls: func(db *gorm.DB, id uuid.UUID) error {
 				_, err := SyncProfileControls(db, id)

@@ -8,8 +8,8 @@
 //     and the import goes ahead; in enforce mode the document is rejected.
 //  3. Store it.
 //
-// An import writes nothing for a document whose UUID is already stored, as
-// POST /api/oscal/import always has. Replacing it is phase 5b of the plan.
+// What an import does with a document whose UUID is already stored is up to the caller:
+// see Existing. Replacing it is phase 5b of the plan.
 package importer
 
 import (
@@ -30,11 +30,27 @@ import (
 	"github.com/compliance-framework/api/internal/service/relational"
 )
 
+// Existing is what an import does with a document whose UUID is already stored.
+type Existing int
+
+const (
+	// KeepExisting writes nothing for a stored UUID: what POST /api/oscal/import has
+	// always done.
+	KeepExisting Existing = iota
+	// UpdateExisting updates the stored document from the file: what `ccf oscal import`
+	// has always done. Updates are additive: struct-based Updates skips zero values, so
+	// columns OSCAL doesn't carry (a catalog's Active flag, say) stay, and rows and
+	// values the file no longer has aren't deleted or cleared.
+	UpdateExisting
+)
+
 // Options configure an Importer.
 type Options struct {
 	// Validation is config.OSCALImportValidationWarn (the default when empty) or
 	// config.OSCALImportValidationEnforce.
 	Validation string
+	// Existing is what to do with a document whose UUID is already stored.
+	Existing Existing
 	// DomainEvents records, with an imported SSP, that its components changed
 	// (config.EffectorDomainEvents).
 	DomainEvents bool
@@ -65,7 +81,7 @@ type Result struct {
 	UUID string
 	// Created is true when the document was new.
 	Created bool
-	// Written is false when the document was already stored, and left as it was.
+	// Written is false when the document was already stored and KeepExisting left it.
 	Written bool
 	// Problems are the ways the document fails OSCAL 1.1.3 schema validation, at most
 	// validation.MaxProblems.
@@ -329,13 +345,21 @@ func (i *Importer) store(res *Result, typ, rawID, title string, def any, after f
 		if err := tx.Model(def).Where("id = ?", id).Count(&count).Error; err != nil {
 			return err
 		}
-		if count > 0 {
+		switch {
+		case count == 0:
+			if err := tx.Create(def).Error; err != nil {
+				return err
+			}
+			res.Created, res.Written = true, true
+		case i.opts.Existing == UpdateExisting:
+			reuseSingletonAssociations(tx, id, def)
+			if err := tx.Session(&gorm.Session{FullSaveAssociations: true}).Updates(def).Error; err != nil {
+				return err
+			}
+			res.Written = true
+		default:
 			return nil
 		}
-		if err := tx.Create(def).Error; err != nil {
-			return err
-		}
-		res.Created, res.Written = true, true
 		if after != nil {
 			return after(tx, id)
 		}
@@ -357,6 +381,56 @@ func (i *Importer) componentsChanged(tx *gorm.DB, sspID uuid.UUID, ssp *relation
 		}
 	}
 	return outbox.ComponentsChanged(tx, sspID, ids)
+}
+
+// reuseSingletonAssociations points has-one association rows that carry no stable OSCAL
+// identifier of their own (metadata, back-matter: their ids are DB-generated) at the
+// existing rows for this document, so an update modifies them in place. Without this,
+// every re-import would insert a duplicate metadata or back-matter row next to the old one.
+func reuseSingletonAssociations(db *gorm.DB, parentID uuid.UUID, def any) {
+	reuseMetadata := func(parentType string, meta *relational.Metadata) {
+		var existing relational.Metadata
+		if err := db.Select("id").
+			First(&existing, "parent_id = ? AND parent_type = ?", parentID.String(), parentType).
+			Error; err == nil {
+			meta.ID = existing.ID
+		}
+	}
+	reuseBackMatter := func(parentType string, bm *relational.BackMatter) {
+		if bm == nil {
+			return
+		}
+		var existing relational.BackMatter
+		if err := db.Select("id").
+			First(&existing, "parent_id = ? AND parent_type = ?", parentID.String(), parentType).
+			Error; err == nil {
+			bm.ID = existing.ID
+		}
+	}
+
+	switch d := def.(type) {
+	case *relational.Catalog:
+		reuseMetadata("catalogs", &d.Metadata)
+		reuseBackMatter("catalogs", d.BackMatter)
+	case *relational.ComponentDefinition:
+		reuseMetadata("component_definitions", &d.Metadata)
+		reuseBackMatter("component_definitions", &d.BackMatter)
+	case *relational.SystemSecurityPlan:
+		reuseMetadata("system_security_plans", &d.Metadata)
+		reuseBackMatter("system_security_plans", d.BackMatter)
+	case *relational.AssessmentPlan:
+		reuseMetadata("assessment_plans", &d.Metadata)
+		reuseBackMatter("assessment_plans", d.BackMatter)
+	case *relational.AssessmentResult:
+		reuseMetadata("assessment_results", &d.Metadata)
+		reuseBackMatter("assessment_results", d.BackMatter)
+	case *relational.Profile:
+		reuseMetadata("profiles", &d.Metadata)
+		reuseBackMatter("profiles", d.BackMatter)
+	case *relational.PlanOfActionAndMilestones:
+		reuseMetadata("plan_of_action_and_milestones", &d.Metadata)
+		reuseBackMatter("plan_of_action_and_milestones", &d.BackMatter)
+	}
 }
 
 // validateImplementationStatuses checks every by-component's implementation status, at
