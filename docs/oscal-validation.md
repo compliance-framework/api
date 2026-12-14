@@ -192,7 +192,7 @@ import**. Exporting and re-importing a draft doesn't add made-up items to it.
 | SSP `components` | one `this-system` component (the OSCAL convention), with the system's title and status | placeholder |
 | SSP `implemented-requirements` | one requirement, `control-id` set to the first control of the attached profiles in catalog order (or `"placeholder"` when there is none) | placeholder |
 | Profile `imports` | an import of a back-matter resource marked as a placeholder | placeholder |
-| AP `import-ssp.href`, AR `import-ap.href` | the stored link, otherwise a back-matter resource for CCF's linked SSP or AP | derived, else placeholder |
+| AP `import-ssp.href`, AR `import-ap.href` | the stored link, otherwise a back-matter resource marked as a placeholder. CCF has no link from an AP to one of its SSPs, or from an AR to one of its APs, to derive it from; the create routes require the href, so this only covers data stored some other way. | placeholder |
 | AP and AR `control-selections` | the stored selections, otherwise `include-all` | placeholder |
 | AR `results` | one result titled "No results recorded", starting at `metadata.last-modified` | placeholder |
 | POA&M `poam-items` | one item titled "No items recorded" | placeholder |
