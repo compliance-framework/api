@@ -56191,6 +56191,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "assessmentSubjectID": {
+                    "description": "AssessmentSubjectID is the subject whose include-subjects or exclude-subjects list\nholds the row. Both lists are read through it, so a loader that needs them apart\nfilters on Selection.",
                     "type": "string"
                 },
                 "id": {
@@ -56211,8 +56212,16 @@ const docTemplate = `{
                 "remarks": {
                     "type": "string"
                 },
+                "selection": {
+                    "description": "Selection is SubjectSelectionInclude or SubjectSelectionExclude. Rows stored before\nit was kept, and rows evidence stores, have none: both lists read them.",
+                    "type": "string"
+                },
                 "subjectUUID": {
                     "description": "SubjectUUID technically represents a UUID of a component, party, location, user, or inventory item.\nIt will likely be updated once we can map it correctly",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type is the kind of subject (component, inventory-item, location, party, user,\nresource). Rows stored before it was kept have none.",
                     "type": "string"
                 }
             }

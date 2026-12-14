@@ -11615,6 +11615,10 @@ definitions:
   relational.SelectSubjectById:
     properties:
       assessmentSubjectID:
+        description: |-
+          AssessmentSubjectID is the subject whose include-subjects or exclude-subjects list
+          holds the row. Both lists are read through it, so a loader that needs them apart
+          filters on Selection.
         type: string
       id:
         type: string
@@ -11628,10 +11632,20 @@ definitions:
         type: array
       remarks:
         type: string
+      selection:
+        description: |-
+          Selection is SubjectSelectionInclude or SubjectSelectionExclude. Rows stored before
+          it was kept, and rows evidence stores, have none: both lists read them.
+        type: string
       subjectUUID:
         description: |-
           SubjectUUID technically represents a UUID of a component, party, location, user, or inventory item.
           It will likely be updated once we can map it correctly
+        type: string
+      type:
+        description: |-
+          Type is the kind of subject (component, inventory-item, location, party, user,
+          resource). Rows stored before it was kept have none.
         type: string
     type: object
   relational.SetParameter:
