@@ -1,0 +1,7 @@
+lisa-design:
+- One importer (internal/oscal/importer) for POST /api/oscal/import and, next PR, the CLI. Re-importing a stored UUID keeps today's behaviour (the route writes nothing) until phase 5b replaces it.
+- SyncProfileControls is injected (Options.SyncProfileControls) because it lives in handler/oscal, which imports the importer; moving profile resolution is out of scope.
+- A file holds exactly one OSCAL document; a file with two roots fails instead of importing both (it isn't valid OSCAL, and a per-file result has one type). local-dev's oscal-content has none.
+- The route now records SSP domain events (with effector domain events on), as the CLI already did: one importer, one behaviour.
+- In warn mode the success message says how many problems the document has; the problems list carries the detail.
+- Result messages show only faults in the document (DocumentError, InvalidError, UnsupportedError); any other error reads "internal error" and is logged (API-ERR-001). A profile whose controls can't be synced reads "internal error" until the profile PR of this stack makes syncing best effort.
