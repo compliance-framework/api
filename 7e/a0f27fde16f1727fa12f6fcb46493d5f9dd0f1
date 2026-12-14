@@ -2,3 +2,6 @@ lisa-design:
 - POA&M loader preloads only PoamItems, Observations, Risks and Findings (ordered); import-ssp, system-id, local definitions and every item field are JSON columns. MarshalOscal already emits the back-matter, so nothing is completed on top of it.
 - seq added to poam_items only; observations/risks/findings got it in the AR PR, and a many2many preload orders by the target table, so the POA&M's joins need none. Without it goodread_poam.json's two items come back swapped.
 - Only fill-in: one placeholder item "No items recorded" (UUID derived from the POA&M's). import-ssp / system-id need none: the create route requires system-id, and OSCAL's JSON schema requires neither.
+
+lisa-selfreview:
+- pass 1: approve. Checked: route on the POA&M group with guard.Read(), swag tag matches the group, docs regenerated; ordering load-bearing (plain preloads swap goodread_poam's items); fixture covers every field the plan's /full loss row lists; full internal/api/handler/oscal integration package passes on this branch (202s); lint = 6 known pre-existing issues; counted diff 231 lines.
