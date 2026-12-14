@@ -15862,7 +15862,7 @@ const docTemplate = `{
         },
         "/oscal/import": {
             "post": {
-                "description": "Import multiple OSCAL JSON files (catalogs, profiles, SSPs, etc.)",
+                "description": "Import multiple OSCAL JSON files (catalogs, profiles, SSPs, etc.). Each file is validated against the OSCAL 1.1.3 schema and its result lists the problems found. With CCF_OSCAL_IMPORT_VALIDATION=warn (the default) a file with problems still imports; with enforce it fails. A UUID that is already stored is left as it is.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -39105,6 +39105,17 @@ const docTemplate = `{
                 "Forbidden"
             ]
         },
+        "api.DocumentProblem": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "pointer": {
+                    "type": "string"
+                }
+            }
+        },
         "api.Error": {
             "type": "object",
             "properties": {
@@ -47284,6 +47295,13 @@ const docTemplate = `{
                 },
                 "message": {
                     "type": "string"
+                },
+                "problems": {
+                    "description": "Problems are the ways the file fails OSCAL 1.1.3 schema validation (at most 100),\neach a JSON pointer into the file and a message. With\nCCF_OSCAL_IMPORT_VALIDATION=warn a file with problems still imports; with enforce\nit fails.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.DocumentProblem"
+                    }
                 },
                 "success": {
                     "type": "boolean"

@@ -3,22 +3,13 @@ package oscal
 import (
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
-	"gorm.io/datatypes"
 
 	"github.com/compliance-framework/api/internal/api/middleware"
 	"github.com/compliance-framework/api/internal/authz"
-	"github.com/compliance-framework/api/internal/service/relational"
 )
-
-func implementationStatus(state string) datatypes.JSONType[relational.ImplementationStatus] {
-	return datatypes.NewJSONType(relational.ImplementationStatus{
-		State: relational.ImplementationStatusState(state),
-	})
-}
 
 // registeredSSPRoutes returns every route the SSP handler mounts, as "METHOD /path". Route
 // existence — and, just as importantly, route *absence* — is part of this feature's contract:
@@ -38,69 +29,6 @@ func registeredSSPRoutes(t *testing.T) []string {
 		routes = append(routes, route.Method+" "+route.Path)
 	}
 	return routes
-}
-
-// TestValidateSSPByComponentImplementationStatuses: POST /api/oscal/import unmarshalled the
-// document and handed it straight to FirstOrCreate, so an invalid implementation-status was
-// never rejected and poisoned the tree. It is now validated at both anchoring levels.
-func TestValidateSSPByComponentImplementationStatuses(t *testing.T) {
-	newSSP := func(requirementStatus, statementStatus string) *relational.SystemSecurityPlan {
-		requirement := relational.ImplementedRequirement{ControlId: "ac-2"}
-
-		if requirementStatus != "" {
-			requirement.ByComponents = []relational.ByComponent{{
-				ComponentUUID:        uuid.New(),
-				ImplementationStatus: implementationStatus(requirementStatus),
-			}}
-		}
-		if statementStatus != "" {
-			requirement.Statements = []relational.Statement{{
-				StatementId: "ac-2_smt.a",
-				ByComponents: []relational.ByComponent{{
-					ComponentUUID:        uuid.New(),
-					ImplementationStatus: implementationStatus(statementStatus),
-				}},
-			}}
-		}
-
-		return &relational.SystemSecurityPlan{
-			ControlImplementation: relational.ControlImplementation{
-				ImplementedRequirements: []relational.ImplementedRequirement{requirement},
-			},
-		}
-	}
-
-	require.NoError(t, validateSSPByComponentImplementationStatuses(newSSP("implemented", "partial")))
-
-	// An SSP with no implementation-status at all is fine — the field is optional.
-	require.NoError(t, validateSSPByComponentImplementationStatuses(newSSP("", "")))
-
-	err := validateSSPByComponentImplementationStatuses(newSSP("totally-made-up", ""))
-	require.ErrorContains(t, err, "ac-2")
-	require.ErrorContains(t, err, "totally-made-up")
-
-	err = validateSSPByComponentImplementationStatuses(newSSP("", "not-a-state"))
-	require.ErrorContains(t, err, "ac-2_smt.a")
-	require.ErrorContains(t, err, "not-a-state")
-}
-
-// TestValidateSSPByComponentImplementationStatusesAcceptsEveryValidState guards the enum the
-// import path now depends on.
-func TestValidateSSPByComponentImplementationStatusesAcceptsEveryValidState(t *testing.T) {
-	for _, state := range relational.ValidImplementationStatusStates() {
-		ssp := &relational.SystemSecurityPlan{
-			ControlImplementation: relational.ControlImplementation{
-				ImplementedRequirements: []relational.ImplementedRequirement{{
-					ControlId: "ac-2",
-					ByComponents: []relational.ByComponent{{
-						ComponentUUID:        uuid.New(),
-						ImplementationStatus: implementationStatus(string(state)),
-					}},
-				}},
-			},
-		}
-		require.NoErrorf(t, validateSSPByComponentImplementationStatuses(ssp), "state %q must be accepted", state)
-	}
 }
 
 // TestNoRequirementLevelByComponentPost: the statement is the canonical anchor, so there must be

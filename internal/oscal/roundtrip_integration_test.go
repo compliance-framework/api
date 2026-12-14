@@ -92,6 +92,7 @@ func (s *RoundTripSuite) importDocument(name string, doc []byte) {
 	s.Require().NoError(json.Unmarshal(rec.Body.Bytes(), &resp))
 	s.Require().Len(resp.Data.Results, 1)
 	s.Require().True(resp.Data.Results[0].Success, resp.Data.Results[0].Message)
+	s.Require().Empty(resp.Data.Results[0].Problems, "the document imports with no problems")
 }
 
 // create posts a JSON body to one of the UI's create routes and expects it to succeed

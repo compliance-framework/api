@@ -93,6 +93,6 @@ func RegisterHandlers(server *api.Server, logger *zap.SugaredLogger, db *gorm.DB
 	inventoryHandler := NewInventoryHandler(logger, db)
 	inventoryHandler.Register(oscalGroup.Group("/inventory"), pep.For(authz.ResourceInventory))
 
-	importHandler := NewImportHandler(logger, db)
+	importHandler := NewImportHandler(logger, db, config.OSCALImportValidation(), config.EffectorDomainEvents())
 	importHandler.Register(oscalGroup.Group("/import"), pep.For(authz.ResourceImport))
 }

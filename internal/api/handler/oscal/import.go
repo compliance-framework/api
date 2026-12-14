@@ -1,18 +1,18 @@
 package oscal
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
 	"github.com/compliance-framework/api/internal/authz"
-	"github.com/compliance-framework/api/internal/service/relational"
-	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
+	"github.com/compliance-framework/api/internal/oscal/importer"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
@@ -20,14 +20,24 @@ import (
 )
 
 type ImportHandler struct {
-	sugar *zap.SugaredLogger
-	db    *gorm.DB
+	sugar    *zap.SugaredLogger
+	importer *importer.Importer
 }
 
-func NewImportHandler(l *zap.SugaredLogger, db *gorm.DB) *ImportHandler {
+// NewImportHandler serves POST /api/oscal/import. validationMode is
+// CCF_OSCAL_IMPORT_VALIDATION; domainEvents records, with an imported SSP, that its
+// components changed (config.EffectorDomainEvents).
+func NewImportHandler(l *zap.SugaredLogger, db *gorm.DB, validationMode string, domainEvents bool) *ImportHandler {
 	return &ImportHandler{
 		sugar: l,
-		db:    db,
+		importer: importer.New(db, importer.Options{
+			Validation:   validationMode,
+			DomainEvents: domainEvents,
+			SyncProfileControls: func(db *gorm.DB, id uuid.UUID) error {
+				_, err := SyncProfileControls(db, id)
+				return err
+			},
+		}),
 	}
 }
 
@@ -41,6 +51,11 @@ type ImportFileResult struct {
 	Message  string `json:"message"`
 	Type     string `json:"type,omitempty"`
 	Title    string `json:"title,omitempty"`
+	// Problems are the ways the file fails OSCAL 1.1.3 schema validation (at most 100),
+	// each a JSON pointer into the file and a message. With
+	// CCF_OSCAL_IMPORT_VALIDATION=warn a file with problems still imports; with enforce
+	// it fails.
+	Problems []api.DocumentProblem `json:"problems"`
 }
 
 type ImportResponse struct {
@@ -53,7 +68,7 @@ type ImportResponse struct {
 // ImportOSCAL godoc
 //
 //	@Summary		Import OSCAL files
-//	@Description	Import multiple OSCAL JSON files (catalogs, profiles, SSPs, etc.)
+//	@Description	Import multiple OSCAL JSON files (catalogs, profiles, SSPs, etc.). Each file is validated against the OSCAL 1.1.3 schema and its result lists the problems found. With CCF_OSCAL_IMPORT_VALIDATION=warn (the default) a file with problems still imports; with enforce it fails. A UUID that is already stored is left as it is.
 //	@Tags			OSCAL
 //	@Accept			multipart/form-data
 //	@Produce		json
@@ -97,37 +112,10 @@ func (h *ImportHandler) ImportOSCAL(ctx *echo.Context) error {
 	return ctx.JSON(statusCode, handler.GenericDataResponse[ImportResponse]{Data: response})
 }
 
-// validateSSPByComponentImplementationStatuses runs the same implementation-status validation
-// every by-component write path performs over an SSP's whole control-implementation tree, at
-// both anchoring levels. Import bypassed it entirely: POST /api/oscal/import unmarshals the
-// document and hands it straight to FirstOrCreate, so an invalid state (anything outside
-// implemented/partial/planned/alternative/not-applicable) sailed in and poisoned the tree.
-func validateSSPByComponentImplementationStatuses(ssp *relational.SystemSecurityPlan) error {
-	for i := range ssp.ControlImplementation.ImplementedRequirements {
-		requirement := &ssp.ControlImplementation.ImplementedRequirements[i]
-
-		for j := range requirement.ByComponents {
-			if err := validateByComponentImplementationStatus(&requirement.ByComponents[j]); err != nil {
-				return fmt.Errorf("control %q: %w", requirement.ControlId, err)
-			}
-		}
-
-		for j := range requirement.Statements {
-			statement := &requirement.Statements[j]
-			for k := range statement.ByComponents {
-				if err := validateByComponentImplementationStatus(&statement.ByComponents[k]); err != nil {
-					return fmt.Errorf("control %q statement %q: %w", requirement.ControlId, statement.StatementId, err)
-				}
-			}
-		}
-	}
-	return nil
-}
-
 func (h *ImportHandler) processOSCALFile(fileHeader *multipart.FileHeader) ImportFileResult {
 	result := ImportFileResult{
 		Filename: fileHeader.Filename,
-		Success:  false,
+		Problems: []api.DocumentProblem{},
 	}
 
 	file, err := fileHeader.Open()
@@ -147,179 +135,34 @@ func (h *ImportHandler) processOSCALFile(fileHeader *multipart.FileHeader) Impor
 		return result
 	}
 
-	input := &struct {
-		ComponentDefinition       *oscalTypes_1_1_3.ComponentDefinition       `json:"component-definition"`
-		Catalog                   *oscalTypes_1_1_3.Catalog                   `json:"catalog"`
-		SystemSecurityPlan        *oscalTypes_1_1_3.SystemSecurityPlan        `json:"system-security-plan"`
-		AssessmentPlan            *oscalTypes_1_1_3.AssessmentPlan            `json:"assessment-plan"`
-		AssessmentResult          *oscalTypes_1_1_3.AssessmentResults         `json:"assessment-results"`
-		Profile                   *oscalTypes_1_1_3.Profile                   `json:"profile"`
-		PlanOfActionAndMilestones *oscalTypes_1_1_3.PlanOfActionAndMilestones `json:"plan-of-action-and-milestones"`
-	}{}
-
-	if err := json.Unmarshal(data, input); err != nil {
-		result.Message = fmt.Sprintf("Failed to parse JSON: %v", err)
+	res, err := h.importer.Import(data)
+	result.Type, result.Title = res.Type, res.Title
+	for _, p := range res.Problems {
+		result.Problems = append(result.Problems, api.DocumentProblem{Pointer: p.Pointer, Message: p.Message})
+	}
+	if err != nil {
+		// Only faults in the document are described to the caller; CCF's own failures are
+		// logged.
+		var unsupported *importer.UnsupportedError
+		switch {
+		case errors.As(err, &unsupported):
+			result.Message = capitalizeFirst(err.Error())
+		case res.Type != "":
+			result.Message = fmt.Sprintf("Failed to import %s: %s", strings.ToLower(res.Type), importer.ClientMessage(err))
+		default:
+			result.Message = "Failed to import: " + importer.ClientMessage(err)
+		}
+		h.sugar.Warnw("OSCAL import failed", "file", fileHeader.Filename, "type", res.Type, "error", err)
 		return result
 	}
-
-	imported := false
-
-	if input.Catalog != nil {
-		def := &relational.Catalog{}
-		def.UnmarshalOscal(*input.Catalog)
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import catalog: %v", out.Error)
-			return result
-		}
-		result.Type = "Catalog"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		result.Message = "Successfully imported catalog"
-		imported = true
-	}
-
-	if input.ComponentDefinition != nil {
-		def := &relational.ComponentDefinition{}
-		def.UnmarshalOscal(*input.ComponentDefinition)
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import component definition: %v", out.Error)
-			return result
-		}
-		result.Type = "Component Definition"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		result.Message = "Successfully imported component definition"
-		imported = true
-	}
-
-	if input.SystemSecurityPlan != nil {
-		def := &relational.SystemSecurityPlan{}
-		def.UnmarshalOscal(*input.SystemSecurityPlan)
-
-		// Import is the one write path into the SSP tree that never went through
-		// validateByComponentImplementationStatus, so a bad implementation-status could be
-		// imported straight into the tree and only blow up later, at read time. Reject it
-		// here instead.
-		if err := validateSSPByComponentImplementationStatuses(def); err != nil {
-			result.Message = fmt.Sprintf("Failed to import system security plan: %v", err)
-			return result
-		}
-
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import system security plan: %v", out.Error)
-			return result
-		}
-		result.Type = "System Security Plan"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		// FirstOrCreate is keyed on the OSCAL UUID, so re-importing a changed SSP under an
-		// existing UUID matches the stored row and writes nothing at all. Reporting that as
-		// "Successfully imported" told the caller their edits had landed when they hadn't.
-		// This path still reports Success (the file was processed and no error occurred —
-		// flipping it would turn an idempotent re-import into a 400), but says plainly that
-		// nothing was written. A real merge/diff import is its own piece of work.
-		if out.RowsAffected == 0 {
-			result.Message = fmt.Sprintf(
-				"System security plan %s already exists; nothing was written (import does not merge into an existing UUID)",
-				input.SystemSecurityPlan.UUID)
-		} else {
-			result.Message = "Successfully imported system security plan"
-		}
-		imported = true
-	}
-
-	if input.AssessmentPlan != nil {
-		def := &relational.AssessmentPlan{}
-		def.UnmarshalOscal(*input.AssessmentPlan)
-		// UnmarshalOscal, which the UI's create and update routes share, leaves the
-		// back-matter out; an import stores it.
-		if input.AssessmentPlan.BackMatter != nil {
-			def.BackMatter = (&relational.BackMatter{}).UnmarshalOscal(*input.AssessmentPlan.BackMatter)
-		}
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import assessment plan: %v", out.Error)
-			return result
-		}
-		result.Type = "Assessment Plan"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		result.Message = "Successfully imported assessment plan"
-		imported = true
-	}
-
-	if input.AssessmentResult != nil {
-		def := &relational.AssessmentResult{}
-		def.UnmarshalOscal(*input.AssessmentResult)
-		// UnmarshalOscal, which the UI's create and update routes share, leaves the
-		// back-matter out; an import stores it.
-		if input.AssessmentResult.BackMatter != nil {
-			def.BackMatter = (&relational.BackMatter{}).UnmarshalOscal(*input.AssessmentResult.BackMatter)
-		}
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import assessment result: %v", out.Error)
-			return result
-		}
-		result.Type = "Assessment Result"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		result.Message = "Successfully imported assessment result"
-		imported = true
-	}
-
-	if input.Profile != nil {
-		def := &relational.Profile{}
-		def.UnmarshalOscal(*input.Profile)
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import profile: %v", out.Error)
-			return result
-		}
-
-		// Sync ProfileControl pivot table
-		_, err := SyncProfileControls(h.db, uuid.MustParse(input.Profile.UUID))
-		if err != nil {
-			result.Message = fmt.Sprintf("Failed to sync profile controls: %v", err)
-			return result
-		}
-
-		result.Type = "Profile"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		result.Message = "Successfully imported profile"
-		imported = true
-	}
-
-	if input.PlanOfActionAndMilestones != nil {
-		def := &relational.PlanOfActionAndMilestones{}
-		def.UnmarshalOscal(*input.PlanOfActionAndMilestones)
-		out := h.db.FirstOrCreate(def)
-		if out.Error != nil {
-			result.Message = fmt.Sprintf("Failed to import POA&M: %v", out.Error)
-			return result
-		}
-		result.Type = "Plan of Action and Milestones"
-		result.Title = def.Metadata.Title
-		result.Success = true
-		result.Message = "Successfully imported POA&M"
-		imported = true
-	}
-
-	if !imported {
-		// Try to detect what type of document this is
-		var rawDoc map[string]interface{}
-		if err := json.Unmarshal(data, &rawDoc); err == nil {
-			for key := range rawDoc {
-				result.Message = fmt.Sprintf("Unsupported OSCAL document type: %s", key)
-				return result
-			}
-		}
-		result.Message = "Failed to detect OSCAL document type"
-	}
-
+	result.Success = true
+	result.Message = res.Message()
 	return result
+}
+
+func capitalizeFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }

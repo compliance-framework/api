@@ -1,6 +1,6 @@
 # Plan: complete, validated OSCAL import and export
 
-Status: plan, 2026-12-11. Phases 1 to 4 are being implemented; see [Phases](#phases).
+Status: plan, 2026-12-11. Phases 1 to 5 are being implemented; see [Phases](#phases).
 
 ## Goal
 

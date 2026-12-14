@@ -160,6 +160,13 @@ definitions:
     - Safe
     - Unsafe
     - Forbidden
+  api.DocumentProblem:
+    properties:
+      message:
+        type: string
+      pointer:
+        type: string
+    type: object
   api.Error:
     properties:
       errors:
@@ -5604,6 +5611,15 @@ definitions:
         type: string
       message:
         type: string
+      problems:
+        description: |-
+          Problems are the ways the file fails OSCAL 1.1.3 schema validation (at most 100),
+          each a JSON pointer into the file and a message. With
+          CCF_OSCAL_IMPORT_VALIDATION=warn a file with problems still imports; with enforce
+          it fails.
+        items:
+          $ref: '#/definitions/api.DocumentProblem'
+        type: array
       success:
         type: boolean
       title:
@@ -25208,7 +25224,11 @@ paths:
     post:
       consumes:
       - multipart/form-data
-      description: Import multiple OSCAL JSON files (catalogs, profiles, SSPs, etc.)
+      description: Import multiple OSCAL JSON files (catalogs, profiles, SSPs, etc.).
+        Each file is validated against the OSCAL 1.1.3 schema and its result lists
+        the problems found. With CCF_OSCAL_IMPORT_VALIDATION=warn (the default) a
+        file with problems still imports; with enforce it fails. A UUID that is already
+        stored is left as it is.
       parameters:
       - description: OSCAL JSON files to import
         in: formData

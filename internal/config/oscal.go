@@ -41,3 +41,12 @@ func LoadOSCALConfigFromViper(v *viper.Viper) (*OSCALConfig, error) {
 	}
 	return cfg, nil
 }
+
+// OSCALImportValidation is CCF_OSCAL_IMPORT_VALIDATION: OSCALImportValidationWarn unless
+// the configuration says otherwise.
+func (c *Config) OSCALImportValidation() string {
+	if c == nil || c.OSCAL == nil || c.OSCAL.ImportValidation == "" {
+		return OSCALImportValidationWarn
+	}
+	return c.OSCAL.ImportValidation
+}
