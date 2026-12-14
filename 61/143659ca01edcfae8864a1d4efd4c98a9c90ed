@@ -1,0 +1,6 @@
+lisa-design:
+- One importer (internal/oscal/importer) for the route and the CLI. Existing (KeepExisting for the route, UpdateExisting for the CLI) keeps each caller's re-import behaviour until phase 5b replaces both.
+- SyncProfileControls is injected (Options.SyncProfileControls) because it lives in handler/oscal, which imports the importer: moving profile resolution is out of scope.
+- A file holds exactly one OSCAL document; a file with two roots fails instead of importing both (it isn't valid OSCAL, and a per-file result has one type).
+- Both callers now check SSP implementation statuses and record SSP domain events (with effector domain events on); before, only the route checked and only the CLI recorded.
+- In warn mode the success message says how many problems the document has; the problems list carries the detail.
