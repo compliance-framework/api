@@ -1,0 +1,2 @@
+lisa-addressed:
+- API-ERR-001: import results now describe only faults in the document (DocumentError, InvalidError, UnsupportedError); other errors read 'internal error' and are logged.
