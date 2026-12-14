@@ -1,0 +1,5 @@
+lisa-design:
+- AR loader reuses assessmentPaths (localDefinitions, reviewedControls, withRoles) at the root and per result. The assessment log's LoggedBy and RelatedTasks are NOT preloaded: their tables (logged_bies, related_tasks) are never migrated, so preloading them makes every export a 500 and importing them is already a 400. Phase 5 fixes the models.
+- Assessment log entry uuid: UnmarshalOscal doesn't keep it and MarshalOscal doesn't output it; the exporter sets it from the row ID (stable across exports, by index since MarshalOscal keeps the preload order). The round trip lists it as a store loss.
+- The placeholder result (no results) starts at metadata.last-modified, so fillAssessmentResults runs after fillMetadata; it is marked with the placeholder prop, and its control selection is marked separately (fillControlSelections runs on every result, placeholder or not).
+- goodread_ar.json (NIST, as is) loses results/0/local-definitions: it holds only tasks, which go-oscal 1.1.3's single LocalDefinitions type has no field for. Asserted as a known loss rather than worked around.
