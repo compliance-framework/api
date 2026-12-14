@@ -1,0 +1,6 @@
+lisa-design:
+- Include/exclude subjects stay on one foreign key (AssessmentSubjectID) with a Selection column, rather than two foreign keys: rows stored before (and evidence's rows, which never set it) keep being read by both lists, unchanged, and evidence signing marshals the same bytes.
+- Only the exporter filters the lists by Selection; /full and the evidence loader preload as before.
+- Subjects stored before have no type and no selection: nothing backfills or guesses them (open decision for the reviewer); their plans export as a 422 until re-imported.
+- A legacy task dependency (no DependsOnTaskID) exports TaskID, as before: its real target was never stored.
+- Parts without a uuid still get a generated key (it's the primary key); UUIDGenerated keeps it out of the export only, so /full and the UI's part routes are unchanged. Attestation parts carry the flag inside their JSON column.
