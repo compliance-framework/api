@@ -2,6 +2,7 @@ package relational
 
 import (
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -80,30 +81,46 @@ var insertOrderTables = []string{
 	"risks",
 }
 
-// MigrateInsertOrder adds InsertOrderColumn to the tables that need it. It is a no-op once
-// the column exists: the check runs before ALTER TABLE, which would otherwise take an
-// ACCESS EXCLUSIVE lock on every boot. Adding the column numbers existing rows in physical
-// order, the best order they have. Postgres only.
+// MigrateInsertOrder adds InsertOrderColumn to the tables that need it, in one statement:
+// it reads the catalogue once and alters only the tables that lack the column, so it is a
+// no-op once every table has it and takes no ACCESS EXCLUSIVE lock on boot. Adding the
+// column numbers existing rows in physical order, the best order they have. A listed table
+// that doesn't exist fails the migration. Postgres only.
+//
+// One round trip matters: every integration test recreates the schema and runs this, and a
+// statement per table made the handler tests time out.
 func MigrateInsertOrder(db *gorm.DB) error {
 	if db.Name() != "postgres" {
 		return nil
 	}
-	for _, table := range insertOrderTables {
-		if err := db.Exec(fmt.Sprintf(`
-			DO $$
-			BEGIN
-			  IF NOT EXISTS (
-			    SELECT 1 FROM information_schema.columns
-			    WHERE table_schema = current_schema()
-			      AND table_name = '%[1]s'
-			      AND column_name = '%[2]s'
-			  ) THEN
-			    ALTER TABLE %[1]s ADD COLUMN %[2]s bigserial NOT NULL;
-			  END IF;
-			END $$;
-		`, table, InsertOrderColumn)).Error; err != nil {
-			return fmt.Errorf("add %s.%s: %w", table, InsertOrderColumn, err)
-		}
+	quoted := make([]string, len(insertOrderTables))
+	for i, table := range insertOrderTables {
+		quoted[i] = "'" + table + "'"
+	}
+	if err := db.Exec(fmt.Sprintf(`
+		DO $$
+		DECLARE
+		  t text;
+		BEGIN
+		  FOR t IN
+		    SELECT wanted.name
+		    FROM unnest(ARRAY[%[1]s]::text[]) WITH ORDINALITY AS wanted(name, pos)
+		    WHERE NOT EXISTS (
+		      SELECT 1
+		      FROM pg_attribute a
+		      JOIN pg_class c ON c.oid = a.attrelid
+		      WHERE c.relnamespace = current_schema()::regnamespace
+		        AND c.relname = wanted.name
+		        AND a.attname = '%[2]s'
+		        AND NOT a.attisdropped
+		    )
+		    ORDER BY wanted.pos
+		  LOOP
+		    EXECUTE format('ALTER TABLE %%I ADD COLUMN %%I bigserial NOT NULL', t, '%[2]s');
+		  END LOOP;
+		END $$;
+	`, strings.Join(quoted, ", "), InsertOrderColumn)).Error; err != nil {
+		return fmt.Errorf("add %s: %w", InsertOrderColumn, err)
 	}
 	return nil
 }

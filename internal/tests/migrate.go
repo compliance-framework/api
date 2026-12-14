@@ -3,6 +3,8 @@
 package tests
 
 import (
+	"strings"
+
 	"github.com/compliance-framework/api/internal/service"
 	"github.com/compliance-framework/api/internal/service/relational"
 	effectorsrel "github.com/compliance-framework/api/internal/service/relational/effectors"
@@ -15,6 +17,12 @@ import (
 
 type TestMigrator struct {
 	db *gorm.DB
+
+	// clean is the fingerprint of the schema as the last Down and Up left it, and tables
+	// the tables that Up created. While the schema still matches, Refresh empties those
+	// tables instead of rebuilding them.
+	clean  string
+	tables []string
 }
 
 func NewTestMigrator(db *gorm.DB) *TestMigrator {
@@ -23,22 +31,113 @@ func NewTestMigrator(db *gorm.DB) *TestMigrator {
 	}
 }
 
+// Refresh gives a test an empty schema and the dummy user. Rebuilding the schema costs
+// several hundred DDL statements, and every integration test refreshes, so while the
+// schema is exactly what the last rebuild left (same tables, columns, defaults, indexes,
+// constraints and triggers) Refresh truncates the tables instead. A test that changed the schema
+// gets a full Down and Up on the next Refresh, as before.
 func (t *TestMigrator) Refresh() error {
-	err := t.Down()
-	if err != nil {
+	if err := t.reset(); err != nil {
 		return err
+	}
+	return t.CreateUser()
+}
+
+func (t *TestMigrator) reset() error {
+	if t.db.Name() == "postgres" && t.clean != "" {
+		fingerprint, err := t.fingerprint()
+		if err != nil {
+			return err
+		}
+		// Without CASCADE, a kept table referencing these fails the truncation instead
+		// of losing its rows; the full rebuild below handles it as before.
+		if fingerprint == t.clean &&
+			t.db.Exec("TRUNCATE "+strings.Join(t.tables, ", ")+" RESTART IDENTITY").Error == nil {
+			return nil
+		}
 	}
 
-	err = t.Up()
+	if err := t.Down(); err != nil {
+		return err
+	}
+	if t.db.Name() != "postgres" {
+		return t.Up()
+	}
+	// Down leaves alone the tables it doesn't list, such as River's, and so do the
+	// truncations: only the tables Up creates are emptied.
+	kept, err := t.tableNames()
 	if err != nil {
 		return err
 	}
-	err = t.CreateUser()
+	if err := t.Up(); err != nil {
+		return err
+	}
+	created, err := t.tableNames()
 	if err != nil {
 		return err
 	}
-
+	fingerprint, err := t.fingerprint()
+	if err != nil {
+		return err
+	}
+	survived := make(map[string]bool, len(kept))
+	for _, table := range kept {
+		survived[table] = true
+	}
+	t.tables = t.tables[:0]
+	for _, table := range created {
+		if !survived[table] {
+			t.tables = append(t.tables, table)
+		}
+	}
+	t.clean = fingerprint
+	if len(t.tables) == 0 {
+		t.clean = ""
+	}
 	return nil
+}
+
+func (t *TestMigrator) tableNames() ([]string, error) {
+	var tables []string
+	err := t.db.Raw(`
+		SELECT quote_ident(relname) FROM pg_class
+		WHERE relnamespace = current_schema()::regnamespace AND relkind IN ('r', 'p')
+		ORDER BY relname
+	`).Scan(&tables).Error
+	return tables, err
+}
+
+// fingerprint hashes the definition of every table in the current schema: its columns in
+// order with their types, nullability and defaults, its indexes, constraints and triggers.
+func (t *TestMigrator) fingerprint() (string, error) {
+	var fingerprint string
+	err := t.db.Raw(`
+		SELECT md5(coalesce(string_agg(def, E'\n' ORDER BY def), ''))
+		FROM (
+		  SELECT format('col %s %s %s %s %s %s', c.relname, a.attnum, a.attname,
+		                format_type(a.atttypid, a.atttypmod), a.attnotnull,
+		                pg_get_expr(d.adbin, d.adrelid)) AS def
+		  FROM pg_class c
+		  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+		  LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+		  WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p')
+		  UNION ALL
+		  SELECT 'idx ' || pg_get_indexdef(i.indexrelid)
+		  FROM pg_index i
+		  JOIN pg_class c ON c.oid = i.indrelid
+		  WHERE c.relnamespace = current_schema()::regnamespace
+		  UNION ALL
+		  SELECT format('con %s %s %s', conrelid::regclass, conname, pg_get_constraintdef(oid))
+		  FROM pg_constraint
+		  WHERE connamespace = current_schema()::regnamespace
+		  UNION ALL
+		  SELECT 'trg ' || pg_get_triggerdef(tg.oid)
+		  FROM pg_trigger tg
+		  JOIN pg_class c ON c.oid = tg.tgrelid
+		  WHERE c.relnamespace = current_schema()::regnamespace AND NOT tg.tgisinternal
+		) defs
+	`).Scan(&fingerprint).Error
+	return fingerprint, err
 }
 
 func (t *TestMigrator) Up() error {
