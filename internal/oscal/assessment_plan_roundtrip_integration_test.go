@@ -146,7 +146,22 @@ func (s *RoundTripSuite) assertInvalidExport(collection, id, pointer string) {
 func (s *RoundTripSuite) TestAssessmentPlanLegacySubjects() {
 	doc := s.fixture("oscal/synthetic_ap.json")
 	s.importDocument("ap.json", doc)
-	s.Require().NoError(s.DB.Exec(`UPDATE select_subject_by_ids SET selection = '', type = ''`).Error)
+	// The columns are NOT NULL with a default of '', so the migration that adds them gives
+	// the rows already stored '' too.
+	var columns []struct {
+		ColumnName    string
+		ColumnDefault string
+		IsNullable    string
+	}
+	s.Require().NoError(s.DB.Raw(`SELECT column_name, column_default, is_nullable FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'select_subject_by_ids' AND column_name IN ('selection', 'type')
+		ORDER BY column_name`).Scan(&columns).Error)
+	s.Require().Len(columns, 2)
+	for _, c := range columns {
+		s.Equal("''::text", c.ColumnDefault, c.ColumnName)
+		s.Equal("NO", c.IsNullable, c.ColumnName)
+	}
+	s.Require().NoError(s.DB.Exec(`UPDATE select_subject_by_ids SET selection = DEFAULT, type = DEFAULT`).Error)
 
 	rec := s.do(http.MethodGet, "/api/oscal/"+apCollection+"/"+rootUUID(doc, export.TypeAssessmentPlan)+"/export", nil, "")
 	s.Require().Equal(http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
