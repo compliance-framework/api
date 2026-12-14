@@ -482,21 +482,30 @@ func (s *RoundTripSuite) TestProfileDraft() {
 }
 
 // TestProfileStableReexport: a profile built in the UI, exported, imported under a new
-// UUID and exported again gives the same document apart from the UUID. (A profile that
-// still has the placeholder import can't be re-imported until the importer removes
-// placeholders, phase 5 of the plan.)
+// UUID and exported again gives the same document apart from the UUID. A profile that
+// imports nothing exports a placeholder import, which the import drops again.
 func (s *RoundTripSuite) TestProfileStableReexport() {
-	s.importDocument("catalog.json", s.fixture("basic-catalog.json"))
-	id := uuid.NewString()
-	s.create("/api/oscal/profiles", profileDraft(id))
-	rec := s.do(http.MethodPost, "/api/oscal/profiles/"+id+"/imports/add", []byte(`{"type":"catalog","uuid":"74c8ba1e-5cd4-4ad1-bbfd-d888e2f6c724"}`), echo.MIMEApplicationJSON)
-	s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
-	first := s.export("profiles", export.TypeProfile, id)
+	for name, build := range map[string]func(id string){
+		"no imports": func(string) {},
+		"a catalog": func(id string) {
+			s.importDocument("catalog.json", s.fixture("basic-catalog.json"))
+			rec := s.do(http.MethodPost, "/api/oscal/profiles/"+id+"/imports/add", []byte(`{"type":"catalog","uuid":"74c8ba1e-5cd4-4ad1-bbfd-d888e2f6c724"}`), echo.MIMEApplicationJSON)
+			s.Require().Equal(http.StatusCreated, rec.Code, rec.Body.String())
+		},
+	} {
+		s.Run(name, func() {
+			s.SetupTest()
+			id := uuid.NewString()
+			s.create("/api/oscal/profiles", profileDraft(id))
+			build(id)
+			first := s.export("profiles", export.TypeProfile, id)
 
-	newID := uuid.NewString()
-	renamed := bytes.Replace(first, []byte(id), []byte(newID), 1)
-	s.importDocument("draft.json", renamed)
-	s.assertSameDocument(renamed, s.export("profiles", export.TypeProfile, newID))
+			newID := uuid.NewString()
+			renamed := bytes.Replace(first, []byte(id), []byte(newID), 1)
+			s.importDocument("draft.json", renamed)
+			s.assertSameDraft(renamed, s.export("profiles", export.TypeProfile, newID))
+		})
+	}
 }
 
 func (s *RoundTripSuite) TestComponentDefinitionRoundTrip() {

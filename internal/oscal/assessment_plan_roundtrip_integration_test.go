@@ -110,12 +110,11 @@ func (s *RoundTripSuite) TestAssessmentPlanDraft() {
 }
 
 // TestAssessmentPlanStableReexport: exporting a draft, importing it under new UUIDs and
-// exporting again gives the same document. (Until the importer removes placeholders, phase
-// 5 of the plan, the copy stores them as content.)
+// exporting again gives the same document, and the import stores none of the placeholders.
 func (s *RoundTripSuite) TestAssessmentPlanStableReexport() {
 	renamed := renameUUIDs(s.export(apCollection, export.TypeAssessmentPlan, s.createAPDraft("")))
 	s.importDocument("draft.json", renamed)
-	s.assertSameDocument(renamed, s.export(apCollection, export.TypeAssessmentPlan, rootUUID(renamed, export.TypeAssessmentPlan)))
+	s.assertSameDraft(renamed, s.export(apCollection, export.TypeAssessmentPlan, rootUUID(renamed, export.TypeAssessmentPlan)))
 }
 
 // TestAssessmentPlanExportInvalid: the create route accepts a control-id that isn't an

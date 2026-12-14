@@ -6,7 +6,9 @@
 //  1. Parse the document into go-oscal's 1.1.3 types.
 //  2. Validate it against the OSCAL 1.1.3 schema. In warn mode the problems are reported
 //     and the import goes ahead; in enforce mode the document is rejected.
-//  3. Store it.
+//  3. Remove what CCF's export made up so a draft would validate: objects marked as
+//     placeholders, and the hrefs that point at them.
+//  4. Store it.
 //
 // What an import does with a document whose UUID is already stored is up to the caller:
 // see Existing. Replacing it is phase 5b of the plan.
@@ -255,6 +257,17 @@ func (i *Importer) Import(data []byte) (res Result, err error) {
 	}
 	if len(res.Problems) > 0 && i.opts.Validation == config.OSCALImportValidationEnforce {
 		return res, &InvalidError{Problems: res.Problems}
+	}
+
+	stripped, err := removePlaceholders(data)
+	if err != nil {
+		return res, &DocumentError{Reason: "failed to parse JSON", Cause: err}
+	}
+	if !bytes.Equal(stripped, data) {
+		doc = document{}
+		if err := json.Unmarshal(stripped, &doc); err != nil {
+			return res, &DocumentError{Reason: "failed to parse JSON", Cause: err}
+		}
 	}
 
 	switch {

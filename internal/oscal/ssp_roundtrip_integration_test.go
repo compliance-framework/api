@@ -298,9 +298,44 @@ func renameUUIDs(doc []byte) []byte {
 	})
 }
 
+// canonicalUUIDs replaces each UUID in a document with a sequence number, in the order
+// they first appear. Two documents compare equal after it when they differ only in which
+// UUIDs they use, and not in which objects share one.
+func canonicalUUIDs(doc []byte) []byte {
+	seen := map[string]string{}
+	return uuidPattern.ReplaceAllFunc(doc, func(id []byte) []byte {
+		if _, ok := seen[string(id)]; !ok {
+			seen[string(id)] = fmt.Sprintf("00000000-0000-4000-8000-%012d", len(seen))
+		}
+		return []byte(seen[string(id)])
+	})
+}
+
+// assertSameDraft checks that re-exporting an imported draft gives the export it was
+// imported from, apart from UUIDs: the import drops the placeholders, and the export adds
+// them again with UUIDs of the new document. Nothing marked as a placeholder is stored.
+func (s *RoundTripSuite) assertSameDraft(imported, reexported []byte) {
+	s.assertSameDocument(canonicalUUIDs(imported), canonicalUUIDs(reexported))
+	s.assertNoPlaceholdersStored()
+}
+
+// assertNoPlaceholdersStored checks that no row of any table holds a placeholder prop or a
+// placeholder's text.
+func (s *RoundTripSuite) assertNoPlaceholdersStored() {
+	var tables []string
+	s.Require().NoError(s.DB.Raw(`SELECT quote_ident(relname) FROM pg_class
+		WHERE relnamespace = current_schema()::regnamespace AND relkind IN ('r', 'p')`).Scan(&tables).Error)
+	s.Require().NotEmpty(tables)
+	for _, table := range tables {
+		var count int64
+		s.Require().NoError(s.DB.Raw(fmt.Sprintf(`SELECT count(*) FROM %s t WHERE t::text LIKE ? OR t::text LIKE ?`, table),
+			"%"+export.PlaceholderNS+"%", "%so CCF added this placeholder%").Scan(&count).Error, table)
+		s.Zero(count, "%s stores a placeholder", table)
+	}
+}
+
 // TestSystemSecurityPlanStableReexport: exporting a draft, importing it under new UUIDs and
-// exporting again gives the same document. (Until the importer removes placeholders, phase
-// 5 of the plan, the copy stores them as content.)
+// exporting again gives the same document, and the import stores none of the placeholders.
 func (s *RoundTripSuite) TestSystemSecurityPlanStableReexport() {
 	for name, build := range map[string]func(id string){
 		"title only": func(string) {},
@@ -313,7 +348,7 @@ func (s *RoundTripSuite) TestSystemSecurityPlanStableReexport() {
 			renamed := renameUUIDs(s.export(sspCollection, export.TypeSystemSecurityPlan, id))
 
 			s.importDocument("draft.json", renamed)
-			s.assertSameDocument(renamed, s.export(sspCollection, export.TypeSystemSecurityPlan, rootUUID(renamed, export.TypeSystemSecurityPlan)))
+			s.assertSameDraft(renamed, s.export(sspCollection, export.TypeSystemSecurityPlan, rootUUID(renamed, export.TypeSystemSecurityPlan)))
 		})
 	}
 }

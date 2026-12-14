@@ -88,13 +88,13 @@ func (s *RoundTripSuite) TestPlanOfActionAndMilestonesDraft() {
 }
 
 // TestPlanOfActionAndMilestonesStableReexport: exporting a draft, importing it under new
-// UUIDs and exporting again gives the same document. (Until the importer removes
-// placeholders, phase 5 of the plan, the copy stores them as content.)
+// UUIDs and exporting again gives the same document, and the import stores none of the
+// placeholders.
 func (s *RoundTripSuite) TestPlanOfActionAndMilestonesStableReexport() {
 	id := s.createPOAMDraft("")
 	renamed := renameUUIDs(s.export(poamCollection, export.TypePlanOfActionAndMilestones, id))
 	s.importDocument("draft.json", renamed)
-	s.assertSameDocument(renamed, s.export(poamCollection, export.TypePlanOfActionAndMilestones, rootUUID(renamed, export.TypePlanOfActionAndMilestones)))
+	s.assertSameDraft(renamed, s.export(poamCollection, export.TypePlanOfActionAndMilestones, rootUUID(renamed, export.TypePlanOfActionAndMilestones)))
 }
 
 // TestPlanOfActionAndMilestonesExportInvalid: the create route accepts a prop name that
