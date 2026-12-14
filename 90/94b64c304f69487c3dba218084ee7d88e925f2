@@ -1,0 +1,2 @@
+lisa-addressed:
+- Selection, Type (select_subject_by_ids) and UUIDGenerated (assessment_parts) are NOT NULL with defaults, so existing rows read '' / false after AutoMigrate adds the columns; a NULL selection would have dropped legacy rows from both lists.
