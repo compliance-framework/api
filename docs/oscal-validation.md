@@ -1,6 +1,6 @@
 # Plan: complete, validated OSCAL import and export
 
-Status: plan, 2026-12-11. Phases 1 to 3 are being implemented; see [Phases](#phases).
+Status: plan, 2026-12-11. Phases 1 to 4 are being implemented; see [Phases](#phases).
 
 ## Goal
 
@@ -63,6 +63,13 @@ SSP loses nothing. Every other type loses content:
 | AR | `local-definitions.activities` and `objectives-and-methods`; for each result: `local-definitions` (assets, inventory items, tasks), `reviewed-controls.control-selections`, `assessment-log.entries`, `attestations[].parts`, `observations[].props` |
 | POA&M | `metadata.revisions`; risk `characterizations[].facets[].props` and `origin.actors[].props`; `remediations[].required-assets`; `risk-log.entries[].related-responses` |
 | Component definition | `components[].responsible-roles[].party-uuids` |
+
+Most of these are the `/full` preloads. The exporters' own loaders give them back; the round
+trips of phases 2 to 4 list what import itself doesn't store, for phase 5 to fix:
+
+| Type | Not stored on import |
+|---|---|
+| AP | `assessment-assets.components`; `tasks[].dependencies[].task-uuid` (the column also holds the owning task); the `type` of `include-subjects`/`exclude-subjects`, and which of the two lists a subject is in (an AP that has them exports as a 422); a `uuid` is added to terms-and-conditions parts that have none. Back-matter was dropped too; phase 4 stores it on import. |
 
 Two other differences:
 - **Datetimes:** exported in the server's timezone (`+01:00`) instead of the original offset, and

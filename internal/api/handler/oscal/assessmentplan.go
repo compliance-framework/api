@@ -14,6 +14,7 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	"github.com/compliance-framework/api/internal/oscal/export"
 	"github.com/compliance-framework/api/internal/service/relational"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 )
@@ -40,6 +41,7 @@ func (h *AssessmentPlanHandler) Register(api *echo.Group, guard middleware.Resou
 	api.GET("/:id/full", h.Full, guard.Read())   // GET /oscal/assessment-plans/:id/full
 	api.DELETE("/:id", h.Delete, guard.Delete()) // DELETE /oscal/assessment-plans/:id
 
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.GET("/:id/import-ssp", h.GetImportSsp, guard.Read())
 	api.GET("/:id/local-definitions", h.GetLocalDefinitions, guard.Read())
@@ -188,6 +190,25 @@ func (h *AssessmentPlanHandler) Create(ctx *echo.Context) error {
 	}
 
 	return ctx.JSON(http.StatusCreated, handler.GenericDataResponse[*oscalTypes_1_1_3.AssessmentPlan]{Data: relationalPlan.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export an Assessment Plan as OSCAL
+//	@Description	Returns the assessment plan as a complete OSCAL 1.1.3 assessment plan document that passes schema validation, as a file download. The body is the bare OSCAL document ({"assessment-plan": {...}}), not wrapped in the usual data envelope. Unlike /full, it includes the whole metadata tree, back-matter, local definitions, assessment assets, terms and conditions, reviewed controls and nested tasks. Required metadata a draft lacks is filled in, oscal-version is 1.1.3 and datetimes are in UTC. Required fields a draft lacks (import-ssp.href, reviewed-controls.control-selections) get an item marked with the placeholder prop (ns https://compliance-framework.github.io/ns/oscal).
+//	@Tags			Assessment Plans
+//	@Produce		json
+//	@Param			id	path		string	true	"Assessment Plan ID"
+//	@Success		200	{object}	AssessmentPlanDocument
+//	@Failure		400	{object}	api.Error
+//	@Failure		401	{object}	api.Error
+//	@Failure		404	{object}	api.Error
+//	@Failure		422	{object}	api.Error	"The stored assessment plan fails OSCAL 1.1.3 validation: errors.problems lists each problem's pointer and message (at most 100)"
+//	@Failure		500	{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/assessment-plans/{id}/export [get]
+func (h *AssessmentPlanHandler) Export(ctx *echo.Context) error {
+	return serveExport(ctx, h.sugar, h.db, export.TypeAssessmentPlan, export.AssessmentPlan)
 }
 
 // Update godoc

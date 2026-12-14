@@ -5510,6 +5510,11 @@ definitions:
     - component-definition-id
     - defined-component-id
     type: object
+  oscal.AssessmentPlanDocument:
+    properties:
+      assessment-plan:
+        $ref: '#/definitions/oscalTypes_1_1_3.AssessmentPlan'
+    type: object
   oscal.BuildByPropsRequest:
     properties:
       catalogId:
@@ -20375,6 +20380,56 @@ paths:
       security:
       - OAuth2Password: []
       summary: Get Assessment Plan Back Matter
+      tags:
+      - Assessment Plans
+  /oscal/assessment-plans/{id}/export:
+    get:
+      description: 'Returns the assessment plan as a complete OSCAL 1.1.3 assessment
+        plan document that passes schema validation, as a file download. The body
+        is the bare OSCAL document ({"assessment-plan": {...}}), not wrapped in the
+        usual data envelope. Unlike /full, it includes the whole metadata tree, back-matter,
+        local definitions, assessment assets, terms and conditions, reviewed controls
+        and nested tasks. Required metadata a draft lacks is filled in, oscal-version
+        is 1.1.3 and datetimes are in UTC. Required fields a draft lacks (import-ssp.href,
+        reviewed-controls.control-selections) get an item marked with the placeholder
+        prop (ns https://compliance-framework.github.io/ns/oscal).'
+      parameters:
+      - description: Assessment Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/oscal.AssessmentPlanDocument'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.Error'
+        "422":
+          description: 'The stored assessment plan fails OSCAL 1.1.3 validation: errors.problems
+            lists each problem''s pointer and message (at most 100)'
+          schema:
+            $ref: '#/definitions/api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.Error'
+      security:
+      - OAuth2Password: []
+      summary: Export an Assessment Plan as OSCAL
       tags:
       - Assessment Plans
   /oscal/assessment-plans/{id}/full:

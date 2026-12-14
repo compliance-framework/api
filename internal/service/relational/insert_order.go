@@ -10,8 +10,9 @@ import (
 // an OSCAL array but have no position of their own: catalog groups and controls,
 // back-matter resources, a profile's imports and modifications, a component definition's
 // components, capabilities and control implementations, and an SSP's diagrams, users,
-// components, inventory items, leveraged authorizations and control implementation tree.
-// Ordering siblings by it gives them back in the order they were
+// components, inventory items, leveraged authorizations and control implementation tree,
+// and an assessment plan's tasks, subjects, local definitions, assets, reviewed controls and
+// terms-and-conditions parts. Ordering siblings by it gives them back in the order they were
 // imported or created. Physical row order doesn't: Postgres puts new rows wherever a page
 // has room.
 //
@@ -52,6 +53,23 @@ var insertOrderTables = []string{
 	"control_implementation_responsibilities",
 	"inherited_control_implementations",
 	"satisfied_control_implementation_responsibilities",
+	// assessment plans
+	"tasks",
+	"task_dependencies",
+	"associated_activities",
+	"assessment_subjects",
+	"select_subject_by_ids",
+	"local_objectives",
+	"activities",
+	"steps",
+	"control_selections",
+	"assessed_controls_select_control_by_ids",
+	"control_objective_selections",
+	"select_objective_by_ids",
+	"assessment_platforms",
+	"uses_components",
+	"responsible_parties",
+	"assessment_parts",
 }
 
 // MigrateInsertOrder adds InsertOrderColumn to the tables that need it. It is a no-op once

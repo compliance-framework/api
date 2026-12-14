@@ -314,6 +314,11 @@ func importDocuments(db *gorm.DB, sugar *zap.SugaredLogger, f *os.File, domainEv
 	if input.AssessmentPlan != nil {
 		def := &relational.AssessmentPlan{}
 		def.UnmarshalOscal(*input.AssessmentPlan)
+		// UnmarshalOscal, which the UI's create and update routes share, leaves the
+		// back-matter out; an import stores it.
+		if input.AssessmentPlan.BackMatter != nil {
+			def.BackMatter = (&relational.BackMatter{}).UnmarshalOscal(*input.AssessmentPlan.BackMatter)
+		}
 		errs = errors.Join(errs, logImport(sugar, upsertDocument(db, input.AssessmentPlan.UUID, def), "Assessment Plan", def.Metadata.Title, f.Name()))
 		imported = true
 	}

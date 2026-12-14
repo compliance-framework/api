@@ -1,0 +1,641 @@
+{
+  "assessment-plan": {
+    "uuid": "6e0a263e-2b3c-4ecf-a6df-9bf8b36f767d",
+    "metadata": {
+      "title": "Ledgerline Annual Assessment Plan",
+      "published": "2026-02-10T08:30:00.25-08:00",
+      "last-modified": "2026-04-01T16:05:09.123456-08:00",
+      "version": "1.4.0",
+      "oscal-version": "1.1.3",
+      "revisions": [
+        {
+          "title": "Draft for review",
+          "published": "2026-02-10T08:30:00-08:00",
+          "version": "1.0.0",
+          "oscal-version": "1.1.3"
+        },
+        {
+          "title": "Scope agreed",
+          "last-modified": "2026-03-15T12:00:00-08:00",
+          "version": "1.4.0",
+          "oscal-version": "1.1.3",
+          "remarks": "Scope signed off by the system owner."
+        }
+      ],
+      "roles": [
+        {
+          "id": "lead-assessor",
+          "title": "Lead Assessor"
+        },
+        {
+          "id": "system-owner",
+          "title": "System Owner",
+          "description": "Owns the Ledgerline system."
+        },
+        {
+          "id": "assessment-team",
+          "title": "Assessment Team",
+          "short-name": "Team"
+        }
+      ],
+      "locations": [
+        {
+          "uuid": "0fd6fdf7-c0de-43ef-b5d9-f4e77e3ea6fa",
+          "title": "Quarry Lane head office",
+          "address": {
+            "type": "work",
+            "addr-lines": [
+              "7 Example Row"
+            ],
+            "city": "Sampleville",
+            "postal-code": "00000",
+            "country": "US"
+          }
+        }
+      ],
+      "parties": [
+        {
+          "uuid": "fae5ac10-eb74-4849-b8b9-64ccdfdad4e0",
+          "type": "organization",
+          "name": "Quarry Lane Analytics",
+          "short-name": "QLA",
+          "links": [
+            {
+              "href": "https://example.com/qla",
+              "rel": "homepage"
+            }
+          ],
+          "email-addresses": [
+            "compliance@example.com"
+          ],
+          "addresses": [
+            {
+              "type": "work",
+              "addr-lines": [
+                "7 Example Row",
+                "Suite 2"
+              ],
+              "city": "Sampleville",
+              "state": "SV",
+              "postal-code": "00000",
+              "country": "US"
+            }
+          ],
+          "location-uuids": [
+            "0fd6fdf7-c0de-43ef-b5d9-f4e77e3ea6fa"
+          ]
+        },
+        {
+          "uuid": "cc2d88ba-2d39-48d1-84a0-18a711cdf6e1",
+          "type": "organization",
+          "name": "Example Assurance Partners"
+        },
+        {
+          "uuid": "3b3d7ccc-9e9a-4ac2-8bb2-4062f82a91ff",
+          "type": "person",
+          "name": "Riley Placeholder",
+          "email-addresses": [
+            "riley@example.com"
+          ],
+          "member-of-organizations": [
+            "cc2d88ba-2d39-48d1-84a0-18a711cdf6e1"
+          ]
+        }
+      ],
+      "responsible-parties": [
+        {
+          "role-id": "system-owner",
+          "party-uuids": [
+            "fae5ac10-eb74-4849-b8b9-64ccdfdad4e0"
+          ]
+        },
+        {
+          "role-id": "lead-assessor",
+          "party-uuids": [
+            "3b3d7ccc-9e9a-4ac2-8bb2-4062f82a91ff"
+          ]
+        }
+      ],
+      "remarks": "An invented assessment plan used to test OSCAL round trips."
+    },
+    "import-ssp": {
+      "href": "https://example.com/ledgerline/ssp.json",
+      "remarks": "The SSP this plan assesses."
+    },
+    "local-definitions": {
+      "components": [
+        {
+          "uuid": "b528bb85-daea-4379-a9f2-fe991d66931e",
+          "type": "software",
+          "title": "Ledger database",
+          "description": "Stores ledger entries.",
+          "status": {
+            "state": "operational"
+          },
+          "responsible-roles": [
+            {
+              "role-id": "system-owner",
+              "party-uuids": [
+                "fae5ac10-eb74-4849-b8b9-64ccdfdad4e0"
+              ]
+            }
+          ],
+          "props": [
+            {
+              "name": "version",
+              "value": "15"
+            }
+          ]
+        },
+        {
+          "uuid": "74475f67-ce95-4af6-bb0c-f7c2833de38b",
+          "type": "service",
+          "title": "Ledger API",
+          "description": "Serves ledger entries.",
+          "purpose": "Lets clients read and post entries.",
+          "status": {
+            "state": "under-development",
+            "remarks": "Second release in progress."
+          }
+        }
+      ],
+      "inventory-items": [
+        {
+          "uuid": "94b80460-ed5d-4d97-86f1-e90d297d49ed",
+          "description": "Ledger API host",
+          "props": [
+            {
+              "name": "asset-id",
+              "value": "host-17"
+            }
+          ],
+          "responsible-parties": [
+            {
+              "role-id": "system-owner",
+              "party-uuids": [
+                "fae5ac10-eb74-4849-b8b9-64ccdfdad4e0"
+              ]
+            }
+          ],
+          "implemented-components": [
+            {
+              "component-uuid": "74475f67-ce95-4af6-bb0c-f7c2833de38b",
+              "remarks": "Runs the API."
+            }
+          ]
+        }
+      ],
+      "users": [
+        {
+          "uuid": "75ab4a44-72c4-479b-ad0b-d64d25eb603c",
+          "title": "Ledger operator",
+          "role-ids": [
+            "system-owner"
+          ],
+          "authorized-privileges": [
+            {
+              "title": "Post entries",
+              "functions-performed": [
+                "post",
+                "reverse"
+              ]
+            }
+          ]
+        }
+      ],
+      "objectives-and-methods": [
+        {
+          "control-id": "ex-2",
+          "description": "Entries can only be reversed by operators.",
+          "parts": [
+            {
+              "name": "objective",
+              "prose": "Determine that reversals need the operator role."
+            }
+          ]
+        },
+        {
+          "control-id": "ex-1",
+          "parts": [
+            {
+              "name": "method",
+              "prose": "Interview the system owner.",
+              "parts": [
+                {
+                  "name": "objects",
+                  "prose": "Access policy."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "activities": [
+        {
+          "uuid": "52b65606-b486-4635-931f-3d0d64d9f0da",
+          "title": "Scan the ledger hosts",
+          "description": "Run the scanner against every host.",
+          "props": [
+            {
+              "name": "method",
+              "value": "TEST"
+            }
+          ],
+          "steps": [
+            {
+              "uuid": "099eb374-7352-473b-8e20-214d327c6e3f",
+              "title": "Run the scan",
+              "description": "Start an authenticated scan.",
+              "responsible-roles": [
+                {
+                  "role-id": "assessment-team"
+                }
+              ]
+            },
+            {
+              "uuid": "38280ec8-9aeb-4adf-8486-5418136e93bc",
+              "title": "Get credentials",
+              "description": "Ask for a read-only account.",
+              "reviewed-controls": {
+                "description": "Controls this step covers.",
+                "control-selections": [
+                  {
+                    "include-controls": [
+                      {
+                        "control-id": "ex-3"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "related-controls": {
+            "description": "Controls the scan covers.",
+            "control-selections": [
+              {
+                "include-controls": [
+                  {
+                    "control-id": "ex-3",
+                    "statement-ids": [
+                      "ex-3_smt.a",
+                      "ex-3_smt.b"
+                    ]
+                  },
+                  {
+                    "control-id": "ex-1"
+                  }
+                ]
+              }
+            ]
+          },
+          "responsible-roles": [
+            {
+              "role-id": "lead-assessor",
+              "party-uuids": [
+                "3b3d7ccc-9e9a-4ac2-8bb2-4062f82a91ff"
+              ]
+            }
+          ],
+          "remarks": "Scans run out of hours."
+        },
+        {
+          "uuid": "f39a359f-d557-4e2d-8a2c-44b98bc0d47b",
+          "description": "Interview the operators.",
+          "props": [
+            {
+              "name": "method",
+              "value": "INTERVIEW"
+            }
+          ]
+        }
+      ],
+      "remarks": "Definitions used only by this plan."
+    },
+    "terms-and-conditions": {
+      "parts": [
+        {
+          "name": "rules-of-engagement",
+          "title": "Rules of engagement",
+          "prose": "Testing stays within the agreed window.",
+          "parts": [
+            {
+              "name": "window",
+              "title": "Testing window",
+              "prose": "Weekdays after 18:00.",
+              "parts": [
+                {
+                  "name": "exceptions",
+                  "prose": "No testing on public holidays."
+                }
+              ]
+            },
+            {
+              "name": "contacts",
+              "prose": "Call the system owner first."
+            }
+          ]
+        },
+        {
+          "name": "disclosure",
+          "class": "legal",
+          "prose": "Findings go to the system owner only.",
+          "props": [
+            {
+              "name": "sensitivity",
+              "value": "internal"
+            }
+          ]
+        }
+      ]
+    },
+    "reviewed-controls": {
+      "description": "The controls this assessment covers.",
+      "props": [
+        {
+          "name": "baseline",
+          "value": "example-moderate"
+        }
+      ],
+      "links": [
+        {
+          "href": "https://example.com/baselines/moderate",
+          "rel": "reference"
+        }
+      ],
+      "control-selections": [
+        {
+          "description": "Everything except the physical controls.",
+          "include-all": {},
+          "exclude-controls": [
+            {
+              "control-id": "ex-9"
+            },
+            {
+              "control-id": "ex-8"
+            }
+          ]
+        },
+        {
+          "include-controls": [
+            {
+              "control-id": "ex-3",
+              "statement-ids": [
+                "ex-3_smt.a"
+              ]
+            },
+            {
+              "control-id": "ex-2"
+            }
+          ],
+          "remarks": "Spot checks."
+        }
+      ],
+      "control-objective-selections": [
+        {
+          "include-objectives": [
+            {
+              "objective-id": "ex-3_obj.a"
+            },
+            {
+              "objective-id": "ex-2_obj"
+            }
+          ],
+          "exclude-objectives": [
+            {
+              "objective-id": "ex-3_obj.b"
+            }
+          ]
+        },
+        {
+          "description": "All objectives of the spot checks.",
+          "include-all": {}
+        }
+      ],
+      "remarks": "Agreed with the system owner."
+    },
+    "assessment-subjects": [
+      {
+        "type": "component",
+        "description": "Every component.",
+        "include-all": {},
+        "links": [
+          {
+            "href": "https://example.com/components",
+            "rel": "reference"
+          }
+        ]
+      },
+      {
+        "type": "inventory-item",
+        "include-all": {},
+        "remarks": "Every host.",
+        "props": [
+          {
+            "name": "scope",
+            "value": "hosts"
+          }
+        ]
+      }
+    ],
+    "assessment-assets": {
+      "components": [
+        {
+          "uuid": "df3a10f2-5480-4881-875d-2ed2f1f914e2",
+          "type": "software",
+          "title": "Example scanner",
+          "description": "The assessors' scanner.",
+          "status": {
+            "state": "operational"
+          }
+        }
+      ],
+      "assessment-platforms": [
+        {
+          "uuid": "53b7b8e4-c450-4750-80a6-db2bdcb52fb9",
+          "title": "Assessor laptop",
+          "uses-components": [
+            {
+              "component-uuid": "df3a10f2-5480-4881-875d-2ed2f1f914e2",
+              "remarks": "Installed locally.",
+              "responsible-parties": [
+                {
+                  "role-id": "assessment-team",
+                  "party-uuids": [
+                    "3b3d7ccc-9e9a-4ac2-8bb2-4062f82a91ff"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "uuid": "89f2c457-9bc0-4d62-b64c-5210b985e6e1",
+          "title": "Hosted scanning service",
+          "props": [
+            {
+              "name": "hosting",
+              "value": "cloud"
+            }
+          ]
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "uuid": "a4b99433-ebcc-4b5b-ade3-583aa7198445",
+        "type": "action",
+        "title": "Test the hosts",
+        "description": "Technical testing.",
+        "timing": {
+          "within-date-range": {
+            "start": "2026-05-04T18:00:00-07:00",
+            "end": "2026-05-08T23:00:00-07:00"
+          }
+        },
+        "dependencies": [
+          {
+            "task-uuid": "cb95e1dd-1739-4cda-bb6c-16dcd914df3c",
+            "remarks": "Only after kick-off."
+          }
+        ],
+        "tasks": [
+          {
+            "uuid": "3b5fc575-4d96-46c9-93fc-36c78e35c275",
+            "type": "action",
+            "title": "Scan",
+            "associated-activities": [
+              {
+                "activity-uuid": "52b65606-b486-4635-931f-3d0d64d9f0da",
+                "subjects": [
+                  {
+                    "type": "component",
+                    "include-all": {}
+                  }
+                ],
+                "responsible-roles": [
+                  {
+                    "role-id": "assessment-team"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "uuid": "c1fee567-3c5c-487e-87ec-9ee9fdbbbd49",
+            "type": "milestone",
+            "title": "Testing done",
+            "timing": {
+              "on-date": {
+                "date": "2026-05-08T23:00:00-07:00"
+              }
+            }
+          }
+        ],
+        "associated-activities": [
+          {
+            "activity-uuid": "f39a359f-d557-4e2d-8a2c-44b98bc0d47b",
+            "remarks": "Interview while the scan runs.",
+            "subjects": [
+              {
+                "type": "user",
+                "include-all": {}
+              }
+            ]
+          }
+        ],
+        "subjects": [
+          {
+            "type": "inventory-item",
+            "include-all": {}
+          }
+        ],
+        "responsible-roles": [
+          {
+            "role-id": "lead-assessor",
+            "party-uuids": [
+              "3b3d7ccc-9e9a-4ac2-8bb2-4062f82a91ff"
+            ],
+            "remarks": "Leads the testing."
+          }
+        ],
+        "props": [
+          {
+            "name": "priority",
+            "value": "high"
+          }
+        ],
+        "links": [
+          {
+            "href": "https://example.com/runbook",
+            "rel": "reference"
+          }
+        ],
+        "remarks": "Out-of-hours testing."
+      },
+      {
+        "uuid": "cb95e1dd-1739-4cda-bb6c-16dcd914df3c",
+        "type": "milestone",
+        "title": "Kick-off meeting",
+        "timing": {
+          "at-frequency": {
+            "period": 1,
+            "unit": "years"
+          }
+        }
+      }
+    ],
+    "back-matter": {
+      "resources": [
+        {
+          "uuid": "522675db-475d-4119-b3fa-8dcbf0084908",
+          "title": "Rules of engagement letter",
+          "description": "Signed by both parties.",
+          "props": [
+            {
+              "name": "type",
+              "value": "agreement"
+            }
+          ],
+          "document-ids": [
+            {
+              "scheme": "https://example.com/doc-ids",
+              "identifier": "ROE-3"
+            }
+          ],
+          "citation": {
+            "text": "Quarry Lane Analytics, Rules of engagement, 2026.",
+            "props": [
+              {
+                "name": "year",
+                "value": "2026"
+              }
+            ]
+          },
+          "rlinks": [
+            {
+              "href": "https://example.com/roe.pdf",
+              "media-type": "application/pdf",
+              "hashes": [
+                {
+                  "algorithm": "SHA-256",
+                  "value": "a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2"
+                }
+              ]
+            }
+          ],
+          "remarks": "Stored by the system owner."
+        },
+        {
+          "uuid": "9bda5f99-2146-4591-b025-7b5111298089",
+          "title": "Scanner configuration",
+          "base64": {
+            "filename": "scan.txt",
+            "media-type": "text/plain",
+            "value": "TGVkZ2VybGluZSBzY2FuIHByb2ZpbGU="
+          }
+        }
+      ]
+    }
+  }
+}

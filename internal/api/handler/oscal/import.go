@@ -234,6 +234,11 @@ func (h *ImportHandler) processOSCALFile(fileHeader *multipart.FileHeader) Impor
 	if input.AssessmentPlan != nil {
 		def := &relational.AssessmentPlan{}
 		def.UnmarshalOscal(*input.AssessmentPlan)
+		// UnmarshalOscal, which the UI's create and update routes share, leaves the
+		// back-matter out; an import stores it.
+		if input.AssessmentPlan.BackMatter != nil {
+			def.BackMatter = (&relational.BackMatter{}).UnmarshalOscal(*input.AssessmentPlan.BackMatter)
+		}
 		out := h.db.FirstOrCreate(def)
 		if out.Error != nil {
 			result.Message = fmt.Sprintf("Failed to import assessment plan: %v", out.Error)

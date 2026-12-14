@@ -125,12 +125,36 @@ func (s *RoundTripSuite) export(collection, typ, id string) []byte {
 // normalization the export applies: datetimes in UTC with microseconds (what Postgres
 // keeps), and oscal-version 1.1.3. Anything else that differs was lost, changed or added.
 func (s *RoundTripSuite) assertSameDocument(want, got []byte) {
+	s.assertSameDocumentExcept(want, got, nil)
+}
+
+// storeLosses are the fields of a fixture that today's import doesn't store, by JSON
+// pointer, with the reason. The exporter can't give them back; phase 5 of
+// docs/oscal-validation.md (the shared importer) stores them. The round trip fails once one
+// of them no longer differs, so the list shrinks as they are fixed.
+type storeLosses map[string]string
+
+// assertSameDocumentExcept is assertSameDocument, except that the export must differ at
+// each pointer of losses, and only there.
+func (s *RoundTripSuite) assertSameDocumentExcept(want, got []byte, losses storeLosses) {
 	w, g := normalized(s.T(), want), normalized(s.T(), got)
-	if diffs := diff("", w, g, nil); len(diffs) > 0 {
+	var diffs []string
+	lost := map[string]bool{}
+	for _, d := range diff("", w, g, nil) {
+		if pointer, _, _ := strings.Cut(d, ": "); losses[pointer] != "" {
+			lost[pointer] = true
+			continue
+		}
+		diffs = append(diffs, d)
+	}
+	if len(diffs) > 0 {
 		if len(diffs) > 25 {
 			diffs = append(diffs[:25], fmt.Sprintf("... and %d more", len(diffs)-25))
 		}
 		s.Fail("export differs from the imported document", strings.Join(diffs, "\n"))
+	}
+	for pointer, why := range losses {
+		s.True(lost[pointer], "%s is now stored (%s): remove it from the store losses", pointer, why)
 	}
 }
 
