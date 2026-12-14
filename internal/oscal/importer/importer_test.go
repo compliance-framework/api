@@ -113,3 +113,8 @@ func TestClientMessage(t *testing.T) {
 	require.Contains(t, ClientMessage(&InvalidError{Problems: make([]validation.Problem, 1)}), "1 problem(s)")
 	require.Equal(t, "internal error", ClientMessage(errors.New("pq: relation does not exist")))
 }
+
+func TestResultMessageForUnresolvedProfile(t *testing.T) {
+	require.Equal(t, "Successfully imported profile; CCF couldn't resolve its imports to stored catalogs, so it lists no controls yet",
+		Result{Type: TypeProfile, Written: true, ControlsUnresolved: true}.Message())
+}

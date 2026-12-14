@@ -39,6 +39,7 @@ func NewImportHandler(l *zap.SugaredLogger, db *gorm.DB, validationMode string, 
 				_, err := SyncProfileControls(db, id)
 				return err
 			},
+			Logger: l,
 		}),
 	}
 }

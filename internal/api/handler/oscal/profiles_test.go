@@ -89,3 +89,10 @@ func TestProfileGroupMerging(t *testing.T) {
 
 	assert.Len(t, merged, 2)
 }
+
+// A profile with no back-matter can't resolve an import through it; that's an error, not a
+// panic.
+func TestFindOscalCatalogFromBackMatterWithoutBackMatter(t *testing.T) {
+	_, err := FindOscalCatalogFromBackMatter(&relational.Profile{}, "#7a9c1e3f-5b2d-4f6a-8e0c-2d4f6a8c0e1b")
+	assert.ErrorContains(t, err, "no backmatter")
+}

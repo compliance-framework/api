@@ -23,6 +23,7 @@ import (
 
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
@@ -57,8 +58,12 @@ type Options struct {
 	// (config.EffectorDomainEvents).
 	DomainEvents bool
 	// SyncProfileControls rebuilds an imported profile's control pivot. It is required
-	// to import profiles.
+	// to import profiles. Its failure doesn't fail the import: see
+	// Result.ControlsUnresolved.
 	SyncProfileControls func(db *gorm.DB, profileID uuid.UUID) error
+	// Logger logs what an import works around, such as a profile whose controls can't
+	// be resolved. Nil logs nothing.
+	Logger *zap.SugaredLogger
 }
 
 // Importer stores OSCAL documents.
@@ -69,6 +74,9 @@ type Importer struct {
 
 // New returns an Importer that stores documents in db.
 func New(db *gorm.DB, opts Options) *Importer {
+	if opts.Logger == nil {
+		opts.Logger = zap.NewNop().Sugar()
+	}
 	return &Importer{db: db, opts: opts}
 }
 
@@ -88,6 +96,10 @@ type Result struct {
 	// Problems are the ways the document fails OSCAL 1.1.3 schema validation, at most
 	// validation.MaxProblems.
 	Problems []validation.Problem
+	// ControlsUnresolved is set for a profile whose imports CCF couldn't resolve to
+	// stored catalogs (an href outside CCF, a catalog not imported yet). The profile is
+	// stored, and lists no controls until they resolve.
+	ControlsUnresolved bool
 }
 
 // Message is a one-line summary of a successful import.
@@ -98,6 +110,9 @@ func (r Result) Message() string {
 		// The import still succeeded: re-importing an unchanged file must not fail. Say
 		// plainly that nothing was written, or the caller would think their edits landed.
 		msg = fmt.Sprintf("%s %s already exists; nothing was written (import does not merge into an existing UUID)", capitalized(noun), r.UUID)
+	}
+	if r.ControlsUnresolved {
+		msg += "; CCF couldn't resolve its imports to stored catalogs, so it lists no controls yet"
 	}
 	if len(r.Problems) > 0 {
 		msg += fmt.Sprintf("; it fails OSCAL %s validation with %d problem(s)", validation.Version, len(r.Problems))
@@ -326,8 +341,11 @@ func (i *Importer) importProfile(res *Result, profile *oscalTypes_1_1_3.Profile)
 	if err := i.store(res, TypeProfile, profile.UUID, def.Metadata.Title, def, nil); err != nil {
 		return err
 	}
+	// Resolving the profile's controls is best effort: a valid profile can import
+	// catalogs CCF doesn't hold. Store it anyway, as OSCAL allows.
 	if err := i.opts.SyncProfileControls(i.db, uuid.MustParse(profile.UUID)); err != nil {
-		return fmt.Errorf("failed to sync profile controls: %w", err)
+		res.ControlsUnresolved = true
+		i.opts.Logger.Warnw("Imported a profile whose controls can't be resolved", "profile", profile.UUID, "error", err)
 	}
 	return nil
 }

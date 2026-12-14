@@ -76,8 +76,9 @@ func (s *RoundTripSuite) do(method, path string, body []byte, contentType string
 	return rec
 }
 
-// importDocument posts one document to POST /api/oscal/import, as the UI does.
-func (s *RoundTripSuite) importDocument(name string, doc []byte) {
+// importDocument posts one document to POST /api/oscal/import, as the UI does, and
+// returns its result.
+func (s *RoundTripSuite) importDocument(name string, doc []byte) oscalhandler.ImportFileResult {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	part, err := writer.CreateFormFile("files", filepath.Base(name))
@@ -93,6 +94,7 @@ func (s *RoundTripSuite) importDocument(name string, doc []byte) {
 	s.Require().Len(resp.Data.Results, 1)
 	s.Require().True(resp.Data.Results[0].Success, resp.Data.Results[0].Message)
 	s.Require().Empty(resp.Data.Results[0].Problems, "the document imports with no problems")
+	return resp.Data.Results[0]
 }
 
 // create posts a JSON body to one of the UI's create routes and expects it to succeed
@@ -504,6 +506,50 @@ func (s *RoundTripSuite) TestProfileStableReexport() {
 			renamed := bytes.Replace(first, []byte(id), []byte(newID), 1)
 			s.importDocument("draft.json", renamed)
 			s.assertSameDraft(renamed, s.export("profiles", export.TypeProfile, newID))
+		})
+	}
+}
+
+// unresolvableProfiles are synthetic, valid profiles whose imports CCF can't resolve to a
+// stored catalog: one through a back-matter resource that links a catalog outside CCF, and
+// one with no back-matter at all, importing a catalog by URL.
+var unresolvableProfiles = map[string]string{
+	"back-matter link outside CCF": `{"profile": {
+	  "uuid": "5d8e2f4a-6b1c-4e3d-9a7f-0c2b4d6e8f1a",
+	  "metadata": {"title": "Example baseline", "last-modified": "2026-03-02T10:00:00Z", "version": "1.0.0", "oscal-version": "1.1.3"},
+	  "imports": [{"href": "#7a9c1e3f-5b2d-4f6a-8e0c-2d4f6a8c0e1b", "include-controls": [{"with-ids": ["ex-1", "ex-2"]}]}],
+	  "merge": {"as-is": true},
+	  "back-matter": {"resources": [{
+	    "uuid": "7a9c1e3f-5b2d-4f6a-8e0c-2d4f6a8c0e1b",
+	    "title": "Example catalog",
+	    "rlinks": [{"href": "https://example.com/catalogs/example-catalog.json", "media-type": "application/oscal.catalog+json"}]
+	  }]}
+	}}`,
+	"no back-matter": `{"profile": {
+	  "uuid": "8b0d2f4e-6a1c-4b3d-8f5e-7c9a1b3d5f70",
+	  "metadata": {"title": "Example tailoring", "last-modified": "2026-03-02T10:00:00Z", "version": "1.0.0", "oscal-version": "1.1.3"},
+	  "imports": [{"href": "https://example.com/catalogs/example-catalog.json", "include-all": {}}]
+	}}`,
+}
+
+// TestProfileWithUnresolvableImports: a valid profile imports, and exports back unchanged,
+// even when CCF can't resolve its imports. It lists no controls until they resolve.
+func (s *RoundTripSuite) TestProfileWithUnresolvableImports() {
+	for name, doc := range unresolvableProfiles {
+		s.Run(name, func() {
+			s.SetupTest()
+			problems, err := validation.Validate([]byte(doc))
+			s.Require().NoError(err)
+			s.Require().Empty(problems, "the fixture must be valid OSCAL 1.1.3")
+
+			result := s.importDocument("profile.json", []byte(doc))
+			s.Contains(result.Message, "couldn't resolve its imports")
+			id := rootUUID([]byte(doc), export.TypeProfile)
+			s.assertSameDocument([]byte(doc), s.export("profiles", export.TypeProfile, id))
+
+			var controls int64
+			s.Require().NoError(s.DB.Table("profile_controls").Where("profile_id = ?", id).Count(&controls).Error)
+			s.Zero(controls)
 		})
 	}
 }

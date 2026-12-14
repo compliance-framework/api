@@ -38,7 +38,7 @@ func newImportCMD() *cobra.Command {
 // stored UUID updates it from the file, as `ccf oscal import` always has. validation is
 // CCF_OSCAL_IMPORT_VALIDATION; domainEvents records, with an imported SSP, that its
 // components changed (config.EffectorDomainEvents).
-func newImporter(db *gorm.DB, validation string, domainEvents bool) *importer.Importer {
+func newImporter(db *gorm.DB, sugar *zap.SugaredLogger, validation string, domainEvents bool) *importer.Importer {
 	return importer.New(db, importer.Options{
 		Validation:   validation,
 		Existing:     importer.UpdateExisting,
@@ -47,6 +47,7 @@ func newImporter(db *gorm.DB, validation string, domainEvents bool) *importer.Im
 			_, err := oscal.SyncProfileControls(db, id)
 			return err
 		},
+		Logger: sugar,
 	})
 }
 
@@ -77,7 +78,7 @@ func importOscal(cmd *cobra.Command, args []string) {
 		panic("failed to connect database")
 	}
 
-	imp := newImporter(db, config.OSCALImportValidation(), config.EffectorDomainEvents())
+	imp := newImporter(db, sugar, config.OSCALImportValidation(), config.EffectorDomainEvents())
 	var errs error
 	for _, f := range files {
 		systemFile, err := os.Open(f)

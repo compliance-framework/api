@@ -36,7 +36,7 @@ func (s *ImportSuite) SetupTest() {
 
 // importer returns the CLI's importer with domain events on or off, in a validation mode.
 func (s *ImportSuite) importer(domainEvents bool, validation string) *importer.Importer {
-	return newImporter(s.DB, validation, domainEvents)
+	return newImporter(s.DB, zap.NewNop().Sugar(), validation, domainEvents)
 }
 
 func importSSP(componentID, title string) oscalTypes_1_1_3.SystemSecurityPlan {

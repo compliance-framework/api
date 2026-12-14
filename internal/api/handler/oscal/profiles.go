@@ -1713,6 +1713,9 @@ func BuildControlCatalogForProfile(profile *relational.Profile, db *gorm.DB) (*r
 func FindOscalCatalogFromBackMatter(profile *relational.Profile, ref string) (uuid.UUID, error) {
 	id := strings.TrimPrefix(ref, "#")
 
+	if profile.BackMatter == nil {
+		return uuid.Nil, errors.New("the profile has no backmatter to resolve its import from. ref: " + ref)
+	}
 	resources := profile.BackMatter.Resources
 	for _, resource := range resources {
 		if resource.ID.String() == id {
