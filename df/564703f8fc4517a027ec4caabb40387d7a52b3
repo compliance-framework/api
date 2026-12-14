@@ -1,2 +1,5 @@
 lisa-addressed:
 - pass 2 fix: cmd/oscal TestImportedAssessmentPlanKeepsItsBackMatter (fails without the CLI back-matter lines).
+
+lisa-selfreview:
+- pass 3: approve. Noted for the PR body: adding seq rewrites the 16 new AP tables once on first boot (ACCESS EXCLUSIVE during the rewrite), as for the earlier tables.
