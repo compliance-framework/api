@@ -1,0 +1,4 @@
+lisa-design:
+- The CLI keeps updating a stored UUID additively (importer.UpdateExisting, the old upsertDocument moved into the importer); the route keeps writing nothing. Phase 5b replaces both.
+- The CLI now rejects SSPs with an invalid implementation status, as the route does (one importer, one behaviour). local-dev's oscal-content has none.
+- A file of an unsupported type is still logged and skipped without failing the CLI's exit status, so directories can hold other JSON.
