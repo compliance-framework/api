@@ -1,0 +1,2 @@
+lisa-addressed:
+#665 review thread (CORE-VERIFY-001, ci/make timeout in internal/api/handler): MigrateInsertOrder now one DO statement reading pg_attribute once; TestMigrator.Refresh truncates the tables Up created while the schema fingerprint matches the last rebuild, else full Down+Up. Local: Refresh 483->111 ms (main 369); handler 256->135 s (main 230).
