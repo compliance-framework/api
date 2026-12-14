@@ -16,11 +16,11 @@ func TestRemovePlaceholders(t *testing.T) {
 			want: `{"catalog":{"uuid":"c","groups":[],"props":[{"name":"placeholder","value":"x"}]}}`,
 		},
 		"a placeholder in a list goes, and the list with it when it was the only item": {
-			in: `{"plan-of-action-and-milestones":{"uuid":"p","poam-items":[{"uuid":"i","title":"No items recorded","props":[` + marker + `]}]}}`,
+			in:   `{"plan-of-action-and-milestones":{"uuid":"p","poam-items":[{"uuid":"i","title":"No items recorded","props":[` + marker + `]}]}}`,
 			want: `{"plan-of-action-and-milestones":{"uuid":"p"}}`,
 		},
 		"other items of the list stay, in order": {
-			in: `{"x":{"users":[{"uuid":"a"},{"uuid":"b","props":[` + marker + `]},{"uuid":"c","props":[{"name":"type","value":"admin"}]}]}}`,
+			in:   `{"x":{"users":[{"uuid":"a"},{"uuid":"b","props":[` + marker + `]},{"uuid":"c","props":[{"name":"type","value":"admin"}]}]}}`,
 			want: `{"x":{"users":[{"uuid":"a"},{"uuid":"c","props":[{"name":"type","value":"admin"}]}]}}`,
 		},
 		"a profile import of a placeholder resource goes with the resource": {
