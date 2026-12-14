@@ -96,3 +96,16 @@ func (s *ImportSuite) TestImportedSSPReEvaluatesItsComponents() {
 	s.importFile(importSSP(componentID.String(), "Renamed again"), false)
 	s.Empty(s.componentChanges(), "nothing without domain events")
 }
+
+// The CLI stores an assessment plan's back-matter, which UnmarshalOscal leaves out.
+func (s *ImportSuite) TestImportedAssessmentPlanKeepsItsBackMatter() {
+	f, err := os.Open(filepath.Join("..", "..", "testdata", "oscal", "synthetic_ap.json"))
+	s.Require().NoError(err)
+	defer func() { _ = f.Close() }()
+	s.Require().NoError(importFile(s.DB, zap.NewNop().Sugar(), f, false))
+
+	var plan relational.AssessmentPlan
+	s.Require().NoError(s.DB.Preload("BackMatter.Resources").First(&plan).Error)
+	s.Require().NotNil(plan.BackMatter)
+	s.Len(plan.BackMatter.Resources, 2)
+}
