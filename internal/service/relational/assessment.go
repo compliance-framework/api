@@ -650,7 +650,7 @@ type AssessmentPart struct {
 	UUIDModel
 	// UUIDGenerated is set when the document gave the part no uuid (it's optional), so
 	// ID is CCF's own key: an export leaves it out.
-	UUIDGenerated    bool
+	UUIDGenerated    bool `gorm:"not null;default:false"`
 	Name             string
 	NS               string
 	Class            string
@@ -1346,14 +1346,14 @@ type SelectSubjectById struct {
 	AssessmentSubjectID uuid.UUID
 	// Selection is SubjectSelectionInclude or SubjectSelectionExclude. Rows stored before
 	// it was kept, and rows evidence stores, have none: both lists read them.
-	Selection string
+	Selection string `gorm:"not null;default:''"`
 
 	// SubjectUUID technically represents a UUID of a component, party, location, user, or inventory item.
 	// It will likely be updated once we can map it correctly
 	SubjectUUID uuid.UUID
 	// Type is the kind of subject (component, inventory-item, location, party, user,
 	// resource). Rows stored before it was kept have none.
-	Type    string
+	Type    string `gorm:"not null;default:''"`
 	Remarks *string
 	Props   datatypes.JSONSlice[Prop]
 	Links   datatypes.JSONSlice[Link]
