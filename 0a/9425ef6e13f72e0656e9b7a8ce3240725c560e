@@ -1,0 +1,4 @@
+lisa-design:
+- Placeholders are removed on the generic JSON tree (not the typed model) after validation, so problems still point into the file as sent. A file without the placeholder namespace skips the work.
+- An href to a removed object drops the object in a list (a profile import, a link) and is emptied on a lone object (import-profile, import-ssp, import-ap), which the export fills in again. A list emptied by removals goes; a list the file sent empty stays.
+- Stable re-export compares documents with UUIDs canonicalised by first appearance: the re-export's placeholders get UUIDs derived from the new document.
