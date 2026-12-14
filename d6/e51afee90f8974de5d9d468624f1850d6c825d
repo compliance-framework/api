@@ -1,2 +1,5 @@
 lisa-addressed:
 - pass 1 fix: plan's fill-in row for import-ssp/import-ap now says a missing href is always a placeholder (no AP->SSP or AR->AP link in CCF).
+
+lisa-selfreview:
+- pass 2: request_changes, 1 finding. CORE-TEST-001 must-fix cmd/oscal/import.go:317: the CLI import's new back-matter branch has no test (the round trip only goes through POST /api/oscal/import). Fix: CLI integration test importing synthetic_ap.json and asserting its two back-matter resources are stored.
