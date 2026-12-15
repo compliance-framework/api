@@ -155,3 +155,97 @@ func TestCreateControlAcceptsNewControlID(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	requireControlParent(t, db, catalogID, "ac-2.2", "ac-2", "controls")
 }
+
+// Empty IDs are rejected up front: "" is findConflictingControlID's "no conflict" value, so a
+// repeated or existing empty ID would otherwise pass the duplicate check.
+func TestCreateControlRejectsEmptyControlID(t *testing.T) {
+	cases := map[string]string{
+		"root":             `{"id":"","title":"Anything"}`,
+		"blank root":       `{"id":"  ","title":"Anything"}`,
+		"repeated, nested": `{"id":"new-1","title":"New","controls":[{"id":"","title":"A"},{"id":"","title":"B"}]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, db, catalogID := newCatalogControlTestHandler(t)
+			ctx, rec := newCatalogControlRequestContext(body, echo.PathValues{{Name: "id", Value: catalogID.String()}})
+
+			require.NoError(t, h.CreateControl(ctx))
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			var count int64
+			require.NoError(t, db.Model(&relational.Control{}).Where("catalog_id = ?", catalogID).Count(&count).Error)
+			require.EqualValues(t, 3, count, "nothing must be written")
+		})
+	}
+}
+
+// A concurrent request can create an ID after the up-front check passed. The write itself
+// must then fail with 409 and leave the other request's control where it put it, rather
+// than upsert and reparent it.
+func TestCreateControlLosesRaceWithConflict(t *testing.T) {
+	for name, body := range map[string]string{
+		"root":   `{"id":"ac-3","title":"Mine"}`,
+		"nested": `{"id":"new-1","title":"New","controls":[{"id":"ac-3","title":"Mine"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, db, catalogID := newCatalogControlTestHandler(t)
+
+			// Simulate the other request: it creates ac-3 under ac-1 right after our up-front
+			// check (the first query on controls) found no conflict, before our write.
+			raced := false
+			require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:race", func(tx *gorm.DB) {
+				if raced || tx.Statement.Table != "controls" {
+					return
+				}
+				raced = true
+				require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).
+					Exec("INSERT INTO controls (catalog_id, id, title, parent_id, parent_type) VALUES (?, ?, ?, ?, ?)",
+						catalogID, "ac-3", "Theirs", "ac-1", "controls").Error)
+			}))
+
+			ctx, rec := newCatalogControlRequestContext(body, echo.PathValues{{Name: "id", Value: catalogID.String()}})
+			require.NoError(t, h.CreateControl(ctx))
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "control ac-3 already exists in this catalog")
+
+			requireControlParent(t, db, catalogID, "ac-3", "ac-1", "controls")
+			var ctl relational.Control
+			require.NoError(t, db.Where("catalog_id = ? AND id = ?", catalogID, "ac-3").First(&ctl).Error)
+			require.Equal(t, "Theirs", ctl.Title)
+			var count int64
+			require.NoError(t, db.Model(&relational.Control{}).Where("catalog_id = ?", catalogID).Count(&count).Error)
+			require.EqualValues(t, 4, count, "only the other request's control must be written")
+		})
+	}
+}
+
+// A new tree is written with the same parent links Association("Controls").Append wrote.
+func TestCreateControlWritesTreeParents(t *testing.T) {
+	h, db, catalogID := newCatalogControlTestHandler(t)
+	ctx, rec := newCatalogControlRequestContext(
+		`{"id":"new-1","title":"New","controls":[{"id":"new-1.1","title":"Child","controls":[{"id":"new-1.1.1","title":"Grandchild"}]}]}`,
+		echo.PathValues{{Name: "id", Value: catalogID.String()}},
+	)
+
+	require.NoError(t, h.CreateControl(ctx))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"new-1.1.1"`)
+	var root relational.Control
+	require.NoError(t, db.Where("catalog_id = ? AND id = ?", catalogID, "new-1").First(&root).Error)
+	require.Nil(t, root.ParentID, "a top-level control has no parent")
+	require.Nil(t, root.ParentType, "a top-level control has no parent")
+	requireControlParent(t, db, catalogID, "new-1.1", "new-1", "controls")
+	requireControlParent(t, db, catalogID, "new-1.1.1", "new-1.1", "controls")
+}
+
+func TestCreateGroupControlWritesTreeParents(t *testing.T) {
+	h, db, catalogID := newCatalogControlTestHandler(t)
+	ctx, rec := newCatalogControlRequestContext(
+		`{"id":"ac-3","title":"New","controls":[{"id":"ac-3.1","title":"Child"}]}`,
+		echo.PathValues{{Name: "id", Value: catalogID.String()}, {Name: "group", Value: "ac"}},
+	)
+
+	require.NoError(t, h.CreateGroupControl(ctx))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	requireControlParent(t, db, catalogID, "ac-3", "ac", "groups")
+	requireControlParent(t, db, catalogID, "ac-3.1", "ac-3", "controls")
+}
