@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 
 	"cel.dev/cel-go/cel"
-	"cel.dev/cel-go/checker"
 	"cel.dev/cel-go/common/ast"
+	"cel.dev/cel-go/common/cost"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/ext"
@@ -72,7 +72,7 @@ type Compiled struct {
 	Expr    string
 	Kind    string
 	Program cel.Program
-	Cost    checker.CostEstimate
+	Cost    cost.Estimate
 	// UsesNow: the expression references `now`, so its result can change without a write.
 	UsesNow bool
 	// UsesSubject: the expression references `subject`. A target expression that uses
@@ -244,12 +244,12 @@ func (e *Env) compile(kind, expr string) (*Compiled, error) {
 		return nil, fmt.Errorf("unknown expression kind %q", kind)
 	}
 
-	cost, err := e.env.EstimateCost(checked, sizeEstimator{})
+	estimate, err := e.env.EstimateCost(checked, sizeEstimator{})
 	if err != nil {
 		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: "cost estimate: " + err.Error()}}}
 	}
-	if cost.Max > e.costLimit {
-		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: fmt.Sprintf("estimated cost %d exceeds the limit %d", cost.Max, e.costLimit)}}}
+	if estimate.Max > e.costLimit {
+		return nil, &CompileError{Expr: expr, Issues: []Issue{{Message: fmt.Sprintf("estimated cost %d exceeds the limit %d", estimate.Max, e.costLimit)}}}
 	}
 
 	prg, err := e.env.Program(checked, cel.CostLimit(e.costLimit), cel.EvalOptions(cel.OptOptimize))
@@ -261,7 +261,7 @@ func (e *Env) compile(kind, expr string) (*Compiled, error) {
 		Expr:        expr,
 		Kind:        kind,
 		Program:     prg,
-		Cost:        cost,
+		Cost:        estimate,
 		UsesNow:     referencesVariable(native, "now"),
 		UsesSubject: referencesVariable(native, "subject"),
 		lookups:     unguardedMapLookups(native),
@@ -330,21 +330,21 @@ func issuesFrom(iss *cel.Issues) []Issue {
 // sizeEstimator bounds strings, lists and maps of the subject document for cost estimates.
 type sizeEstimator struct{}
 
-func (sizeEstimator) EstimateSize(element checker.AstNode) *checker.SizeEstimate {
+func (sizeEstimator) EstimateSize(element cost.AstNode) *cost.SizeEstimate {
 	t := element.Type()
 	if t == nil {
 		return nil
 	}
 	switch t.Kind() {
 	case types.StringKind, types.BytesKind:
-		return &checker.SizeEstimate{Min: 0, Max: estimatedMaxStringSize}
+		return &cost.SizeEstimate{Min: 0, Max: estimatedMaxStringSize}
 	case types.ListKind, types.MapKind:
-		return &checker.SizeEstimate{Min: 0, Max: estimatedMaxListSize}
+		return &cost.SizeEstimate{Min: 0, Max: estimatedMaxListSize}
 	}
 	return nil
 }
 
-func (sizeEstimator) EstimateCallCost(string, string, *checker.AstNode, []checker.AstNode) *checker.CallEstimate {
+func (sizeEstimator) EstimateCallCost(string, string, *cost.AstNode, []cost.AstNode) *cost.CallEstimate {
 	return nil
 }
 
