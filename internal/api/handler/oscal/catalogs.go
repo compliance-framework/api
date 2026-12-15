@@ -15,6 +15,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
@@ -943,6 +944,127 @@ func (h *CatalogHandler) CreateGroupSubGroup(ctx *echo.Context) error {
 	return ctx.JSON(http.StatusCreated, handler.GenericDataResponse[oscalTypes_1_1_3.Group]{Data: *relGroup.MarshalOscal()})
 }
 
+// Polymorphic parent types of a control, as gorm writes them for Group.Controls and
+// Control.Controls. A top-level control (Catalog.Controls, a plain has-many on catalog_id)
+// has no parent.
+const (
+	controlParentGroup   = "groups"
+	controlParentControl = "controls"
+)
+
+// hasEmptyControlID reports whether ctl or any of its nested controls has no ID.
+func hasEmptyControlID(ctl *relational.Control) bool {
+	if strings.TrimSpace(ctl.ID) == "" {
+		return true
+	}
+	for i := range ctl.Controls {
+		if hasEmptyControlID(&ctl.Controls[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// findConflictingControlID returns the first control ID in ctl's tree (ctl and its nested
+// controls) that is already used in the catalog or appears twice in the tree, or "" if none.
+// Every ID in the tree must be non-empty (see hasEmptyControlID), as "" means no conflict.
+//
+// Controls are keyed by (catalog_id, id). Appending a control whose key already exists
+// through a gorm association upserts it and only rewrites parent_id/parent_type, which
+// silently moves the existing control to the new parent instead of failing, so the
+// create handlers check IDs up front and write with insertControlTree, never Append.
+func (h *CatalogHandler) findConflictingControlID(catalogID uuid.UUID, ctl *relational.Control) (string, error) {
+	var ids []string
+	seen := map[string]struct{}{}
+	var collect func(c *relational.Control) string
+	collect = func(c *relational.Control) string {
+		if _, ok := seen[c.ID]; ok {
+			return c.ID
+		}
+		seen[c.ID] = struct{}{}
+		ids = append(ids, c.ID)
+		for i := range c.Controls {
+			if dup := collect(&c.Controls[i]); dup != "" {
+				return dup
+			}
+		}
+		return ""
+	}
+	if dup := collect(ctl); dup != "" {
+		return dup, nil
+	}
+
+	var existing []string
+	if err := h.db.Model(&relational.Control{}).
+		Where("catalog_id = ? AND id IN ?", catalogID, ids).
+		Order("id").
+		Limit(1).
+		Pluck("id", &existing).Error; err != nil {
+		return "", err
+	}
+	if len(existing) > 0 {
+		return existing[0], nil
+	}
+	return "", nil
+}
+
+// rejectConflictingControl writes a 409 (or a 500 if the check fails) and returns true when
+// ctl cannot be created because one of its IDs is already taken in the catalog.
+func (h *CatalogHandler) rejectConflictingControl(ctx *echo.Context, catalogID uuid.UUID, ctl *relational.Control) (bool, error) {
+	if hasEmptyControlID(ctl) {
+		return true, ctx.JSON(http.StatusBadRequest, api.NewError(errors.New("every control must have an id")))
+	}
+	conflict, err := h.findConflictingControlID(catalogID, ctl)
+	if err != nil {
+		h.sugar.Errorw("Failed to check for existing controls", "catalog_id", catalogID, "control_id", ctl.ID, "error", err)
+		return true, ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+	}
+	if conflict != "" {
+		return true, ctx.JSON(http.StatusConflict, api.NewError(fmt.Errorf("control %s already exists in this catalog", conflict)))
+	}
+	return false, nil
+}
+
+// insertControlTree writes ctl and its nested controls under the given parent in one
+// transaction, as plain INSERTs. Unlike Association("Controls").Append, which upserts on
+// (catalog_id, id) and so reparents a control that already exists, an INSERT fails on an
+// existing key. That closes the window between rejectConflictingControl's check and the
+// write, where a concurrent request could create the same ID. A nil parent writes a
+// top-level control, as Catalog.Controls does.
+func insertControlTree(db *gorm.DB, ctl *relational.Control, parentID, parentType *string) error {
+	var insert func(tx *gorm.DB, c *relational.Control, parentID, parentType *string) error
+	insert = func(tx *gorm.DB, c *relational.Control, parentID, parentType *string) error {
+		c.ParentID, c.ParentType = parentID, parentType
+		if err := tx.Omit(clause.Associations).Create(c).Error; err != nil {
+			return err
+		}
+		for i := range c.Controls {
+			if err := insert(tx, &c.Controls[i], &c.ID, new(controlParentControl)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		return insert(tx, ctl, parentID, parentType)
+	})
+}
+
+// createControlTree inserts ctl under the given parent and writes the error response if
+// that fails. A failed insert whose IDs now exist lost a race with a concurrent create of
+// the same ID, and gets the same 409 as the up-front check.
+func (h *CatalogHandler) createControlTree(ctx *echo.Context, catalogID uuid.UUID, ctl *relational.Control, parentID, parentType *string) (bool, error) {
+	err := insertControlTree(h.db, ctl, parentID, parentType)
+	if err == nil {
+		return false, nil
+	}
+	if conflict, cerr := h.findConflictingControlID(catalogID, ctl); cerr == nil && conflict != "" {
+		return true, ctx.JSON(http.StatusConflict, api.NewError(fmt.Errorf("control %s already exists in this catalog", conflict)))
+	}
+	h.sugar.Errorw("Failed to create control", "catalog_id", catalogID, "control_id", ctl.ID, "error", err)
+	return true, ctx.JSON(http.StatusInternalServerError, api.InternalServerError())
+}
+
 // CreateGroupControl godoc
 //
 //	@Summary		Create a new Control for a Catalog Group
@@ -986,10 +1108,11 @@ func (h *CatalogHandler) CreateGroupControl(ctx *echo.Context) error {
 
 	relCtl := &relational.Control{}
 	relCtl.UnmarshalOscal(oscalControl, catalogID)
-	err = h.db.Model(&parent).Association("Controls").Append(relCtl)
-	if err != nil {
-		h.sugar.Errorf("Failed to create sub-control: %v", err)
-		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+	if rejected, err := h.rejectConflictingControl(ctx, catalogID, relCtl); rejected {
+		return err
+	}
+	if failed, err := h.createControlTree(ctx, catalogID, relCtl, &parent.ID, new(controlParentGroup)); failed {
+		return err
 	}
 
 	return ctx.JSON(http.StatusCreated, handler.GenericDataResponse[oscalTypes_1_1_3.Control]{Data: *relCtl.MarshalOscal()})
@@ -1187,10 +1310,11 @@ func (h *CatalogHandler) CreateControl(ctx *echo.Context) error {
 
 	relCtl := &relational.Control{}
 	relCtl.UnmarshalOscal(oscalControl, catalogID)
-	err = h.db.Model(&catalog).Association("Controls").Append(relCtl)
-	if err != nil {
-		h.sugar.Errorf("Failed to create sub-control: %v", err)
-		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+	if rejected, err := h.rejectConflictingControl(ctx, catalogID, relCtl); rejected {
+		return err
+	}
+	if failed, err := h.createControlTree(ctx, catalogID, relCtl, nil, nil); failed {
+		return err
 	}
 	return ctx.JSON(http.StatusCreated, handler.GenericDataResponse[oscalTypes_1_1_3.Control]{Data: *relCtl.MarshalOscal()})
 }
@@ -1282,11 +1406,11 @@ func (h *CatalogHandler) CreateControlSubControl(ctx *echo.Context) error {
 
 	relCtl := &relational.Control{}
 	relCtl.UnmarshalOscal(oscalControl, catalogID)
-
-	err = h.db.Model(&parent).Association("Controls").Append(relCtl)
-	if err != nil {
-		h.sugar.Errorf("Failed to create sub-control: %v", err)
-		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+	if rejected, err := h.rejectConflictingControl(ctx, catalogID, relCtl); rejected {
+		return err
+	}
+	if failed, err := h.createControlTree(ctx, catalogID, relCtl, &parent.ID, new(controlParentControl)); failed {
+		return err
 	}
 
 	return ctx.JSON(http.StatusCreated, handler.GenericDataResponse[oscalTypes_1_1_3.Control]{Data: *relCtl.MarshalOscal()})
