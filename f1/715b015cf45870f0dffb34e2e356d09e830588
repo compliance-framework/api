@@ -4,3 +4,6 @@ lisa-design:
 - Single-error `%v` -> `%w` (UUID parse in handlers, POAM delete transaction): message text identical; these errors only reach 400/500 responses.
 - base_service_test keeps the exact identity check (nolint) instead of errors.Is, which would accept a wrapping error and weaken the assertion.
 - permissions_test uses require.ErrorAs: echo v5's DefaultHTTPErrorHandler resolves the status with errors.As, so it matches how the server consumes the error.
+
+lisa-selfreview:
+- pass 1: no findings. Checked API-ERR-001 (messages unchanged), API-DIGEST-001 (artifact.go only gets nolint comments), API-PUB-001 (pkg/policyeval test-only), CORE-TEST-002 (no assertion weakened). Lint 0 issues with the shared config; unit tests and integration tests of the touched non-handler packages pass; handler integration runs in CI.
