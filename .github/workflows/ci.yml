@@ -26,6 +26,9 @@ jobs:
       make-targets: test-integration check-diff check-32bit
       # api's lint has needed up to 30 minutes (the old CI ran it with --timeout=30m).
       lint-timeout-minutes: 30
+      # Lint the whole tree, not only the lines a PR changes, so findings that a dependency, Go
+      # or golangci-lint bump creates on untouched lines aren't hidden.
+      lint-new-from-merge-base: false
     permissions:
       actions: read
       contents: read
