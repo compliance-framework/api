@@ -15,7 +15,7 @@ func ValidateNotNil(entity interface{}, entityName string) error {
 	}
 	// Handle typed nil pointers (e.g., (*StepExecution)(nil))
 	val := reflect.ValueOf(entity)
-	if val.Kind() == reflect.Ptr && val.IsNil() {
+	if val.Kind() == reflect.Pointer && val.IsNil() {
 		return fmt.Errorf("%s cannot be nil", entityName)
 	}
 	return nil

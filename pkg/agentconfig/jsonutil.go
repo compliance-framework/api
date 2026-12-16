@@ -362,7 +362,7 @@ func (p *Plugin) clone() *Plugin {
 	out.Config = cloneStringMap(p.Config)
 	out.Labels = cloneStringMap(p.Labels)
 	if p.PolicyData != nil {
-		out.PolicyData = deepCopyAny(map[string]any(p.PolicyData)).(map[string]any)
+		out.PolicyData = deepCopyAny(p.PolicyData).(map[string]any)
 	}
 	if p.PolicyBehavior != nil {
 		out.PolicyBehavior = make(map[string][]string, len(p.PolicyBehavior))

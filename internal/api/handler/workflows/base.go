@@ -101,7 +101,7 @@ func (b *BaseHandler) ParseUUID(ctx *echo.Context, paramName, entityName string)
 
 // HandleServiceError handles service layer errors with appropriate HTTP status codes
 func (b *BaseHandler) HandleServiceError(ctx *echo.Context, err error, operation, entityName string) error {
-	if err == gorm.ErrRecordNotFound || isNotFoundError(err) {
+	if errors.Is(err, gorm.ErrRecordNotFound) || isNotFoundError(err) {
 		return ctx.JSON(http.StatusNotFound, api.NewError(err))
 	}
 	var ve *relworkflows.ValidationError

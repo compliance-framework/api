@@ -123,7 +123,7 @@ func (h *AssessmentResultsHandler) validateAssessmentResultsInput(ar *oscalTypes
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(ar.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if ar.Metadata.Title == "" {
 		return fmt.Errorf("metadata.title is required")
@@ -146,7 +146,7 @@ func (h *AssessmentResultsHandler) validateResultInput(result *oscalTypes_1_1_3.
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(result.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if result.Title == "" {
 		return fmt.Errorf("title is required")
@@ -166,7 +166,7 @@ func (h *AssessmentResultsHandler) validateObservationInput(obs *oscalTypes_1_1_
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(obs.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if obs.Description == "" {
 		return fmt.Errorf("description is required")
@@ -183,7 +183,7 @@ func (h *AssessmentResultsHandler) validateRiskInput(risk *oscalTypes_1_1_3.Risk
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(risk.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if risk.Title == "" {
 		return fmt.Errorf("title is required")
@@ -206,7 +206,7 @@ func (h *AssessmentResultsHandler) validateFindingInput(finding *oscalTypes_1_1_
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(finding.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if finding.Title == "" {
 		return fmt.Errorf("title is required")
@@ -3048,7 +3048,7 @@ func (h *AssessmentResultsHandler) CreateBackMatter(ctx *echo.Context) error {
 			}
 			if _, err := uuid.Parse(resource.UUID); err != nil {
 				h.sugar.Warnw("Invalid back-matter resource UUID", "error", err, "index", i)
-				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %v", err)))
+				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %w", err)))
 			}
 		}
 	}
@@ -3143,7 +3143,7 @@ func (h *AssessmentResultsHandler) UpdateBackMatter(ctx *echo.Context) error {
 			}
 			if _, err := uuid.Parse(resource.UUID); err != nil {
 				h.sugar.Warnw("Invalid back-matter resource UUID", "error", err, "index", i)
-				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %v", err)))
+				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %w", err)))
 			}
 		}
 	}
@@ -3526,7 +3526,7 @@ func (h *AssessmentResultsHandler) validateResourceInput(r *oscalTypes_1_1_3.Res
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(r.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	return nil
 }

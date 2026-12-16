@@ -248,9 +248,7 @@ func (s *SelectControlById) MarshalOscal() oscalTypes_1_1_3.SelectControlById {
 
 	if s.WithIds != nil {
 		withIds := make([]string, len(s.WithIds))
-		for i, id := range s.WithIds {
-			withIds[i] = string(id)
-		}
+		copy(withIds, s.WithIds)
 		controls.WithIds = &withIds
 	}
 

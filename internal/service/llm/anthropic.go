@@ -112,7 +112,7 @@ func (c *AnthropicClient) CompleteStructured(ctx context.Context, req Structured
 
 	params := anthropic.MessageNewParams{
 		MaxTokens: int64(maxTokens),
-		Model:     anthropic.Model(c.model),
+		Model:     c.model,
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(userBlocks...),
 		},
@@ -140,7 +140,7 @@ func (c *AnthropicClient) CompleteStructured(ctx context.Context, req Structured
 	return &StructuredResponse{
 		Raw:                      raw,
 		EmptyOutput:              empty,
-		Model:                    string(msg.Model),
+		Model:                    msg.Model,
 		InputTokens:              int(msg.Usage.InputTokens),
 		OutputTokens:             int(msg.Usage.OutputTokens),
 		CacheReadInputTokens:     int(msg.Usage.CacheReadInputTokens),
@@ -283,20 +283,20 @@ func mapAnthropicError(ctx context.Context, callCtx context.Context, err error) 
 	if errors.As(err, &apiErr) {
 		switch apiErr.StatusCode {
 		case http.StatusUnauthorized:
-			return fmt.Errorf("%w: %v", ErrAuth, err)
+			return fmt.Errorf("%w: %v", ErrAuth, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 		case http.StatusBadRequest:
 			// Unsupported structured-output validation constraints are stripped before
 			// sending; malformed or otherwise rejected schemas are still invalid input.
-			return fmt.Errorf("%w: %v", ErrInvalidOutput, err)
+			return fmt.Errorf("%w: %v", ErrInvalidOutput, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 		case http.StatusTooManyRequests:
 			return &RateLimitError{RetryAfter: retryAfterFromResponse(apiErr.Response), Err: err}
 		case 529:
-			return fmt.Errorf("%w: %v", ErrOverloaded, err)
+			return fmt.Errorf("%w: %v", ErrOverloaded, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 		case http.StatusRequestTimeout, http.StatusConflict:
-			return fmt.Errorf("%w: %v", ErrOverloaded, err)
+			return fmt.Errorf("%w: %v", ErrOverloaded, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 		}
 		if apiErr.StatusCode >= 500 {
-			return fmt.Errorf("%w: %v", ErrOverloaded, err)
+			return fmt.Errorf("%w: %v", ErrOverloaded, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 		}
 		return err
 	}
@@ -306,14 +306,14 @@ func mapAnthropicError(ctx context.Context, callCtx context.Context, err error) 
 			return parentErr
 		}
 		if callCtx.Err() != nil {
-			return fmt.Errorf("%w: %v", ErrOverloaded, err)
+			return fmt.Errorf("%w: %v", ErrOverloaded, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 		}
 		return err
 	}
 	if strings.HasPrefix(err.Error(), "error parsing response json:") {
-		return fmt.Errorf("%w: %v", ErrInvalidOutput, err)
+		return fmt.Errorf("%w: %v", ErrInvalidOutput, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 	}
-	return fmt.Errorf("%w: %v", ErrOverloaded, err)
+	return fmt.Errorf("%w: %v", ErrOverloaded, err) //nolint:errorlint // only the llm sentinel is wrapped: the SDK error is detail, not contract
 }
 
 // retryAfterFromResponse reads the Retry-After header (integer seconds or an

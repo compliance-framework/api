@@ -279,7 +279,7 @@ func isReassignableStatus(status string) bool {
 
 func (s *AssignmentService) validateAssignee(assignee Assignee) error {
 	if err := workflows.ValidateAssignmentType(assignee.Type); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidAssignee, err)
+		return fmt.Errorf("%w: %v", ErrInvalidAssignee, err) //nolint:errorlint // only ErrInvalidAssignee is wrapped: the parse error is detail, not contract
 	}
 	if assignee.ID == "" {
 		return fmt.Errorf("%w: assigned to ID is required", ErrInvalidAssignee)

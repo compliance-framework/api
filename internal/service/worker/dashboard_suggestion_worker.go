@@ -155,7 +155,7 @@ func (w *DashboardSuggestionWorker) Work(ctx context.Context, job *river.Job[Das
 
 	rawCount, err := rawMappingCount(response.Raw)
 	if err != nil {
-		err = fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
+		err = fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err) //nolint:errorlint // only llm.ErrInvalidOutput is wrapped: the parse error is detail, not contract
 		if markErr := w.failCellAndMaybeFinalize(ctx, job.Args, err); markErr != nil {
 			return markErr
 		}
@@ -164,7 +164,7 @@ func (w *DashboardSuggestionWorker) Work(ctx context.Context, job *river.Job[Das
 
 	validation, err := suggestionrel.ValidateMappings(gathered.CellInput(), response.Raw)
 	if err != nil {
-		err = fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
+		err = fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err) //nolint:errorlint // only llm.ErrInvalidOutput is wrapped: the parse error is detail, not contract
 		if markErr := w.failCellAndMaybeFinalize(ctx, job.Args, err); markErr != nil {
 			return markErr
 		}

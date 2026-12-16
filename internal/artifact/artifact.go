@@ -90,7 +90,7 @@ func CanonicalJSON(v any) ([]byte, error) {
 	decoder.UseNumber()
 	var generic any
 	if err := decoder.Decode(&generic); err != nil {
-		return nil, fmt.Errorf("%w: json: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: json: %v", ErrInvalid, err) //nolint:errorlint // only ErrInvalid is wrapped: the decode error is detail, not contract
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: json: trailing data after value", ErrInvalid)
@@ -103,7 +103,7 @@ func encodeJSON(v any) ([]byte, error) {
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(v); err != nil {
-		return nil, fmt.Errorf("%w: json: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: json: %v", ErrInvalid, err) //nolint:errorlint // only ErrInvalid is wrapped: the decode error is detail, not contract
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
@@ -118,7 +118,7 @@ func CanonicalBundle(archive []byte, maxBytes int64) ([]byte, error) {
 	if bytes.HasPrefix(archive, []byte{0x1f, 0x8b}) {
 		zr, err := gzip.NewReader(reader)
 		if err != nil {
-			return nil, fmt.Errorf("%w: bundle: %v", ErrInvalid, err)
+			return nil, fmt.Errorf("%w: bundle: %v", ErrInvalid, err) //nolint:errorlint // only ErrInvalid is wrapped: the decode error is detail, not contract
 		}
 		defer func() { _ = zr.Close() }()
 		reader = zr
@@ -140,7 +140,7 @@ func CanonicalBundle(archive []byte, maxBytes int64) ([]byte, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: bundle: %v", ErrInvalid, err)
+			return nil, fmt.Errorf("%w: bundle: %v", ErrInvalid, err) //nolint:errorlint // only ErrInvalid is wrapped: the decode error is detail, not contract
 		}
 
 		switch header.Typeflag {
@@ -162,7 +162,7 @@ func CanonicalBundle(archive []byte, maxBytes int64) ([]byte, error) {
 
 		content, err := io.ReadAll(io.LimitReader(tr, maxBytes-total+1))
 		if err != nil {
-			return nil, fmt.Errorf("%w: bundle: %v", ErrInvalid, err)
+			return nil, fmt.Errorf("%w: bundle: %v", ErrInvalid, err) //nolint:errorlint // only ErrInvalid is wrapped: the decode error is detail, not contract
 		}
 		total += 512 + int64(len(content))
 		if total > maxBytes {
@@ -240,7 +240,7 @@ func ReadBundleTar(b []byte) (*Bundle, error) {
 
 	parsed, err := bundle.NewCustomReader(bundle.NewTarballLoader(&gz)).Read()
 	if err != nil {
-		return nil, fmt.Errorf("%w: read policy bundle: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: read policy bundle: %v", ErrInvalid, err) //nolint:errorlint // only ErrInvalid is wrapped: the decode error is detail, not contract
 	}
 
 	out := &Bundle{

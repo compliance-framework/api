@@ -200,7 +200,7 @@ func (h *AuthHandler) CheckUser(username, password string) (*relational.User, bo
 	var user relational.User
 	invalidError := errors.New("invalid email or password")
 	if err := h.db.Where("email = ?", username).First(&user).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			h.sugar.Warnw("User not found", "username", username)
 			h.metrics.Counters.BadLogins.WithLabelValues("user_not_found").Inc()
 			return nil, true, invalidError
@@ -249,7 +249,7 @@ func (h *AuthHandler) GetPublicKeyPEM(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
 
-	return ctx.String(http.StatusOK, string(pubPem))
+	return ctx.String(http.StatusOK, pubPem)
 }
 
 // GetJWK godoc

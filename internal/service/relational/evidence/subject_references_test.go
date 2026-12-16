@@ -201,7 +201,7 @@ func TestEvidenceService_Create_AppliesRequireSubjectToAgentEvidence(t *testing.
 					wantErrIs = ErrSubjectRequired
 				}
 				require.ErrorIs(t, err, wantErrIs)
-				if wantErrIs != ErrSubjectRequired {
+				if !errors.Is(wantErrIs, ErrSubjectRequired) {
 					require.NotErrorIs(t, err, ErrSubjectRequired, "a resolver failure is not reported as a missing subject")
 				}
 				require.Zero(t, count, "rejected evidence is not saved")

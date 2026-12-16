@@ -28,7 +28,7 @@ func buildEvaluatorWithModules(modules map[string][]byte) *Evaluator {
 		bundleModules = append(bundleModules, bundle.ModuleFile{
 			Path:   path,
 			Parsed: ast.MustParseModule(string(regoContents[:])),
-			Raw:    []byte(regoContents),
+			Raw:    regoContents,
 		})
 	}
 

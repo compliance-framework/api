@@ -87,7 +87,7 @@ func (s *BaseService) ValidateUpdatesNotNil(updates interface{}) error {
 	}
 	// Check if it's a nil pointer (typed nil)
 	v := reflect.ValueOf(updates)
-	if v.Kind() == reflect.Ptr && v.IsNil() {
+	if v.Kind() == reflect.Pointer && v.IsNil() {
 		return errors.New("updates cannot be nil")
 	}
 	return nil
@@ -100,7 +100,7 @@ func (s *BaseService) ValidateEntityNotNil(entity interface{}, entityName string
 	}
 	// Check if it's a nil pointer (typed nil)
 	v := reflect.ValueOf(entity)
-	if v.Kind() == reflect.Ptr && v.IsNil() {
+	if v.Kind() == reflect.Pointer && v.IsNil() {
 		return fmt.Errorf("%s cannot be nil", entityName)
 	}
 	return nil

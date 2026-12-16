@@ -143,7 +143,7 @@ func TestBaseService_HandleRecordNotFoundError(t *testing.T) {
 	// Test with other error
 	otherErr := &testCustomError{msg: "custom error"}
 	err = service.HandleRecordNotFoundError(otherErr, &testID, "test entity")
-	if err != otherErr {
+	if err != otherErr { //nolint:errorlint // identity on purpose: the very same error value must come back, not one wrapping it
 		t.Errorf("Expected original error to be returned, got %v", err)
 	}
 }

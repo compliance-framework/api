@@ -43,7 +43,7 @@ func (h *ActivityHandler) validateActivityInput(activity *oscalTypes_1_1_3.Activ
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(activity.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if activity.Description == "" {
 		return fmt.Errorf("description is required")

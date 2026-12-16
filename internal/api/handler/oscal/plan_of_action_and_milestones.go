@@ -104,7 +104,7 @@ func (h *PlanOfActionAndMilestonesHandler) validatePoamInput(poam *oscalTypes_1_
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(poam.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if poam.Metadata.Title == "" {
 		return fmt.Errorf("metadata.title is required")
@@ -124,7 +124,7 @@ func (h *PlanOfActionAndMilestonesHandler) validateObservationInput(obs *oscalTy
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(obs.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if obs.Description == "" {
 		return fmt.Errorf("description is required")
@@ -141,7 +141,7 @@ func (h *PlanOfActionAndMilestonesHandler) validateRiskInput(risk *oscalTypes_1_
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(risk.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if risk.Title == "" {
 		return fmt.Errorf("title is required")
@@ -164,7 +164,7 @@ func (h *PlanOfActionAndMilestonesHandler) validateFindingInput(finding *oscalTy
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(finding.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if finding.Title == "" {
 		return fmt.Errorf("title is required")
@@ -1104,7 +1104,7 @@ func (h *PlanOfActionAndMilestonesHandler) CreateBackMatter(ctx *echo.Context) e
 			}
 			if _, err := uuid.Parse(resource.UUID); err != nil {
 				h.sugar.Warnw("Invalid back-matter resource UUID", "error", err, "index", i)
-				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %v", err)))
+				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %w", err)))
 			}
 		}
 	}
@@ -1149,7 +1149,7 @@ func (h *PlanOfActionAndMilestonesHandler) UpdateBackMatter(ctx *echo.Context) e
 			}
 			if _, err := uuid.Parse(resource.UUID); err != nil {
 				h.sugar.Warnw("Invalid back-matter resource UUID", "error", err, "index", i)
-				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %v", err)))
+				return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid resource UUID format: %w", err)))
 			}
 		}
 	}
@@ -1879,24 +1879,24 @@ func (h *PlanOfActionAndMilestonesHandler) Delete(ctx *echo.Context) error {
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		// Delete all related entities first (cascading delete)
 		if err := h.db.Model(&existingPoam).Association("Observations").Clear(); err != nil {
-			return fmt.Errorf("failed to delete observations: %v", err)
+			return fmt.Errorf("failed to delete observations: %w", err)
 		}
 
 		if err := h.db.Model(&existingPoam).Association("Findings").Clear(); err != nil {
-			return fmt.Errorf("failed to delete findings: %v", err)
+			return fmt.Errorf("failed to delete findings: %w", err)
 		}
 
 		if err := h.db.Model(&existingPoam).Association("Risks").Clear(); err != nil {
-			return fmt.Errorf("failed to delete risks: %v", err)
+			return fmt.Errorf("failed to delete risks: %w", err)
 		}
 
 		if err := tx.Where("plan_of_action_and_milestones_id = ?", id).Delete(&relational.PoamItem{}).Error; err != nil {
-			return fmt.Errorf("failed to delete POAM items: %v", err)
+			return fmt.Errorf("failed to delete POAM items: %w", err)
 		}
 
 		// Delete the main POAM record
 		if err := tx.Delete(&existingPoam).Error; err != nil {
-			return fmt.Errorf("failed to delete POAM: %v", err)
+			return fmt.Errorf("failed to delete POAM: %w", err)
 		}
 
 		return nil
@@ -2189,7 +2189,7 @@ func (h *PlanOfActionAndMilestonesHandler) CreateBackMatterResource(ctx *echo.Co
 	}
 	if _, err := uuid.Parse(oscalResource.UUID); err != nil {
 		h.sugar.Warnw("Invalid resource UUID", "error", err)
-		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %v", err)))
+		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %w", err)))
 	}
 
 	var poam relational.PlanOfActionAndMilestones

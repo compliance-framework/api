@@ -512,7 +512,8 @@ func (h *UserHandler) CreateUser(ctx *echo.Context) error {
 	}
 
 	if err := h.db.Create(user).Error; err != nil {
-		if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" { // Unique violation, gorm error Translation for 23505/ErrDuplicatedKey doesn't work consistently
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // Unique violation, gorm error Translation for 23505/ErrDuplicatedKey doesn't work consistently
 			return ctx.JSON(409, api.NewError(errors.New("email already exists")))
 		}
 		h.sugar.Errorw("Failed to create user", "error", err)

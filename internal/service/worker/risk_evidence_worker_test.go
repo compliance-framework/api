@@ -307,15 +307,13 @@ func createTestSSPWithControl(t *testing.T, db *gorm.DB, catalogID uuid.UUID, co
 		profileID.String(), catalogID.String(), controlID,
 	).Error)
 
-	// Create SSP linked to the profile.
+	// Create the SSP and link it to the profile through the ssp_profiles join table.
 	sspID := uuid.New()
 	ssp := &relational.SystemSecurityPlan{
 		UUIDModel: relational.UUIDModel{ID: &sspID},
-		ProfileID: &profileID,
 	}
 	require.NoError(t, db.Create(ssp).Error)
 
-	// Also populate ssp_profiles join table for the M:M relationship.
 	require.NoError(t, db.Exec(
 		`INSERT INTO ssp_profiles (system_security_plan_id, profile_id) VALUES (?, ?)`,
 		sspID.String(), profileID.String(),
