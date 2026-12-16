@@ -1,0 +1,6 @@
+lisa-design:
+- Shared config with uncapped output (--max-same-issues=0 --max-issues-per-linter=0) reports 75 findings, not the 6 the spec listed (that count was the default `standard` linters; the shared config adds errorlint and unconvert, and CI caps output at 3 identical messages, so the red run shows 20). All 75 are fixed, plus S1001 the unconvert fix surfaced.
+- `%w: %v` (sentinel + detail) kept unwrapped via `//nolint:errorlint` with a reason rather than `%w: %w`: turning the second verb into %w would make the SDK/transport/parse error reachable by errors.Is/As (e.g. context.Canceled), a behaviour change for callers that classify on the sentinel only.
+- Single-error `%v` -> `%w` (UUID parse in handlers, POAM delete transaction): message text identical; these errors only reach 400/500 responses.
+- base_service_test keeps the exact identity check (nolint) instead of errors.Is, which would accept a wrapping error and weaken the assertion.
+- permissions_test uses require.ErrorAs: echo v5's DefaultHTTPErrorHandler resolves the status with errors.As, so it matches how the server consumes the error.
