@@ -77,9 +77,8 @@ func TestRiskOrphanedCleanupWorker_UsesCurrentSSPProfileForStaleJob(t *testing.T
 	).Error)
 	require.NoError(t, db.Create(&relational.SystemSecurityPlan{
 		UUIDModel: relational.UUIDModel{ID: &sspID},
-		ProfileID: &currentProfileID,
 	}).Error)
-	// Populate ssp_profiles join table for the M:M relationship.
+	// Bind the current profile through the ssp_profiles join table.
 	require.NoError(t, db.Exec(
 		`INSERT INTO ssp_profiles (system_security_plan_id, profile_id) VALUES (?, ?)`,
 		sspID.String(), currentProfileID.String(),
@@ -113,8 +112,8 @@ func TestRiskOrphanedCleanupWorker_CurrentProfileUnboundRemediatesAllAutoRisks(t
 	staleProfileID := uuid.New()
 
 	require.NoError(t, db.Create(&relational.SystemSecurityPlan{
+		// No ssp_profiles row: the SSP has no profile bound.
 		UUIDModel: relational.UUIDModel{ID: &sspID},
-		ProfileID: nil,
 	}).Error)
 	riskID := createOrphanedCleanupRisk(t, db, sspID, "AC-1")
 

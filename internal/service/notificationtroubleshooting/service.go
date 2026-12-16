@@ -373,7 +373,7 @@ func (s *Service) Job(ctx context.Context, id int64) (JobDetail, bool, error) {
 		Where("id = ? AND kind IN ?", id, notificationJobKinds).
 		First(&row).Error
 	if err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return JobDetail{}, false, nil
 		}
 		return JobDetail{}, false, err
@@ -915,7 +915,7 @@ func (s *Service) latestJobForKinds(ctx context.Context, kinds []string) (riverJ
 		Limit(1).
 		First(&row).Error
 	if err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return riverJobRecord{}, false, nil
 		}
 		return riverJobRecord{}, false, err

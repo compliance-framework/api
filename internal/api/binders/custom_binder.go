@@ -1,6 +1,7 @@
 package binders
 
 import (
+	"errors"
 	"io"
 	"net/http"
 
@@ -20,7 +21,7 @@ func (cb *CustomBinder) Bind(c *echo.Context, i any) error {
 	contentType := req.Header.Get(echo.HeaderContentType)
 	switch contentType {
 	case MIMEApplicationYAML:
-		if err := yaml.NewDecoder(req.Body).Decode(i); err != nil && err != io.EOF {
+		if err := yaml.NewDecoder(req.Body).Decode(i); err != nil && !errors.Is(err, io.EOF) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error()).Wrap(err)
 		}
 	case MIMEApplicationJSON:

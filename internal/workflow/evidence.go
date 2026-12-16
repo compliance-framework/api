@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -125,7 +126,7 @@ func (e *EvidenceIntegration) GetOrCreateExecutionStream(ctx context.Context, wo
 		// Stream exists, return it
 		return &existingStream, nil
 	}
-	if err != gorm.ErrRecordNotFound {
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to check for existing stream: %w", err)
 	}
 
@@ -190,7 +191,7 @@ func (e *EvidenceIntegration) GetOrCreateInstanceStream(ctx context.Context, wor
 		// Stream exists, return it
 		return &existingStream, nil
 	}
-	if err != gorm.ErrRecordNotFound {
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to check for existing stream: %w", err)
 	}
 

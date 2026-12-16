@@ -318,7 +318,7 @@ func classifyPoamDigest(
 			PoamItemID:     item.ID,
 			Title:          item.Title,
 			SSPName:        sspName,
-			Status:         string(item.Status),
+			Status:         item.Status,
 			Deadline:       deadline,
 			POCName:        pocName,
 			MilestoneCount: milestoneCount,

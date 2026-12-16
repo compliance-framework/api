@@ -380,7 +380,7 @@ func (h *SystemSecurityPlanHandler) validateSSPInput(ssp *oscalTypes_1_1_3.Syste
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(ssp.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if ssp.Metadata.Title == "" {
 		return fmt.Errorf("metadata.title is required")
@@ -397,7 +397,7 @@ func (h *SystemSecurityPlanHandler) validateSystemUserInput(user *oscalTypes_1_1
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(user.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if user.Title == "" {
 		return fmt.Errorf("title is required")
@@ -411,7 +411,7 @@ func (h *SystemSecurityPlanHandler) validateSystemComponentInput(comp *oscalType
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(comp.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if comp.Title == "" {
 		return fmt.Errorf("title is required")
@@ -428,7 +428,7 @@ func (h *SystemSecurityPlanHandler) validateInventoryItemInput(item *oscalTypes_
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(item.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	return nil
 }
@@ -439,7 +439,7 @@ func (h *SystemSecurityPlanHandler) validateImplementedRequirementInput(req *osc
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(req.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if req.ControlId == "" {
 		return fmt.Errorf("control-id is required")
@@ -809,7 +809,7 @@ func (h *SystemSecurityPlanHandler) CreateCharacteristicsNetworkArchitectureDiag
 		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("UUID is required")))
 	}
 	if _, err := uuid.Parse(oscalDiag.UUID); err != nil {
-		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %v", err)))
+		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %w", err)))
 	}
 
 	// Map to relational model and set polymorphic parent
@@ -1051,7 +1051,7 @@ func (h *SystemSecurityPlanHandler) CreateCharacteristicsDataFlowDiagram(ctx *ec
 		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("UUID is required")))
 	}
 	if _, err := uuid.Parse(oscalDiag.UUID); err != nil {
-		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %v", err)))
+		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %w", err)))
 	}
 
 	relDiag := &relational.Diagram{}
@@ -1292,7 +1292,7 @@ func (h *SystemSecurityPlanHandler) CreateCharacteristicsAuthorizationBoundaryDi
 		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("UUID is required")))
 	}
 	if _, err := uuid.Parse(oscalDiag.UUID); err != nil {
-		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %v", err)))
+		return ctx.JSON(http.StatusBadRequest, api.NewError(fmt.Errorf("invalid UUID format: %w", err)))
 	}
 
 	relDiag := &relational.Diagram{}

@@ -25,7 +25,7 @@ func (h *AssessmentPlanHandler) validateTaskInput(task *oscalTypes_1_1_3.Task) e
 		return fmt.Errorf("UUID is required")
 	}
 	if _, err := uuid.Parse(task.UUID); err != nil {
-		return fmt.Errorf("invalid UUID format: %v", err)
+		return fmt.Errorf("invalid UUID format: %w", err)
 	}
 	if task.Title == "" {
 		return fmt.Errorf("title is required")

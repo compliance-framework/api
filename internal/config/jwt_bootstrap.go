@@ -116,7 +116,7 @@ func BootstrapJWTKeyPair(privateKeyPath, publicKeyPath string, bitSize int, forc
 
 		if err := writeRSAPublicKey(publicKeyPath, publicKey); err != nil {
 			if rollbackErr := restoreOrRemoveFile(privateKeyPath, privateBackup); rollbackErr != nil {
-				return "", fmt.Errorf("failed to write public key: %w (private key rollback failed: %v)", err, rollbackErr)
+				return "", fmt.Errorf("failed to write public key: %w (private key rollback failed: %v)", err, rollbackErr) //nolint:errorlint // the write error is the cause; the rollback error is detail
 			}
 			return "", fmt.Errorf("failed to write public key: %w", err)
 		}

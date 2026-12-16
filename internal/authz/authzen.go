@@ -207,7 +207,7 @@ func (a *AuthZen) Health(ctx context.Context) error {
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("authz: authzen PDP unreachable (%v): %w", err, ErrUnavailable)
+		return fmt.Errorf("authz: authzen PDP unreachable (%v): %w", err, ErrUnavailable) //nolint:errorlint // only ErrUnavailable is wrapped: the transport error is detail, not contract
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<10))
@@ -236,7 +236,7 @@ func (a *AuthZen) post(ctx context.Context, endpoint string, payload any, out an
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("authz: authzen request to %s failed (%v): %w", endpoint, err, ErrUnavailable)
+		return fmt.Errorf("authz: authzen request to %s failed (%v): %w", endpoint, err, ErrUnavailable) //nolint:errorlint // only ErrUnavailable is wrapped: the transport error is detail, not contract
 	}
 	defer func() { _ = resp.Body.Close() }()
 

@@ -142,8 +142,8 @@ func TestPermissionsInternalError(t *testing.T) {
 	c, _ := newPermissionsCtx(t, "alice@acme.com")
 	err := h.GetPermissions(c)
 	require.Error(t, err)
-	he, ok := err.(*echo.HTTPError)
-	require.True(t, ok, "want *echo.HTTPError")
+	var he *echo.HTTPError
+	require.ErrorAs(t, err, &he, "want *echo.HTTPError")
 	assert.Equal(t, http.StatusInternalServerError, he.Code)
 }
 

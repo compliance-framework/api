@@ -1,6 +1,7 @@
 package oscal
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -392,7 +393,7 @@ func (h *InventoryHandler) GetInventoryItem(ctx *echo.Context) error {
 
 	var item relational.InventoryItem
 	if err := h.db.Preload("ImplementedComponents").First(&item, "id = ?", id).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ctx.JSON(http.StatusNotFound, api.NewError(err))
 		}
 		h.sugar.Errorw("Failed to get inventory item", "id", idParam, "error", err)
