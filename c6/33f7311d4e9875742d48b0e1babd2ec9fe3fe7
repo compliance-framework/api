@@ -1,0 +1,3 @@
+lisa-design:
+- Commit 1 only flips lint-new-from-merge-base to false so CI shows the hidden findings red before they're fixed (Gustavo wants to see the failure first).
+- Lint config: none in-repo; CI uses the shared compliance-framework/workflows/.golangci.yml at the SHA ci.yml pins (a7d631a), so local verification uses that same file.
