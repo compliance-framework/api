@@ -197,8 +197,12 @@ func (s *EffectorsPipelineSuite) TestEvidenceToDelivery() {
 	})
 	s.Equal(types.EffectEventClear+":"+effects.TransitionCleared, agentSrv.transitions(effect.ID)[1])
 
+	// The agent sees a webhook before the worker records its delivery row, so wait for the rows too.
 	var deliveries []effectors.EffectDelivery
-	s.Require().NoError(s.DB.Where("effect_id = ?", effect.ID).Order("generation").Find(&deliveries).Error)
+	s.waitFor(ctx, "both deliveries recorded", func() bool {
+		s.Require().NoError(s.DB.Where("effect_id = ?", effect.ID).Order("generation").Find(&deliveries).Error)
+		return len(deliveries) >= 2
+	})
 	s.Require().Len(deliveries, 2)
 	for i, d := range deliveries {
 		s.Equal(int64(i+1), d.Generation)
