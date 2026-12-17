@@ -151,11 +151,18 @@ func (h *ImportHandler) validateDocument(result *ImportFileResult, data []byte) 
 	}
 	result.Problems = report.Problems
 	result.ProblemCount = report.Total
+	// Log where the problems are, not the messages: a message can quote the
+	// rejected value, and the logs should not carry uploaded content. The
+	// caller gets the full messages in the response.
+	pointers := make([]string, len(report.Problems))
+	for i, p := range report.Problems {
+		pointers[i] = p.Pointer
+	}
 	h.sugar.Warnw("OSCAL document does not match the schema; importing anyway",
 		"file", result.Filename,
 		"schemaVersion", ccfoscal.SchemaVersion,
 		"problemCount", report.Total,
-		"problems", report.Problems)
+		"pointers", pointers)
 }
 
 func (h *ImportHandler) processOSCALFile(fileHeader *multipart.FileHeader) ImportFileResult {
