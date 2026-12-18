@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/compliance-framework/api/internal/service/relational"
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -1089,7 +1089,7 @@ func (s *SubjectTemplateService) upsertDefinedComponent(template SubjectTemplate
 			md := relational.Metadata{
 				Title:        componentDefinitionTitle,
 				Version:      "1.0.0",
-				OscalVersion: versioning.GetLatestSupportedVersion(),
+				OscalVersion: ccfoscal.SchemaVersion,
 				LastModified: &now,
 				ParentID:     &parentID,
 				ParentType:   &parentType,
@@ -1106,7 +1106,7 @@ func (s *SubjectTemplateService) upsertDefinedComponent(template SubjectTemplate
 		if err := tx.Model(&relational.Metadata{}).Where("parent_id = ? AND parent_type = ?", parentID, parentType).Updates(map[string]interface{}{
 			"title":         componentDefinitionTitle,
 			"version":       "1.0.0",
-			"oscal_version": versioning.GetLatestSupportedVersion(),
+			"oscal_version": ccfoscal.SchemaVersion,
 			"last_modified": &now,
 		}).Error; err != nil {
 			tx.Rollback()

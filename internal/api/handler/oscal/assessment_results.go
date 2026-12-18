@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
@@ -325,6 +325,15 @@ func (h *AssessmentResultsHandler) Full(ctx *echo.Context) error {
 		Preload("Metadata").
 		Preload("Metadata.Revisions").
 		Preload("Results").
+		Preload("Results.ReviewedControls").
+		Preload("Results.ReviewedControls.ControlSelections").
+		Preload("Results.ReviewedControls.ControlSelections.IncludeControls").
+		Preload("Results.ReviewedControls.ControlSelections.IncludeControls.Statements").
+		Preload("Results.ReviewedControls.ControlSelections.ExcludeControls").
+		Preload("Results.ReviewedControls.ControlSelections.ExcludeControls.Statements").
+		Preload("Results.ReviewedControls.ControlObjectiveSelections").
+		Preload("Results.ReviewedControls.ControlObjectiveSelections.IncludeObjectives").
+		Preload("Results.ReviewedControls.ControlObjectiveSelections.ExcludeObjectives").
 		Preload("Results.Observations").
 		Preload("Results.Risks").
 		Preload("Results.Findings").
@@ -370,7 +379,7 @@ func (h *AssessmentResultsHandler) Create(ctx *echo.Context) error {
 	relAR := &relational.AssessmentResult{}
 	relAR.UnmarshalOscal(oscalAR)
 	relAR.Metadata.LastModified = &now
-	relAR.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relAR.Metadata.OscalVersion = ccfoscal.SchemaVersion
 
 	if err := h.db.Create(relAR).Error; err != nil {
 		h.sugar.Errorf("Failed to create assessment results: %v", err)
@@ -458,7 +467,7 @@ func (h *AssessmentResultsHandler) Update(ctx *echo.Context) error {
 		"published":     oscalAR.Metadata.Published,
 		"remarks":       oscalAR.Metadata.Remarks,
 		"last_modified": &now,
-		"oscal_version": versioning.GetLatestSupportedVersion(),
+		"oscal_version": ccfoscal.SchemaVersion,
 	}
 
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", existingAR.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
@@ -625,7 +634,7 @@ func (h *AssessmentResultsHandler) UpdateMetadata(ctx *echo.Context) error {
 	relMetadata := &relational.Metadata{}
 	relMetadata.UnmarshalOscal(oscalMetadata)
 	relMetadata.LastModified = &now
-	relMetadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relMetadata.OscalVersion = ccfoscal.SchemaVersion
 
 	// Update the metadata
 	if err := h.db.Model(&ar.Metadata).Updates(relMetadata).Error; err != nil {

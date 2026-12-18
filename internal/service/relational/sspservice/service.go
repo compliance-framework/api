@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/compliance-framework/api/internal/service/relational"
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -50,7 +50,7 @@ func (s *Service) Create(db *gorm.DB, ssp oscalTypes_1_1_3.SystemSecurityPlan) (
 	relSSP := &relational.SystemSecurityPlan{}
 	relSSP.UnmarshalOscal(ssp)
 	relSSP.Metadata.LastModified = &now
-	relSSP.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relSSP.Metadata.OscalVersion = ccfoscal.SchemaVersion
 	if err := db.Create(relSSP).Error; err != nil {
 		return nil, err
 	}
