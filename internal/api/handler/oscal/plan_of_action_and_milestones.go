@@ -62,6 +62,7 @@ func (h *PlanOfActionAndMilestonesHandler) Register(api *echo.Group, guard middl
 	api.PUT("/:id", h.Update, guard.Update())    // PUT /oscal/plan-of-action-and-milestones/:id
 	api.DELETE("/:id", h.Delete, guard.Delete()) // DELETE /oscal/plan-of-action-and-milestones/:id
 	api.GET("/:id/full", h.Full, guard.Read())   // GET /oscal/plan-of-action-and-milestones/:id/full
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.PUT("/:id/metadata", h.UpdateMetadata, guard.Update())
 	api.GET("/:id/import-ssp", h.GetImportSsp, guard.Read())
@@ -269,8 +270,8 @@ func (h *PlanOfActionAndMilestonesHandler) Full(ctx *echo.Context) error {
 		h.sugar.Errorw("invalid id", "error", err)
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
 	}
-	var poam relational.PlanOfActionAndMilestones
-	if err := h.db.Preload("Metadata").Preload("Observations").Preload("Risks").Preload("Findings").Preload("PoamItems").First(&poam, "id = ?", id).Error; err != nil {
+	poam, err := loadFullPOAM(h.db, id)
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ctx.JSON(http.StatusNotFound, api.NewError(err))
 		}
@@ -278,6 +279,45 @@ func (h *PlanOfActionAndMilestonesHandler) Full(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
 	}
 	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.PlanOfActionAndMilestones]{Data: *poam.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a POA&M
+//	@Description	Exports a POA&M as an OSCAL document, under its model key and without the data wrapper /full has.
+//	@Tags			Plan Of Action and Milestones
+//	@Produce		json
+//	@Param			id		path		string	true	"POA&M ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/plan-of-action-and-milestones/{id}/export [get]
+func (h *PlanOfActionAndMilestonesHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := loadFullPOAM(h.db, id)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{PlanOfActionAndMilestones: doc.MarshalOscal()}, nil
+	})
+}
+
+// loadFullPOAM loads a POA&M with everything /full and /export marshal.
+func loadFullPOAM(db *gorm.DB, id uuid.UUID) (*relational.PlanOfActionAndMilestones, error) {
+	var poam relational.PlanOfActionAndMilestones
+	if err := db.
+		Preload("Metadata").
+		Preload("Observations").
+		Preload("Risks").
+		Preload("Findings").
+		Preload("PoamItems").
+		First(&poam, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &poam, nil
 }
 
 // GetObservations godoc

@@ -42,6 +42,7 @@ func (h *CatalogHandler) Register(api *echo.Group, guard middleware.ResourceGuar
 	api.DELETE("/:id", h.Delete, guard.Delete())
 	api.PUT("/:id/active", h.SetActive, guard.Update())
 	api.GET("/:id/full", h.Full, guard.Read())
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/back-matter", h.GetBackMatter, guard.Read())
 	api.GET("/:id/groups", h.GetGroups, guard.Read())
 	api.POST("/:id/groups", h.CreateGroup, guard.Create())
@@ -1424,8 +1425,46 @@ func (h *CatalogHandler) Full(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
 	}
 
+	catalog, err := loadFullCatalog(h.db, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ctx.JSON(http.StatusNotFound, api.NewError(err))
+		}
+		h.sugar.Warnw("Failed to load catalog", "id", idParam, "error", err)
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+
+	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.Catalog]{Data: *catalog.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a Catalog
+//	@Description	Exports a Catalog as an OSCAL document, under its model key and without the data wrapper /full has.
+//	@Tags			Catalog
+//	@Produce		json
+//	@Param			id		path		string	true	"Catalog ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/catalogs/{id}/export [get]
+func (h *CatalogHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := loadFullCatalog(h.db, id)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{Catalog: doc.MarshalOscal()}, nil
+	})
+}
+
+// loadFullCatalog loads a catalog with everything /full and /export marshal.
+func loadFullCatalog(db *gorm.DB, id uuid.UUID) (*relational.Catalog, error) {
 	var catalog relational.Catalog
-	if err := h.db.
+	if err := db.
 		Preload("Metadata").
 		Preload("Metadata.Revisions").
 		Preload("Metadata.Parties").
@@ -1440,12 +1479,7 @@ func (h *CatalogHandler) Full(ctx *echo.Context) error {
 		Preload("Groups.Groups.Controls").
 		Preload("Groups.Groups.Controls.Controls").
 		First(&catalog, "id = ?", id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx.JSON(http.StatusNotFound, api.NewError(err))
-		}
-		h.sugar.Warnw("Failed to load catalog", "id", idParam, "error", err)
-		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+		return nil, err
 	}
-
-	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.Catalog]{Data: *catalog.MarshalOscal()})
+	return &catalog, nil
 }

@@ -459,6 +459,9 @@ func (h *SystemSecurityPlanHandler) Register(api *echo.Group, guard middleware.R
 	api.DELETE("/:id/profiles/:profileId", h.RemoveProfile, guard.Delete())
 	api.DELETE("/:id", h.Delete, guard.Delete())
 	api.GET("/:id/full", h.Full, guard.Read())
+	// The OSCAL document export reads what /full reads, so it takes the Read guard,
+	// not ActionExport, which is for publishing export offerings.
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.PUT("/:id/metadata", h.UpdateMetadata, guard.Update())
 	api.GET("/:id/import-profile", h.GetImportProfile, guard.Read())
@@ -1852,7 +1855,46 @@ func (h *SystemSecurityPlanHandler) Full(ctx *echo.Context) error {
 		)
 	}
 
-	if err := h.db.
+	fullSSP, err := loadFullSSP(h.db, id, controlIDs)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ctx.JSON(http.StatusNotFound, api.NewError(err))
+		}
+		h.sugar.Warnw("Failed to load ssp", "id", idParam, "error", err)
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+
+	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.SystemSecurityPlan]{Data: *fullSSP.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a System Security Plan
+//	@Description	Exports a System Security Plan as an OSCAL document, under its model key and without the data wrapper /full has. Unlike /full, every implemented requirement is exported, not only those of the bound profiles.
+//	@Tags			System Security Plans
+//	@Produce		json
+//	@Param			id		path		string	true	"System Security Plan ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/system-security-plans/{id}/export [get]
+func (h *SystemSecurityPlanHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := loadFullSSP(h.db, id, nil)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{SystemSecurityPlan: doc.MarshalOscal()}, nil
+	})
+}
+
+// loadFullSSP loads an SSP with everything /full and /export marshal.
+func loadFullSSP(db *gorm.DB, id uuid.UUID, controlIDs []string) (*relational.SystemSecurityPlan, error) {
+	var ssp relational.SystemSecurityPlan
+	if err := db.
 		Preload("Metadata").
 		Preload("Metadata.Revisions").
 		Preload("Metadata.Roles").
@@ -1929,14 +1971,9 @@ func (h *SystemSecurityPlanHandler) Full(ctx *echo.Context) error {
 		Preload("SystemImplementation.InventoryItems").
 		Preload("SystemImplementation.InventoryItems.ImplementedComponents").
 		First(&ssp, "id = ?", id.String()).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx.JSON(http.StatusNotFound, api.NewError(err))
-		}
-		h.sugar.Warnw("Failed to load ssp", "id", idParam, "error", err)
-		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+		return nil, err
 	}
-
-	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.SystemSecurityPlan]{Data: *ssp.MarshalOscal()})
+	return &ssp, nil
 }
 
 // Update godoc

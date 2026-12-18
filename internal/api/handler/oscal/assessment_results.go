@@ -59,6 +59,7 @@ func (h *AssessmentResultsHandler) Register(api *echo.Group, guard middleware.Re
 	api.PUT("/:id", h.Update, guard.Update())    // PUT /oscal/assessment-results/:id
 	api.DELETE("/:id", h.Delete, guard.Delete()) // DELETE /oscal/assessment-results/:id
 	api.GET("/:id/full", h.Full, guard.Read())   // GET /oscal/assessment-results/:id/full
+	api.GET("/:id/export", h.Export, guard.Read())
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.PUT("/:id/metadata", h.UpdateMetadata, guard.Update())
 	api.GET("/:id/import-ap", h.GetImportAp, guard.Read())
@@ -320,8 +321,45 @@ func (h *AssessmentResultsHandler) Full(ctx *echo.Context) error {
 		h.sugar.Errorw("invalid id", "error", err)
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
 	}
+	ar, err := loadFullAssessmentResults(h.db, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ctx.JSON(http.StatusNotFound, api.NewError(err))
+		}
+		h.sugar.Errorw("failed to get assessment results", "error", err)
+		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+	}
+	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.AssessmentResults]{Data: *ar.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export an Assessment Results
+//	@Description	Exports an Assessment Results as an OSCAL document, under its model key and without the data wrapper /full has.
+//	@Tags			Assessment Results
+//	@Produce		json
+//	@Param			id		path		string	true	"Assessment Results ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/assessment-results/{id}/export [get]
+func (h *AssessmentResultsHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := loadFullAssessmentResults(h.db, id)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{AssessmentResults: doc.MarshalOscal()}, nil
+	})
+}
+
+// loadFullAssessmentResults loads an assessment results document with everything /full and /export marshal.
+func loadFullAssessmentResults(db *gorm.DB, id uuid.UUID) (*relational.AssessmentResult, error) {
 	var ar relational.AssessmentResult
-	if err := h.db.
+	if err := db.
 		Preload("Metadata").
 		Preload("Metadata.Revisions").
 		Preload("Results").
@@ -340,13 +378,9 @@ func (h *AssessmentResultsHandler) Full(ctx *echo.Context) error {
 		Preload("BackMatter").
 		Preload("BackMatter.Resources").
 		First(&ar, "id = ?", id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx.JSON(http.StatusNotFound, api.NewError(err))
-		}
-		h.sugar.Errorw("failed to get assessment results", "error", err)
-		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+		return nil, err
 	}
-	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.AssessmentResults]{Data: *ar.MarshalOscal()})
+	return &ar, nil
 }
 
 // Create godoc

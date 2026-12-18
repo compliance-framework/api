@@ -77,6 +77,7 @@ func (h *ProfileHandler) Register(api *echo.Group, guard middleware.ResourceGuar
 	api.GET("/:id/back-matter", h.GetBackmatter, guard.Read())
 	api.POST("/:id/resolve", h.Resolve, guard.Create())
 	api.GET("/:id/full", h.GetFull, guard.Read())
+	api.GET("/:id/export", h.Export, guard.Read())
 
 	// imports
 	api.GET("/:id/imports", h.ListImports, guard.Read())
@@ -1189,6 +1190,30 @@ func (h *ProfileHandler) GetFull(ctx *echo.Context) error {
 	}
 
 	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.Profile]{Data: *profile.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a Profile
+//	@Description	Exports a Profile as an OSCAL document, under its model key and without the data wrapper /full has.
+//	@Tags			Profile
+//	@Produce		json
+//	@Param			id		path		string	true	"Profile ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/profiles/{id}/export [get]
+func (h *ProfileHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := FindFullProfile(h.db, id)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{Profile: doc.MarshalOscal()}, nil
+	})
 }
 
 // GetModify godoc
