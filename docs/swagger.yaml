@@ -5584,6 +5584,19 @@ definitions:
         type: string
       message:
         type: string
+      problem_count:
+        description: |-
+          ProblemCount is the total number of violations, which is more than
+          len(Problems) when the list was capped.
+        type: integer
+      problems:
+        description: |-
+          Problems lists the document's OSCAL schema violations (at most
+          ccfoscal.MaxProblems), or one problem with an empty pointer when the
+          document could not be validated at all. They do not stop the import yet.
+        items:
+          $ref: '#/definitions/oscal.Problem'
+        type: array
       success:
         type: boolean
       title:
@@ -5633,6 +5646,16 @@ definitions:
       source_type:
         type: string
       uuid:
+        type: string
+    type: object
+  oscal.Problem:
+    properties:
+      message:
+        description: Message says what is wrong there, as the JSON schema validator
+          reports it.
+        type: string
+      pointer:
+        description: Pointer is a JSON pointer into the document, e.g. /catalog/groups/0/controls.
         type: string
     type: object
   oscal.ProfileComplianceControl:
