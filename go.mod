@@ -23,7 +23,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/joho/godotenv v1.5.1
 	github.com/labstack/echo-contrib/v5 v5.0.1
-	github.com/labstack/echo/v5 v5.4.7
+	github.com/labstack/echo/v5 v5.5.0
 	github.com/moby/moby/api v1.57.1
 	github.com/open-policy-agent/opa v1.23.2
 	github.com/prometheus/client_golang v1.25.0
