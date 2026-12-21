@@ -1448,6 +1448,7 @@ func (h *CatalogHandler) Full(ctx *echo.Context) error {
 //	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
 //	@Failure		400		{object}	api.Error
 //	@Failure		404		{object}	api.Error
+//	@Failure		422		{object}	ExportProblemsResponse
 //	@Failure		500		{object}	api.Error
 //	@Security		OAuth2Password
 //	@Router			/oscal/catalogs/{id}/export [get]

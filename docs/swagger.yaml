@@ -5578,6 +5578,18 @@ definitions:
       inventory_item:
         $ref: '#/definitions/oscalTypes_1_1_3.InventoryItem'
     type: object
+  oscal.ExportProblemsResponse:
+    properties:
+      errors:
+        additionalProperties: {}
+        type: object
+      problem_count:
+        type: integer
+      problems:
+        items:
+          $ref: '#/definitions/oscal.Problem'
+        type: array
+    type: object
   oscal.ImportFileResult:
     properties:
       filename:
@@ -20429,6 +20441,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -21430,6 +21446,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -23621,6 +23641,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -24998,6 +25022,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -25755,6 +25783,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -26944,6 +26976,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -31628,6 +31664,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/api.Error'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/oscal.ExportProblemsResponse'
         "500":
           description: Internal Server Error
           schema:

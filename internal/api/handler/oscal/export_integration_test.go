@@ -16,17 +16,6 @@ import (
 	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 )
 
-// exportPaths maps each OSCAL model key to the route group its export hangs off.
-var exportPaths = map[string]string{
-	"catalog":                       "catalogs",
-	"profile":                       "profiles",
-	"component-definition":          "component-definitions",
-	"system-security-plan":          "system-security-plans",
-	"assessment-plan":               "assessment-plans",
-	"assessment-results":            "assessment-results",
-	"plan-of-action-and-milestones": "plan-of-action-and-milestones",
-}
-
 // export calls GET /api/oscal/<path>/<id>/export with an optional raw query, and returns
 // the status and the raw body.
 func (suite *ImportApiIntegrationSuite) export(server *api.Server, path, id, query string) (int, []byte) {
@@ -75,7 +64,7 @@ func (suite *ImportApiIntegrationSuite) TestExportReturnsTheDocumentUnderItsMode
 			suite.Require().Equal(http.StatusOK, code)
 			suite.Require().True(result.Success, result.Message)
 
-			code, body := suite.export(server, exportPaths[model], sourceUUID, "")
+			code, body := suite.export(server, modelPaths[model], sourceUUID, "")
 			suite.Require().Equal(http.StatusOK, code, string(body))
 			var exported map[string]struct {
 				UUID string `json:"uuid"`
@@ -85,7 +74,7 @@ func (suite *ImportApiIntegrationSuite) TestExportReturnsTheDocumentUnderItsMode
 			suite.Contains(exported, model)
 			suite.Equal(sourceUUID, exported[model].UUID)
 
-			code, _ = suite.export(server, exportPaths[model], sourceUUID, "format=oscal")
+			code, _ = suite.export(server, modelPaths[model], sourceUUID, "format=oscal")
 			suite.Equal(http.StatusOK, code, "format=oscal is the default, said out loud")
 		})
 	}
@@ -108,7 +97,7 @@ func (suite *ImportApiIntegrationSuite) TestExportRejectsUnknownFormat() {
 // the generic bodies rather than the database's error text.
 func (suite *ImportApiIntegrationSuite) TestExportMissingOrInvalidID() {
 	server := suite.newServer()
-	for _, path := range exportPaths {
+	for _, path := range modelPaths {
 		code, body := suite.export(server, path, uuid.New().String(), "")
 		suite.Equal(http.StatusNotFound, code, path)
 		suite.JSONEq(`{"errors":{"body":"resource not found"}}`, string(body), path)
@@ -118,23 +107,66 @@ func (suite *ImportApiIntegrationSuite) TestExportMissingOrInvalidID() {
 	}
 }
 
-// TestExportReturnsInvalidDocuments: until exports are always valid, an invalid one is still a 200
-// with the document. The FedRAMP low profile exports invalid today: an import with no excluded
-// controls comes back as "exclude-controls": [] (minItems 1).
-func (suite *ImportApiIntegrationSuite) TestExportReturnsInvalidDocuments() {
+// TestExportRefusesInvalidDocuments: a document that would export invalid is a 422 listing
+// what the schema rejects, as import reports it, and not the document. fedramp_ssp.json is
+// invalid in its source: a diagram prop's ns is "ccf", which is not a URI.
+func (suite *ImportApiIntegrationSuite) TestExportRefusesInvalidDocuments() {
 	server := suite.newServer()
-	for _, fixture := range []string{"sp800_53_catalog.json", "profile_fedramp_low.json"} {
-		raw, err := os.ReadFile("../../../../testdata/" + fixture)
-		suite.Require().NoError(err)
-		result, code := suite.importDocument(server, fixture, string(raw))
-		suite.Require().Equal(http.StatusOK, code)
-		suite.Require().True(result.Success, result.Message)
-	}
-
-	const profileUUID = "512149a6-7f04-4c01-bb1b-78eafd6a950d" // profile_fedramp_low.json
-	code, body := suite.export(server, "profiles", profileUUID, "")
-	suite.Require().Equal(http.StatusOK, code, string(body))
-	report, err := ccfoscal.Validate(body)
+	raw, err := os.ReadFile("../../../../testdata/fedramp_ssp.json")
 	suite.Require().NoError(err)
-	suite.False(report.Valid(), "the fixture must still export invalid for this test to mean anything")
+	result, code := suite.importDocument(server, "fedramp_ssp.json", string(raw))
+	suite.Require().Equal(http.StatusOK, code, result.Message)
+	suite.Require().True(result.Success, result.Message)
+	suite.Require().NotZero(result.ProblemCount, "the fixture must import with problems for this test to mean anything")
+
+	var source struct {
+		SSP struct {
+			UUID string `json:"uuid"`
+		} `json:"system-security-plan"`
+	}
+	suite.Require().NoError(json.Unmarshal(raw, &source))
+
+	code, body := suite.export(server, "system-security-plans", source.SSP.UUID, "")
+	suite.Require().Equal(http.StatusUnprocessableEntity, code, string(body))
+	var refused ExportProblemsResponse
+	suite.Require().NoError(json.Unmarshal(body, &refused))
+	suite.Contains(refused.Errors["body"], "not valid OSCAL 1.1.3")
+	suite.NotZero(refused.ProblemCount)
+	suite.Len(refused.Problems, refused.ProblemCount)
+	pointers := make([]string, len(refused.Problems))
+	for i, p := range refused.Problems {
+		pointers[i] = p.Pointer
+		suite.NotEmpty(p.Message, p.Pointer)
+	}
+	suite.Contains(pointers, "/system-security-plan/system-characteristics/authorization-boundary/diagrams/0/props/0/ns")
+}
+
+// TestExportFillsInWhatCCFOwns: the export always claims the OSCAL version CCF writes,
+// whatever the stored document says, and gives a document with no metadata.version the
+// default one. Both are set straight in the database here, as older rows and documents
+// created without a version have them.
+func (suite *ImportApiIntegrationSuite) TestExportFillsInWhatCCFOwns() {
+	server := suite.newServer()
+	catalogUUID := uuid.New().String()
+	result, code := suite.importDocument(server, "catalog.json", catalogDocument(catalogUUID, ""))
+	suite.Require().Equal(http.StatusOK, code, result.Message)
+	suite.Require().True(result.Success, result.Message)
+	update := suite.DB.Exec(
+		`UPDATE metadata SET version = '', oscal_version = '1.2.3' WHERE parent_id = ?`, catalogUUID)
+	suite.Require().NoError(update.Error)
+	suite.Require().EqualValues(1, update.RowsAffected, "the catalog's metadata row")
+
+	code, body := suite.export(server, "catalogs", catalogUUID, "")
+	suite.Require().Equal(http.StatusOK, code, string(body))
+	var exported struct {
+		Catalog struct {
+			Metadata struct {
+				Version      string `json:"version"`
+				OscalVersion string `json:"oscal-version"`
+			} `json:"metadata"`
+		} `json:"catalog"`
+	}
+	suite.Require().NoError(json.Unmarshal(body, &exported))
+	suite.Equal(ccfoscal.SchemaVersion, exported.Catalog.Metadata.OscalVersion)
+	suite.Equal(defaultDocumentVersion, exported.Catalog.Metadata.Version)
 }
