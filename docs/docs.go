@@ -8495,6 +8495,74 @@ const docTemplate = `{
                 ]
             }
         },
+        "/oscal/assessment-plans/{id}/export": {
+            "get": {
+                "description": "Exports an Assessment Plan as an OSCAL document, under its model key and without the data wrapper /full has.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Assessment Plans"
+                ],
+                "summary": "Export an Assessment Plan",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Assessment Plan ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/assessment-plans/{id}/full": {
             "get": {
                 "description": "Retrieves a single Assessment Plan by its unique ID with all related data preloaded.",
@@ -9966,6 +10034,74 @@ const docTemplate = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/oscal/assessment-results/{id}/export": {
+            "get": {
+                "description": "Exports an Assessment Results as an OSCAL document, under its model key and without the data wrapper /full has.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Assessment Results"
+                ],
+                "summary": "Export an Assessment Results",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Assessment Results ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
                         }
                     },
                     "500": {
@@ -13280,6 +13416,74 @@ const docTemplate = `{
                 ]
             }
         },
+        "/oscal/catalogs/{id}/export": {
+            "get": {
+                "description": "Exports a Catalog as an OSCAL document, under its model key and without the data wrapper /full has.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Export a Catalog",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Catalog ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/catalogs/{id}/groups": {
             "get": {
                 "description": "Retrieves the top-level groups for a given Catalog.",
@@ -15345,6 +15549,74 @@ const docTemplate = `{
                 ]
             }
         },
+        "/oscal/component-definitions/{id}/export": {
+            "get": {
+                "description": "Exports a Component Definition as an OSCAL document, under its model key and without the data wrapper /full has.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Component Definitions"
+                ],
+                "summary": "Export a Component Definition",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Component Definition ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
         "/oscal/component-definitions/{id}/full": {
             "get": {
                 "description": "Retrieves a complete Component Definition by its ID, including all metadata and revisions.",
@@ -16429,6 +16701,74 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/oscal/plan-of-action-and-milestones/{id}/export": {
+            "get": {
+                "description": "Exports a POA\u0026M as an OSCAL document, under its model key and without the data wrapper /full has.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Plan Of Action and Milestones"
+                ],
+                "summary": "Export a POA\u0026M",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "POA\u0026M ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
             }
         },
         "/oscal/plan-of-action-and-milestones/{id}/findings": {
@@ -18203,6 +18543,74 @@ const docTemplate = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/oscal/profiles/{id}/export": {
+            "get": {
+                "description": "Exports a Profile as an OSCAL document, under its model key and without the data wrapper /full has.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profile"
+                ],
+                "summary": "Export a Profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Profile ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
                         }
                     },
                     "500": {
@@ -24879,6 +25287,74 @@ const docTemplate = `{
                         "description": "Unprocessable Entity",
                         "schema": {
                             "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "OAuth2Password": []
+                    }
+                ]
+            }
+        },
+        "/oscal/system-security-plans/{id}/export": {
+            "get": {
+                "description": "Exports a System Security Plan as an OSCAL document, under its model key and without the data wrapper /full has. Unlike /full, every implemented requirement is exported, not only those of the bound profiles.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "System Security Plans"
+                ],
+                "summary": "Export a System Security Plan",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "System Security Plan ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "oscal"
+                        ],
+                        "type": "string",
+                        "default": "oscal",
+                        "description": "Export format",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/oscalTypes_1_1_3.OscalModels"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.Error"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/oscal.ExportProblemsResponse"
                         }
                     },
                     "500": {
@@ -46796,6 +47272,24 @@ const docTemplate = `{
                 }
             }
         },
+        "oscal.ExportProblemsResponse": {
+            "type": "object",
+            "properties": {
+                "errors": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "problem_count": {
+                    "type": "integer"
+                },
+                "problems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/oscal.Problem"
+                    }
+                }
+            }
+        },
         "oscal.ImportFileResult": {
             "type": "object",
             "properties": {
@@ -50628,6 +51122,32 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "oscalTypes_1_1_3.OscalModels": {
+            "type": "object",
+            "properties": {
+                "assessment-plan": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.AssessmentPlan"
+                },
+                "assessment-results": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.AssessmentResults"
+                },
+                "catalog": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.Catalog"
+                },
+                "component-definition": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.ComponentDefinition"
+                },
+                "plan-of-action-and-milestones": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.PlanOfActionAndMilestones"
+                },
+                "profile": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.Profile"
+                },
+                "system-security-plan": {
+                    "$ref": "#/definitions/oscalTypes_1_1_3.SystemSecurityPlan"
                 }
             }
         },

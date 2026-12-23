@@ -65,6 +65,7 @@ func (h *ComponentDefinitionHandler) Register(api *echo.Group, guard middleware.
 	api.POST("/:id/capabilities/incorporates-components", h.CreateIncorporatesComponents, guard.Create()) // integration tested
 	api.GET("/:id/back-matter", h.GetBackMatter, guard.Read())                                            // manually tested
 	api.POST("/:id/back-matter", h.CreateBackMatter, guard.Create())                                      // integration tested
+	api.GET("/:id/export", h.Export, guard.Read())
 }
 
 // List godoc
@@ -285,8 +286,47 @@ func (h *ComponentDefinitionHandler) Full(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
 	}
 
+	componentDefinition, err := loadFullComponentDefinition(h.db, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ctx.JSON(http.StatusNotFound, api.NewError(err))
+		}
+		h.sugar.Warnw("Failed to load component definition", "id", idParam, "error", err)
+		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+	}
+
+	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.ComponentDefinition]{Data: *componentDefinition.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export a Component Definition
+//	@Description	Exports a Component Definition as an OSCAL document, under its model key and without the data wrapper /full has.
+//	@Tags			Component Definitions
+//	@Produce		json
+//	@Param			id		path		string	true	"Component Definition ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		422		{object}	ExportProblemsResponse
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/component-definitions/{id}/export [get]
+func (h *ComponentDefinitionHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := loadFullComponentDefinition(h.db, id)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{ComponentDefinition: doc.MarshalOscal()}, nil
+	})
+}
+
+// loadFullComponentDefinition loads a component definition with everything /full and /export marshal.
+func loadFullComponentDefinition(db *gorm.DB, id uuid.UUID) (*relational.ComponentDefinition, error) {
 	var componentDefinition relational.ComponentDefinition
-	err = h.db.
+	if err := db.
 		Preload("Metadata").
 		Preload("Metadata.Revisions").
 		Preload("BackMatter").
@@ -304,17 +344,10 @@ func (h *ComponentDefinitionHandler) Full(ctx *echo.Context) error {
 		Preload("Capabilities.ControlImplementations.ImplementedRequirements.ResponsibleRoles").
 		Preload("Capabilities.ControlImplementations.ImplementedRequirements.Statements").
 		Preload("Capabilities.ControlImplementations.ImplementedRequirements.Statements.ResponsibleRoles").
-		First(&componentDefinition, "id = ?", id).Error
-
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx.JSON(http.StatusNotFound, api.NewError(err))
-		}
-		h.sugar.Warnw("Failed to load component definition", "id", idParam, "error", err)
-		return ctx.JSON(http.StatusBadRequest, api.NewError(err))
+		First(&componentDefinition, "id = ?", id).Error; err != nil {
+		return nil, err
 	}
-
-	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[oscalTypes_1_1_3.ComponentDefinition]{Data: *componentDefinition.MarshalOscal()})
+	return &componentDefinition, nil
 }
 
 // GetImportComponentDefinitions godoc

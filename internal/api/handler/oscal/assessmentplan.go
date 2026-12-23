@@ -39,6 +39,7 @@ func (h *AssessmentPlanHandler) Register(api *echo.Group, guard middleware.Resou
 	api.PUT("/:id", h.Update, guard.Update())    // PUT /oscal/assessment-plans/:id
 	api.GET("/:id/full", h.Full, guard.Read())   // GET /oscal/assessment-plans/:id/full
 	api.DELETE("/:id", h.Delete, guard.Delete()) // DELETE /oscal/assessment-plans/:id
+	api.GET("/:id/export", h.Export, guard.Read())
 
 	api.GET("/:id/metadata", h.GetMetadata, guard.Read())
 	api.GET("/:id/import-ssp", h.GetImportSsp, guard.Read())
@@ -465,8 +466,47 @@ func (h *AssessmentPlanHandler) Full(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusBadRequest, api.InvalidUUID())
 	}
 
+	plan, err := loadFullAssessmentPlan(h.db, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("assessment plan not found"))
+		}
+		h.sugar.Errorw("failed to load assessment plan", "id", id.String(), "error", err)
+		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+	}
+
+	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[*oscalTypes_1_1_3.AssessmentPlan]{Data: plan.MarshalOscal()})
+}
+
+// Export godoc
+//
+//	@Summary		Export an Assessment Plan
+//	@Description	Exports an Assessment Plan as an OSCAL document, under its model key and without the data wrapper /full has.
+//	@Tags			Assessment Plans
+//	@Produce		json
+//	@Param			id		path		string	true	"Assessment Plan ID"
+//	@Param			format	query		string	false	"Export format"	Enums(oscal)	default(oscal)
+//	@Success		200		{object}	oscalTypes_1_1_3.OscalModels
+//	@Failure		400		{object}	api.Error
+//	@Failure		404		{object}	api.Error
+//	@Failure		422		{object}	ExportProblemsResponse
+//	@Failure		500		{object}	api.Error
+//	@Security		OAuth2Password
+//	@Router			/oscal/assessment-plans/{id}/export [get]
+func (h *AssessmentPlanHandler) Export(ctx *echo.Context) error {
+	return exportDocument(ctx, h.sugar, func(id uuid.UUID) (*oscalTypes_1_1_3.OscalModels, error) {
+		doc, err := loadFullAssessmentPlan(h.db, id)
+		if err != nil {
+			return nil, err
+		}
+		return &oscalTypes_1_1_3.OscalModels{AssessmentPlan: doc.MarshalOscal()}, nil
+	})
+}
+
+// loadFullAssessmentPlan loads an assessment plan with everything /full and /export marshal.
+func loadFullAssessmentPlan(db *gorm.DB, id uuid.UUID) (*relational.AssessmentPlan, error) {
 	var plan relational.AssessmentPlan
-	if err := h.db.
+	if err := db.
 		Preload("Metadata").
 		Preload("Metadata.Revisions").
 		Preload("Tasks").
@@ -495,12 +535,7 @@ func (h *AssessmentPlanHandler) Full(ctx *echo.Context) error {
 		Preload("TermsAndConditions").
 		Preload("BackMatter").
 		First(&plan, "id = ?", id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx.JSON(http.StatusNotFound, api.NotFoundCustomMsg("assessment plan not found"))
-		}
-		h.sugar.Errorw("failed to load assessment plan", "id", id.String(), "error", err)
-		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
+		return nil, err
 	}
-
-	return ctx.JSON(http.StatusOK, handler.GenericDataResponse[*oscalTypes_1_1_3.AssessmentPlan]{Data: plan.MarshalOscal()})
+	return &plan, nil
 }
