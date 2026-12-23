@@ -12,8 +12,8 @@ import (
 	"github.com/compliance-framework/api/internal/api"
 	"github.com/compliance-framework/api/internal/api/handler"
 	"github.com/compliance-framework/api/internal/api/middleware"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/compliance-framework/api/internal/service/relational"
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -207,7 +207,7 @@ func (h *ProfileHandler) BuildByProps(ctx *echo.Context) error {
 		Metadata: relational.Metadata{
 			Title:        req.Title,
 			Version:      req.Version,
-			OscalVersion: versioning.GetLatestSupportedVersion(),
+			OscalVersion: ccfoscal.SchemaVersion,
 			LastModified: &now,
 		},
 		Controls: matched,
@@ -1133,7 +1133,7 @@ func (h *ProfileHandler) Create(ctx *echo.Context) error {
 	profileRel := &relational.Profile{}
 	profileRel.UnmarshalOscal(oscalProfile)
 	profileRel.Metadata.LastModified = &now
-	profileRel.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	profileRel.Metadata.OscalVersion = ccfoscal.SchemaVersion
 
 	if profileRel.Modify == nil {
 		profileRel.Modify = &relational.Modify{}

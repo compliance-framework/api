@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/api"
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 
 	"github.com/google/uuid"
@@ -160,7 +160,7 @@ func (h *ComponentDefinitionHandler) Create(ctx *echo.Context) error {
 	relCat := &relational.ComponentDefinition{}
 	relCat.UnmarshalOscal(oscalCat)
 	relCat.Metadata.LastModified = &now
-	relCat.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relCat.Metadata.OscalVersion = ccfoscal.SchemaVersion
 	if err := h.db.Create(relCat).Error; err != nil {
 		h.sugar.Errorf("Failed to create component definition: %v", err)
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
@@ -246,7 +246,7 @@ func (h *ComponentDefinitionHandler) Update(ctx *echo.Context) error {
 	now = time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", existingComponent.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -424,7 +424,7 @@ func (h *ComponentDefinitionHandler) CreateImportComponentDefinitions(ctx *echo.
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -510,7 +510,7 @@ func (h *ComponentDefinitionHandler) UpdateImportComponentDefinitions(ctx *echo.
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -653,7 +653,7 @@ func (h *ComponentDefinitionHandler) CreateComponents(ctx *echo.Context) error {
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -778,7 +778,7 @@ func (h *ComponentDefinitionHandler) UpdateComponents(ctx *echo.Context) error {
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -913,7 +913,7 @@ func (h *ComponentDefinitionHandler) CreateDefinedComponent(ctx *echo.Context) e
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&componentDefinition.Metadata).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -1028,7 +1028,7 @@ func (h *ComponentDefinitionHandler) UpdateDefinedComponent(ctx *echo.Context) e
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&componentDefinition.Metadata).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -2015,7 +2015,7 @@ func (h *ComponentDefinitionHandler) UpdateControlImplementations(ctx *echo.Cont
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -2124,7 +2124,7 @@ func (h *ComponentDefinitionHandler) UpdateSingleControlImplementation(ctx *echo
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()
@@ -2252,7 +2252,7 @@ func (h *ComponentDefinitionHandler) UpdateCapability(ctx *echo.Context) error {
 	now := time.Now()
 	metadataUpdates := &relational.Metadata{
 		LastModified: &now,
-		OscalVersion: versioning.GetLatestSupportedVersion(),
+		OscalVersion: ccfoscal.SchemaVersion,
 	}
 	if err := tx.Model(&relational.Metadata{}).Where("id = ?", componentDefinition.Metadata.ID).Updates(metadataUpdates).Error; err != nil {
 		tx.Rollback()

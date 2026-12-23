@@ -1786,8 +1786,12 @@ func (i *ControlObjectiveSelection) MarshalOscal() *oscalTypes_1_1_3.ReferencedC
 	ret := &oscalTypes_1_1_3.ReferencedControlObjectives{
 		Description: *i.Description,
 		Remarks:     *i.Remarks,
-		Props:       ConvertPropsToOscal(i.Props),
-		Links:       ConvertLinksToOscal(i.Links),
+	}
+	if len(i.Props) > 0 {
+		ret.Props = ConvertPropsToOscal(i.Props)
+	}
+	if len(i.Links) > 0 {
+		ret.Links = ConvertLinksToOscal(i.Links)
 	}
 	if i.IncludeAll != nil {
 		includeAll := i.IncludeAll.Data()

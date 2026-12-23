@@ -84,7 +84,7 @@ func (s *SystemSecurityPlan) MarshalOscal() *oscalTypes_1_1_3.SystemSecurityPlan
 	importProfile := s.ImportProfile.Data()
 	plan.ImportProfile = *importProfile.MarshalOscal()
 
-	if s.BackMatter != nil {
+	if s.BackMatter != nil && len(s.BackMatter.Resources) > 0 {
 		plan.BackMatter = s.BackMatter.MarshalOscal()
 	}
 

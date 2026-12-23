@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
@@ -175,7 +175,7 @@ func (h *AssessmentPlanHandler) Create(ctx *echo.Context) error {
 	// Set metadata timestamps
 	now := time.Now()
 	request.Data.Metadata.LastModified = now
-	request.Data.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	request.Data.Metadata.OscalVersion = ccfoscal.SchemaVersion
 
 	// Convert to a relational model
 	relationalPlan := &relational.AssessmentPlan{}
@@ -477,7 +477,19 @@ func (h *AssessmentPlanHandler) Full(ctx *echo.Context) error {
 		Preload("Tasks.AssociatedActivities.Activity").
 		Preload("Tasks.Subjects").
 		Preload("Tasks.ResponsibleRole").
+		Preload("ReviewedControls").
+		Preload("ReviewedControls.ControlSelections").
+		Preload("ReviewedControls.ControlSelections.IncludeControls").
+		Preload("ReviewedControls.ControlSelections.IncludeControls.Statements").
+		Preload("ReviewedControls.ControlSelections.ExcludeControls").
+		Preload("ReviewedControls.ControlSelections.ExcludeControls.Statements").
+		Preload("ReviewedControls.ControlObjectiveSelections").
+		Preload("ReviewedControls.ControlObjectiveSelections.IncludeObjectives").
+		Preload("ReviewedControls.ControlObjectiveSelections.ExcludeObjectives").
 		Preload("AssessmentAssets").
+		Preload("AssessmentAssets.Components").
+		Preload("AssessmentAssets.AssessmentPlatforms").
+		Preload("AssessmentAssets.AssessmentPlatforms.UsesComponents").
 		Preload("AssessmentSubjects").
 		Preload("LocalDefinitions").
 		Preload("TermsAndConditions").

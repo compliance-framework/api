@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
@@ -498,7 +498,7 @@ func (h *PlanOfActionAndMilestonesHandler) UpdateMetadata(ctx *echo.Context) err
 	relMetadata := &relational.Metadata{}
 	relMetadata.UnmarshalOscal(oscalMetadata)
 	relMetadata.LastModified = &now
-	relMetadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relMetadata.OscalVersion = ccfoscal.SchemaVersion
 
 	// Update the metadata
 	if err := h.db.Model(&poam.Metadata).Updates(relMetadata).Error; err != nil {
@@ -1233,7 +1233,7 @@ func (h *PlanOfActionAndMilestonesHandler) Create(ctx *echo.Context) error {
 	relPoam := &relational.PlanOfActionAndMilestones{}
 	relPoam.UnmarshalOscal(oscalPoam)
 	relPoam.Metadata.LastModified = &now
-	relPoam.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relPoam.Metadata.OscalVersion = ccfoscal.SchemaVersion
 
 	if err := h.db.Create(relPoam).Error; err != nil {
 		h.sugar.Errorf("Failed to create POAM: %v", err)
@@ -1504,7 +1504,7 @@ func (h *PlanOfActionAndMilestonesHandler) Update(ctx *echo.Context) error {
 	relPoam.UnmarshalOscal(oscalPoam)
 	relPoam.ID = &id // Ensure ID is preserved
 	relPoam.Metadata.LastModified = &now
-	relPoam.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relPoam.Metadata.OscalVersion = ccfoscal.SchemaVersion
 
 	// Perform database update
 	if err := h.db.Model(relPoam).Where("id = ?", id).Updates(relPoam).Error; err != nil {
