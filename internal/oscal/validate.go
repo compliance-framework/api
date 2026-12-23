@@ -2,7 +2,10 @@
 package oscal
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/defenseunicorns/go-oscal/src/pkg/validation"
 )
@@ -35,17 +38,34 @@ type ValidationReport struct {
 	Total int
 }
 
+// ErrNotOneModel is returned for a document that does not hold exactly one
+// OSCAL model, such as a catalog and a profile in one file.
+var ErrNotOneModel = errors.New("the document must contain exactly one OSCAL model")
+
 // Valid reports whether the document had no schema violations.
 func (r ValidationReport) Valid() bool { return r.Total == 0 }
 
 // Validate checks a raw OSCAL JSON document against the SchemaVersion schema.
 //
 // An invalid document is not an error: its violations are in the report. The
-// error is for documents that could not be validated at all, such as bad JSON
-// or more than one top-level key. An unknown top-level key is reported as
+// error is for documents that could not be validated at all: bad JSON, or not
+// exactly one model (ErrNotOneModel). An unknown top-level key is reported as
 // problems, since the schema rejects it.
 func Validate(raw []byte) (ValidationReport, error) {
-	v, err := validation.NewValidatorDesiredVersion(raw, SchemaVersion)
+	// Decode as JSON here: given bytes, go-oscal parses them as YAML, which
+	// refuses some valid JSON (a \/ escape, a surrogate-pair emoji).
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return ValidationReport{}, fmt.Errorf("cannot validate document: %w", err)
+	}
+	// The schema allows a top-level $schema beside the model, but go-oscal
+	// wants the model as the only key.
+	delete(doc, "$schema")
+	if len(doc) != 1 {
+		return ValidationReport{}, ErrNotOneModel
+	}
+
+	v, err := validation.NewValidatorDesiredVersion(doc, SchemaVersion)
 	if err != nil {
 		return ValidationReport{}, fmt.Errorf("cannot validate document: %w", err)
 	}
@@ -66,7 +86,19 @@ func Validate(raw []byte) (ValidationReport, error) {
 		if i == MaxProblems {
 			break
 		}
-		report.Problems = append(report.Problems, Problem{Pointer: e.InstanceLocation, Message: e.Error})
+		report.Problems = append(report.Problems, Problem{Pointer: e.InstanceLocation, Message: problemMessage(e.Error)})
 	}
 	return report, nil
+}
+
+// problemMessage turns a go-oscal error into plain text. go-oscal stores each
+// message JSON-encoded ("\"minItems: got 0, want 1\""), and joins several at
+// one location with ", ", so the text decodes as a JSON list once wrapped in
+// brackets. Anything else is kept as it is.
+func problemMessage(s string) string {
+	var msgs []string
+	if err := json.Unmarshal([]byte("["+s+"]"), &msgs); err != nil || len(msgs) == 0 {
+		return s
+	}
+	return strings.Join(msgs, "; ")
 }

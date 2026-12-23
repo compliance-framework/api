@@ -2,6 +2,7 @@ package oscal
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -139,11 +140,17 @@ func (h *ImportHandler) validateDocument(result *ImportFileResult, data []byte) 
 	report, err := ccfoscal.Validate(data)
 	if err != nil {
 		// Not every document validation refuses also fails to parse: one with
-		// two models (catalog and profile) parses and imports both. Report it.
-		result.Problems = []ccfoscal.Problem{{Pointer: "", Message: err.Error()}}
+		// two models (catalog and profile) parses and imports both. Report it,
+		// in words for the uploader: err can quote the document or name
+		// validator internals, so it goes neither in the response nor the log.
+		message := "the document could not be validated"
+		if errors.Is(err, ccfoscal.ErrNotOneModel) {
+			message = ccfoscal.ErrNotOneModel.Error()
+		}
+		result.Problems = []ccfoscal.Problem{{Pointer: "", Message: message}}
 		result.ProblemCount = 1
 		h.sugar.Warnw("OSCAL schema validation could not run; importing anyway",
-			"file", result.Filename, "error", err)
+			"file", result.Filename, "reason", message)
 		return
 	}
 	if report.Valid() {

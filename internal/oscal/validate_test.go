@@ -53,7 +53,7 @@ func TestValidateReportsOneProblemAtItsPointer(t *testing.T) {
 	assert.Equal(t, 1, report.Total)
 	require.Len(t, report.Problems, 1)
 	assert.Equal(t, "/catalog/groups", report.Problems[0].Pointer)
-	assert.Contains(t, report.Problems[0].Message, "minItems")
+	assert.Equal(t, "minItems: got 0, want 1", report.Problems[0].Message, "plain text, not a JSON string literal")
 }
 
 func TestValidateUsesSchemaVersionWhateverTheDocumentClaims(t *testing.T) {
@@ -90,15 +90,58 @@ func TestValidateCapsProblems(t *testing.T) {
 }
 
 func TestValidateErrorsWhenItCannotRun(t *testing.T) {
+	_, err := Validate([]byte(`{"catalog": `))
+	assert.Error(t, err, "not JSON")
+
 	cases := map[string][]byte{
-		"not JSON":       []byte(`{"catalog": `),
-		"two model keys": []byte(`{"catalog": {}, "profile": {}}`),
+		"two models":             []byte(`{"catalog": {}, "profile": {}}`),
+		"two models and $schema": []byte(`{"$schema": "x", "catalog": {}, "profile": {}}`),
+		"no model":               []byte(`{}`),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := Validate(raw)
-			assert.Error(t, err)
+			assert.ErrorIs(t, err, ErrNotOneModel)
 		})
+	}
+}
+
+// Valid JSON that a YAML parser refuses, or that has a $schema beside the
+// model, is still a valid document.
+func TestValidateAcceptsValidJSONEdgeCases(t *testing.T) {
+	cases := map[string][]byte{
+		"top-level $schema": []byte(`{"$schema": "https://raw.githubusercontent.com/usnistgov/OSCAL/v1.1.3/json/schema/oscal_complete_schema.json",` +
+			string(catalog("1.1.3", ""))[1:]),
+		"escaped slash":         catalog("1.1.3", `"back-matter": {"resources": [{"uuid": "8b1a2c4d-3333-4a1a-8a1a-000000000003", "title": "a\/b"}]}`),
+		"surrogate-pair escape": catalog("1.1.3", `"back-matter": {"resources": [{"uuid": "8b1a2c4d-3333-4a1a-8a1a-000000000003", "title": "\ud83d\ude00"}]}`),
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			report, err := Validate(raw)
+			require.NoError(t, err)
+			assert.True(t, report.Valid(), "problems: %v", report.Problems)
+		})
+	}
+}
+
+// Dropping $schema must not hide the document's real problems.
+func TestValidateReportsProblemsBesideSchemaKey(t *testing.T) {
+	raw := []byte(`{"$schema": "x",` + string(catalog("1.1.3", `"groups": []`))[1:])
+	report, err := Validate(raw)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Total)
+	assert.Equal(t, "/catalog/groups", report.Problems[0].Pointer)
+}
+
+func TestProblemMessage(t *testing.T) {
+	cases := map[string]string{
+		`"minItems: got 0, want 1"`:          "minItems: got 0, want 1",
+		`"value must be \u003c 5"`:           "value must be < 5",
+		`"missing property: id", "bad type"`: "missing property: id; bad type",
+		`not JSON at all`:                    "not JSON at all",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, problemMessage(in), in)
 	}
 }
 

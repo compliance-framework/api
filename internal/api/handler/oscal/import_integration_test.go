@@ -247,7 +247,7 @@ func (suite *ImportApiIntegrationSuite) TestImportInvalidDocumentReportsProblems
 	suite.Equal(1, result.ProblemCount)
 	suite.Require().Len(result.Problems, 1)
 	suite.Equal("/catalog/groups", result.Problems[0].Pointer)
-	suite.Contains(result.Problems[0].Message, "minItems")
+	suite.Equal("minItems: got 0, want 1", result.Problems[0].Message)
 
 	var count int64
 	suite.Require().NoError(suite.DB.Table("catalogs").Count(&count).Error)
@@ -276,5 +276,5 @@ func (suite *ImportApiIntegrationSuite) TestImportTwoModelDocumentReportsProblem
 	suite.Equal(1, result.ProblemCount)
 	suite.Require().Len(result.Problems, 1)
 	suite.Empty(result.Problems[0].Pointer, "the problem is with the whole document")
-	suite.Contains(result.Problems[0].Message, "cannot validate document")
+	suite.Equal("the document must contain exactly one OSCAL model", result.Problems[0].Message)
 }
