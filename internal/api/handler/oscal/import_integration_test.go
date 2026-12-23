@@ -278,3 +278,17 @@ func (suite *ImportApiIntegrationSuite) TestImportTwoModelDocumentReportsProblem
 	suite.Empty(result.Problems[0].Pointer, "the problem is with the whole document")
 	suite.Equal("the document must contain exactly one OSCAL model", result.Problems[0].Message)
 }
+
+// TestImportUnreadableDocumentReportsGenericProblem: a document validation cannot read at all
+// is reported with a fixed message, never the parser's error text, which can quote the upload.
+func (suite *ImportApiIntegrationSuite) TestImportUnreadableDocumentReportsGenericProblem() {
+	server := suite.newServer()
+
+	result, _ := suite.importDocument(server, "truncated.json", `{"catalog": `)
+
+	suite.False(result.Success)
+	suite.Equal(1, result.ProblemCount)
+	suite.Require().Len(result.Problems, 1)
+	suite.Empty(result.Problems[0].Pointer, "the problem is with the whole document")
+	suite.Equal("the document could not be validated", result.Problems[0].Message)
+}
