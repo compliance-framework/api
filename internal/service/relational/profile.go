@@ -70,7 +70,7 @@ func (p *Profile) MarshalOscal() *oscalTypes_1_1_3.Profile {
 
 	ret.Metadata = *p.Metadata.MarshalOscal()
 
-	if p.BackMatter != nil {
+	if p.BackMatter != nil && len(p.BackMatter.Resources) > 0 {
 		backMatter := p.BackMatter.MarshalOscal()
 		ret.BackMatter = backMatter
 	}
