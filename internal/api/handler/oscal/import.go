@@ -144,8 +144,10 @@ func (h *ImportHandler) validateDocument(result *ImportFileResult, data []byte) 
 		// in words for the uploader: err can quote the document or name
 		// validator internals, so it goes neither in the response nor the log.
 		message := "the document could not be validated"
-		if errors.Is(err, ccfoscal.ErrNotOneModel) {
-			message = ccfoscal.ErrNotOneModel.Error()
+		for _, known := range []error{ccfoscal.ErrNotOneModel, ccfoscal.ErrDuplicateKey} {
+			if errors.Is(err, known) {
+				message = known.Error()
+			}
 		}
 		result.Problems = []ccfoscal.Problem{{Pointer: "", Message: message}}
 		result.ProblemCount = 1

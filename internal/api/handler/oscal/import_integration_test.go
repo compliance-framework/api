@@ -292,3 +292,34 @@ func (suite *ImportApiIntegrationSuite) TestImportUnreadableDocumentReportsGener
 	suite.Empty(result.Problems[0].Pointer, "the problem is with the whole document")
 	suite.Equal("the document could not be validated", result.Problems[0].Message)
 }
+
+// TestImportNullOSCALVersionStillImports: go-oscal panics on a null oscal-version. The import
+// must not turn into a 500: the document imports and the result reports the problem.
+func (suite *ImportApiIntegrationSuite) TestImportNullOSCALVersionStillImports() {
+	server := suite.newServer()
+
+	document := strings.Replace(catalogDocument(uuid.New().String(), ""), `"oscal-version": "1.1.3"`, `"oscal-version": null`, 1)
+	suite.Require().Contains(document, `"oscal-version": null`)
+
+	result, code := suite.importDocument(server, "null-version.json", document)
+
+	suite.Equal(http.StatusOK, code)
+	suite.True(result.Success, result.Message)
+	suite.Require().Len(result.Problems, 1)
+	suite.Equal("the document could not be validated", result.Problems[0].Message)
+}
+
+// TestImportDuplicateKeyReportsProblem: a repeated key is reported, without naming the key.
+func (suite *ImportApiIntegrationSuite) TestImportDuplicateKeyReportsProblem() {
+	server := suite.newServer()
+
+	document := catalogDocument(uuid.New().String(), "")
+	document = `{"catalog": {"groups": []}, ` + strings.TrimPrefix(document, "{")
+
+	result, _ := suite.importDocument(server, "duplicate.json", document)
+
+	suite.Equal(1, result.ProblemCount)
+	suite.Require().Len(result.Problems, 1)
+	suite.Empty(result.Problems[0].Pointer)
+	suite.Equal("the document repeats a key within one JSON object", result.Problems[0].Message)
+}

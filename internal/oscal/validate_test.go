@@ -106,6 +106,32 @@ func TestValidateErrorsWhenItCannotRun(t *testing.T) {
 	}
 }
 
+// go-oscal panics on a null oscal-version; Validate must return an error instead.
+func TestValidateErrorsOnNullOSCALVersion(t *testing.T) {
+	raw := strings.Replace(string(catalog("1.1.3", "")), `"1.1.3"`, "null", 1)
+	require.Contains(t, raw, `"oscal-version": null`)
+
+	_, err := Validate([]byte(raw))
+	assert.Error(t, err)
+}
+
+// A repeated key would be validated as its last copy but imported merged, so
+// Validate refuses it, at any depth.
+func TestValidateErrorsOnDuplicateKeys(t *testing.T) {
+	valid := string(catalog("1.1.3", ""))
+	cases := map[string]string{
+		"model key":   `{"catalog": {"groups": []}, ` + valid[1:],
+		"nested key":  strings.Replace(valid, `"title": "Test catalog",`, `"title": "Test catalog", "title": "Again",`, 1),
+		"in an array": string(catalog("1.1.3", `"back-matter": {"resources": [{"uuid": "8b1a2c4d-3333-4a1a-8a1a-000000000003", "title": "a", "title": "b"}]}`)),
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Validate([]byte(raw))
+			assert.ErrorIs(t, err, ErrDuplicateKey)
+		})
+	}
+}
+
 // Valid JSON that a YAML parser refuses, or that has a $schema beside the
 // model, is still a valid document.
 func TestValidateAcceptsValidJSONEdgeCases(t *testing.T) {
