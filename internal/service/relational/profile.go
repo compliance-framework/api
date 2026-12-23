@@ -142,14 +142,15 @@ func (i *Import) MarshalOscal() oscalTypes_1_1_3.Import {
 			includes[i] = control.MarshalOscal()
 		}
 		ret.IncludeControls = &includes
+	}
 
-		if len(i.ExcludeControls) > 0 {
-			excludes := make([]oscalTypes_1_1_3.SelectControlById, len(i.ExcludeControls))
-			for i, control := range i.ExcludeControls {
-				excludes[i] = control.MarshalOscal()
-			}
-			ret.ExcludeControls = &excludes
+	// Exclusions apply whichever way controls are included, include-all too.
+	if len(i.ExcludeControls) > 0 {
+		excludes := make([]oscalTypes_1_1_3.SelectControlById, len(i.ExcludeControls))
+		for i, control := range i.ExcludeControls {
+			excludes[i] = control.MarshalOscal()
 		}
+		ret.ExcludeControls = &excludes
 	}
 
 	return ret
@@ -229,12 +230,16 @@ func (s *SelectControlById) UnmarshalOscal(o oscalTypes_1_1_3.SelectControlById)
 	*s = SelectControlById{
 		UUIDModel:         UUIDModel{},
 		WithChildControls: o.WithChildControls,
-		WithIds:           datatypes.NewJSONSlice(*o.WithIds),
 		Matching: ConvertList(o.Matching, func(om oscalTypes_1_1_3.Matching) Matching {
 			m := Matching{}
 			m.UnmarshalOscal(om)
 			return m
 		}),
+	}
+	// with-ids is optional: a selection can use matching alone, and MarshalOscal
+	// leaves out an empty list, so a client can send back a group without it.
+	if o.WithIds != nil {
+		s.WithIds = datatypes.NewJSONSlice(*o.WithIds)
 	}
 
 	return s
