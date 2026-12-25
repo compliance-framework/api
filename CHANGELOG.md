@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.23.1](https://github.com/compliance-framework/api/compare/v0.23.0...v0.23.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **catalogs:** reject control IDs already in the catalog ([#642](https://github.com/compliance-framework/api/issues/642)) ([0c20e01](https://github.com/compliance-framework/api/commit/0c20e01a81f071728940bfdfcceb41213529d92c))
+* **ci:** lint the whole tree and fix the findings it hid ([#677](https://github.com/compliance-framework/api/issues/677)) ([19aa765](https://github.com/compliance-framework/api/commit/19aa765705ada097196ee162510fbf410bce7ef0))
+* **deps:** update all non-major dependencies ([#674](https://github.com/compliance-framework/api/issues/674)) ([553b224](https://github.com/compliance-framework/api/commit/553b224dbbf72e3eac1901057ac83a5b13b388b3))
+* **deps:** update all non-major dependencies ([#685](https://github.com/compliance-framework/api/issues/685)) ([95059f0](https://github.com/compliance-framework/api/commit/95059f0b8ebab7a22a7b4764968816e7ed978ef9))
+* **deps:** update aws-sdk-go-v2 monorepo ([#675](https://github.com/compliance-framework/api/issues/675)) ([2fa9687](https://github.com/compliance-framework/api/commit/2fa968720316bf9e8b3acaade0a990c89e9f0142))
+* **deps:** update aws-sdk-go-v2 monorepo ([#680](https://github.com/compliance-framework/api/issues/680)) ([598499e](https://github.com/compliance-framework/api/commit/598499ef19850e81e8fcfd480f6a503625203752))
+* **deps:** update aws-sdk-go-v2 monorepo ([#684](https://github.com/compliance-framework/api/issues/684)) ([2a38e29](https://github.com/compliance-framework/api/commit/2a38e29f66e7e76f14c15195444db9ee7f1250e3))
+* **deps:** update aws-sdk-go-v2 monorepo ([#689](https://github.com/compliance-framework/api/issues/689)) ([b51cfdd](https://github.com/compliance-framework/api/commit/b51cfdd158ae43950e5c1c8dc586a86ba2463384))
+* **deps:** update module github.com/open-policy-agent/opa to v1.23.1 ([#676](https://github.com/compliance-framework/api/issues/676)) ([a7f178d](https://github.com/compliance-framework/api/commit/a7f178dd26ff4ac33a0664f43ee9a3897a5993c4))
+* **deps:** update module github.com/open-policy-agent/opa to v1.23.2 ([#681](https://github.com/compliance-framework/api/issues/681)) ([376fb76](https://github.com/compliance-framework/api/commit/376fb761456f8ca45a410ef6ae3474b1ce09332e))
+* **deps:** update river monorepo to v0.51.3 ([#690](https://github.com/compliance-framework/api/issues/690)) ([f3bfd97](https://github.com/compliance-framework/api/commit/f3bfd9787aabef928c3f3dc4e12d28a937a6e5df))
+* **oscal:** report schema problems on import ([#678](https://github.com/compliance-framework/api/issues/678)) ([4a0766e](https://github.com/compliance-framework/api/commit/4a0766eddc715634a3375f7373ba5a71deb0e2d2))
+
 ## [0.23.0](https://github.com/compliance-framework/api/compare/v0.22.6...v0.23.0) (2026-12-15)
 
 
