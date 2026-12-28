@@ -70,7 +70,7 @@ func (p *Profile) MarshalOscal() *oscalTypes_1_1_3.Profile {
 
 	ret.Metadata = *p.Metadata.MarshalOscal()
 
-	if p.BackMatter != nil {
+	if p.BackMatter != nil && len(p.BackMatter.Resources) > 0 {
 		backMatter := p.BackMatter.MarshalOscal()
 		ret.BackMatter = backMatter
 	}
@@ -142,14 +142,15 @@ func (i *Import) MarshalOscal() oscalTypes_1_1_3.Import {
 			includes[i] = control.MarshalOscal()
 		}
 		ret.IncludeControls = &includes
+	}
 
-		if i.ExcludeControls != nil {
-			excludes := make([]oscalTypes_1_1_3.SelectControlById, len(i.ExcludeControls))
-			for i, control := range i.ExcludeControls {
-				excludes[i] = control.MarshalOscal()
-			}
-			ret.ExcludeControls = &excludes
+	// Exclusions apply whichever way controls are included, include-all too.
+	if len(i.ExcludeControls) > 0 {
+		excludes := make([]oscalTypes_1_1_3.SelectControlById, len(i.ExcludeControls))
+		for i, control := range i.ExcludeControls {
+			excludes[i] = control.MarshalOscal()
 		}
+		ret.ExcludeControls = &excludes
 	}
 
 	return ret
@@ -229,12 +230,16 @@ func (s *SelectControlById) UnmarshalOscal(o oscalTypes_1_1_3.SelectControlById)
 	*s = SelectControlById{
 		UUIDModel:         UUIDModel{},
 		WithChildControls: o.WithChildControls,
-		WithIds:           datatypes.NewJSONSlice(*o.WithIds),
 		Matching: ConvertList(o.Matching, func(om oscalTypes_1_1_3.Matching) Matching {
 			m := Matching{}
 			m.UnmarshalOscal(om)
 			return m
 		}),
+	}
+	// with-ids is optional: a selection can use matching alone, and MarshalOscal
+	// leaves out an empty list, so a client can send back a group without it.
+	if o.WithIds != nil {
+		s.WithIds = datatypes.NewJSONSlice(*o.WithIds)
 	}
 
 	return s
@@ -246,13 +251,13 @@ func (s *SelectControlById) MarshalOscal() oscalTypes_1_1_3.SelectControlById {
 		controls.WithChildControls = s.WithChildControls
 	}
 
-	if s.WithIds != nil {
+	if len(s.WithIds) > 0 {
 		withIds := make([]string, len(s.WithIds))
 		copy(withIds, s.WithIds)
 		controls.WithIds = &withIds
 	}
 
-	if s.Matching != nil {
+	if len(s.Matching) > 0 {
 		matching := make([]oscalTypes_1_1_3.Matching, len(s.Matching))
 		for i, m := range s.Matching {
 			matching[i] = *m.MarshalOscal()
@@ -433,11 +438,11 @@ func (p *ParameterSetting) MarshalOscal() oscalTypes_1_1_3.ParameterSetting {
 		Label:     p.Label,
 	}
 
-	if p.Props != nil {
+	if len(p.Props) > 0 {
 		ret.Props = ConvertPropsToOscal(p.Props)
 	}
 
-	if p.Links != nil {
+	if len(p.Links) > 0 {
 		ret.Links = ConvertLinksToOscal(p.Links)
 	}
 	if len(p.Constraints) > 0 {
@@ -579,20 +584,20 @@ func (a *Addition) MarshalOscal() oscalTypes_1_1_3.Addition {
 	if a.Title != "" {
 		ret.Title = a.Title
 	}
-	if a.Props != nil {
+	if len(a.Props) > 0 {
 		ret.Props = ConvertPropsToOscal(a.Props)
 	}
-	if a.Links != nil {
+	if len(a.Links) > 0 {
 		ret.Links = ConvertLinksToOscal(a.Links)
 	}
-	if a.Params != nil {
+	if len(a.Params) > 0 {
 		params := make([]oscalTypes_1_1_3.Parameter, len(a.Params))
 		for i, param := range a.Params {
 			params[i] = *param.MarshalOscal()
 		}
 		ret.Params = &params
 	}
-	if a.Parts != nil {
+	if len(a.Parts) > 0 {
 		parts := make([]oscalTypes_1_1_3.Part, len(a.Parts))
 		for i, part := range a.Parts {
 			parts[i] = *part.MarshalOscal()

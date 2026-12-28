@@ -2,6 +2,7 @@ package relational
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 
 	oscaltypes113 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
@@ -120,4 +121,70 @@ func TestBackMatter_OscalMarshalling(t *testing.T) {
 	outputJson, err := json.Marshal(output)
 	assert.NoError(t, err)
 	assert.JSONEq(t, string(inputJson), string(outputJson))
+}
+
+// TestDocumentsLeaveOutEmptyBackMatter: back-matter is optional, but when present its
+// resources need at least one entry. A document stored with an empty back-matter (the UI's
+// create forms send `back-matter: {resources: []}`) must marshal without the section, not
+// as `"back-matter": {"resources": []}`, which the OSCAL schema rejects.
+func TestDocumentsLeaveOutEmptyBackMatter(t *testing.T) {
+	read := func(t *testing.T, fixture string, model string, into any) {
+		raw, err := os.ReadFile("../../../testdata/" + fixture)
+		assert.NoError(t, err)
+		var wrapped map[string]json.RawMessage
+		assert.NoError(t, json.Unmarshal(raw, &wrapped))
+		assert.NoError(t, json.Unmarshal(wrapped[model], into))
+	}
+	marshal := func(t *testing.T, v any) map[string]any {
+		raw, err := json.Marshal(v)
+		assert.NoError(t, err)
+		out := map[string]any{}
+		assert.NoError(t, json.Unmarshal(raw, &out))
+		return out
+	}
+
+	tests := map[string]func(t *testing.T) map[string]any{
+		"catalog": func(t *testing.T) map[string]any {
+			var o oscaltypes113.Catalog
+			read(t, "basic-catalog.json", "catalog", &o)
+			doc := (&Catalog{}).UnmarshalOscal(o)
+			doc.BackMatter = &BackMatter{}
+			return marshal(t, doc.MarshalOscal())
+		},
+		"profile": func(t *testing.T) map[string]any {
+			var o oscaltypes113.Profile
+			read(t, "profile_fedramp_low.json", "profile", &o)
+			doc := (&Profile{}).UnmarshalOscal(o)
+			doc.BackMatter = &BackMatter{}
+			return marshal(t, doc.MarshalOscal())
+		},
+		"system security plan": func(t *testing.T) map[string]any {
+			var o oscaltypes113.SystemSecurityPlan
+			read(t, "goodread_ssp.json", "system-security-plan", &o)
+			doc := (&SystemSecurityPlan{}).UnmarshalOscal(o)
+			doc.BackMatter = &BackMatter{}
+			return marshal(t, doc.MarshalOscal())
+		},
+		"component definition": func(t *testing.T) map[string]any {
+			var o oscaltypes113.ComponentDefinition
+			read(t, "sp800-53-component.json", "component-definition", &o)
+			doc := (&ComponentDefinition{}).UnmarshalOscal(o)
+			doc.BackMatter = BackMatter{}
+			return marshal(t, doc.MarshalOscal())
+		},
+		"plan of action and milestones": func(t *testing.T) map[string]any {
+			var o oscaltypes113.PlanOfActionAndMilestones
+			read(t, "goodread_poam.json", "plan-of-action-and-milestones", &o)
+			doc := (&PlanOfActionAndMilestones{}).UnmarshalOscal(o)
+			doc.BackMatter = BackMatter{}
+			return marshal(t, doc.MarshalOscal())
+		},
+	}
+	for name, marshalEmpty := range tests {
+		t.Run(name, func(t *testing.T) {
+			out := marshalEmpty(t)
+			assert.NotEmpty(t, out["uuid"], "the document itself marshalled")
+			assert.NotContains(t, out, "back-matter")
+		})
+	}
 }

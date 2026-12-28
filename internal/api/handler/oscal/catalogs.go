@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/api/internal/api"
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	oscalTypes_1_1_3 "github.com/defenseunicorns/go-oscal/src/types/oscal-1-1-3"
 
 	"github.com/google/uuid"
@@ -488,7 +488,7 @@ func (h *CatalogHandler) Create(ctx *echo.Context) error {
 		relCat.CatalogType = catalogType
 	}
 	relCat.Metadata.LastModified = &now
-	relCat.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relCat.Metadata.OscalVersion = ccfoscal.SchemaVersion
 	if err := h.db.Create(relCat).Error; err != nil {
 		h.sugar.Errorf("Failed to create catalog: %v", err)
 		return ctx.JSON(http.StatusInternalServerError, api.NewError(err))
@@ -530,7 +530,7 @@ func (h *CatalogHandler) Update(ctx *echo.Context) error {
 	relCat.UnmarshalOscal(oscalCat)
 	relCat.ID = &catalogID
 	relCat.Metadata.LastModified = &now
-	relCat.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relCat.Metadata.OscalVersion = ccfoscal.SchemaVersion
 	if err := h.db.Model(relCat).Updates(relCat).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ctx.JSON(http.StatusNotFound, api.NewError(err))

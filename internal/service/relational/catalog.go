@@ -163,7 +163,7 @@ func (c *Catalog) MarshalOscal() *oscalTypes_1_1_3.Catalog {
 		}
 		cat.Controls = &controls
 	}
-	if c.BackMatter != nil {
+	if c.BackMatter != nil && len(c.BackMatter.Resources) > 0 {
 		cat.BackMatter = c.BackMatter.MarshalOscal()
 	}
 	return cat

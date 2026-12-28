@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/google/uuid"
 
 	"github.com/compliance-framework/api/internal/api"
@@ -1986,7 +1986,7 @@ func (h *SystemSecurityPlanHandler) Update(ctx *echo.Context) error {
 	relSSP.UnmarshalOscal(oscalSSP)
 	relSSP.ID = &id
 	relSSP.Metadata.LastModified = &now
-	relSSP.Metadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relSSP.Metadata.OscalVersion = ccfoscal.SchemaVersion
 
 	if err := h.db.Model(relSSP).Where("id = ?", id).Updates(relSSP).Error; err != nil {
 		h.sugar.Errorf("Failed to update SSP: %v", err)
@@ -2122,7 +2122,7 @@ func (h *SystemSecurityPlanHandler) UpdateMetadata(ctx *echo.Context) error {
 	relMetadata := &relational.Metadata{}
 	relMetadata.UnmarshalOscal(oscalMetadata)
 	relMetadata.LastModified = &now
-	relMetadata.OscalVersion = versioning.GetLatestSupportedVersion()
+	relMetadata.OscalVersion = ccfoscal.SchemaVersion
 	relMetadata.ID = ssp.Metadata.ID
 	sspIDStr := ssp.ID.String()
 	parentType := "system_security_plans"

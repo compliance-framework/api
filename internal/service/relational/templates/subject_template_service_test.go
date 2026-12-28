@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
+	ccfoscal "github.com/compliance-framework/api/internal/oscal"
 	"github.com/compliance-framework/api/internal/service/relational"
 	riskrel "github.com/compliance-framework/api/internal/service/relational/risks"
-	"github.com/defenseunicorns/go-oscal/src/pkg/versioning"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/datatypes"
@@ -676,7 +676,7 @@ func TestSubjectTemplateService_ResolveOrUpsertComponentDefinitionHappyPath(t *t
 	require.NoError(t, db.Preload("Metadata").First(&cd).Error)
 	require.Equal(t, "github components", cd.Metadata.Title)
 	require.Equal(t, "1.0.0", cd.Metadata.Version)
-	require.Equal(t, versioning.GetLatestSupportedVersion(), cd.Metadata.OscalVersion)
+	require.Equal(t, ccfoscal.SchemaVersion, cd.Metadata.OscalVersion)
 	require.NotNil(t, cd.Metadata.LastModified)
 }
 

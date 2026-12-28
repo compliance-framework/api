@@ -68,6 +68,40 @@ func TestImport_MarshalOscal(t *testing.T) {
 				},
 			},
 		},
+		{
+			// Exclusions must survive include-all: they used to be dropped.
+			name: "include-all and exclude-controls set",
+			data: oscalTypes_1_1_3.Import{
+				Href:       "#/definition/123456",
+				IncludeAll: &oscalTypes_1_1_3.IncludeAll{},
+				ExcludeControls: &[]oscalTypes_1_1_3.SelectControlById{
+					{WithIds: &[]string{"ac-1"}},
+				},
+			},
+		},
+		{
+			// with-ids is optional; reading a selection without it used to panic.
+			name: "selections with matching only",
+			data: oscalTypes_1_1_3.Import{
+				Href: "#/definition/123456",
+				IncludeControls: &[]oscalTypes_1_1_3.SelectControlById{
+					{Matching: &[]oscalTypes_1_1_3.Matching{{Pattern: "ac-*"}}},
+				},
+				ExcludeControls: &[]oscalTypes_1_1_3.SelectControlById{
+					{Matching: &[]oscalTypes_1_1_3.Matching{{Pattern: "ac-2*"}}},
+				},
+			},
+		},
+		{
+			// What /full now sends for a group with no IDs: no with-ids key at all.
+			name: "selection with no ids",
+			data: oscalTypes_1_1_3.Import{
+				Href: "#/definition/123456",
+				IncludeControls: &[]oscalTypes_1_1_3.SelectControlById{
+					{WithChildControls: "yes"},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {

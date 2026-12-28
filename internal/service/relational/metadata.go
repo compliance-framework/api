@@ -425,14 +425,14 @@ func (p *Party) MarshalOscal() *oscaltypes113.Party {
 	if p.Remarks != nil {
 		party.Remarks = *p.Remarks
 	}
-	if p.MemberOfOrganizations != nil {
+	if len(p.MemberOfOrganizations) > 0 {
 		morg := make([]string, len(p.MemberOfOrganizations))
 		for i, org := range p.MemberOfOrganizations {
 			morg[i] = org.ID.String()
 		}
 		party.MemberOfOrganizations = &morg
 	}
-	if p.Locations != nil {
+	if len(p.Locations) > 0 {
 		locs := make([]string, len(p.Locations))
 		for i, loc := range p.Locations {
 			locs[i] = loc.ID.String()
